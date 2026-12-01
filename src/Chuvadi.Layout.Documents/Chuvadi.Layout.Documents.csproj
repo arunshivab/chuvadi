@@ -15,10 +15,10 @@
 
     <!-- Package metadata -->
     <Product>Chuvadi.Layout.Documents</Product>
-    <Description>Format detection for Chuvadi.Layout: one call (AutoDetectLayout.Open) lays out a .docx document, an .xlsx workbook, an encrypted one of either kind, or plain text from a stream, sending each to Chuvadi.Layout.Docs, Chuvadi.Layout.Sheets or the engine. Pure BCL.</Description>
+    <Description>Format detection for Chuvadi.Layout: one call (AutoDetectLayout.Open) lays out a .docx document, an .xlsx workbook, an encrypted one of either kind, HTML, Markdown or plain text from a stream, sending each to Chuvadi.Layout.Docs, Chuvadi.Layout.Sheets, Chuvadi.Layout.Markup or the engine. Pure BCL.</Description>
     <Authors>Arun</Authors>
     <Company>Chuvadi</Company>
-    <Version>0.3.1</Version>
+    <Version>0.3.2</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -30,6 +30,11 @@
   <ItemGroup>
     <ProjectReference Include="..\Chuvadi.Layout.Docs\Chuvadi.Layout.Docs.csproj" />
     <ProjectReference Include="..\Chuvadi.Layout.Sheets\Chuvadi.Layout.Sheets.csproj" />
+    <!-- The Integrator's floor lean (a), D-436: a direct reference, so the package requires Chuvadi.Layout 0.3.2 itself
+         and AutoDetectLayout's text path gets the 0.3.2 decoding even when Layout.Docs 0.3.1 is resolved. -->
+    <ProjectReference Include="..\Chuvadi.Layout\Chuvadi.Layout.csproj" />
+    <!-- D-436 (Audit B L-05): HTML, and Markdown named by AutoDetectOptions.FileName, go to Chuvadi.Layout.Markup. -->
+    <ProjectReference Include="..\Chuvadi.Layout.Markup\Chuvadi.Layout.Markup.csproj" />
   </ItemGroup>
 
   <ItemGroup>

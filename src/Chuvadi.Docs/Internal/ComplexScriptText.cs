@@ -74,5 +74,18 @@ internal static class ComplexScriptText
     /// complex-script text. Loaded formats never qualify, so loaded documents save as they were.
     /// </summary>
     public static bool ImpliesFlag(Model.TextFormat f, string? text)
-        => f.ComplexScript is null && f.MirrorToComplexScript && f.ComplexScriptFont is not null && Contains(text);
+        => f.ComplexScript is null && f.MirrorToComplexScript
+            && (f.ComplexScriptFont is not null || ImpliedFont(f, text) is not null) && Contains(text);
+
+    /// <summary>
+    /// D-01 (b), 2.5.0 (D-436): the complex-script font a caller-built run gets from <see cref="Model.TextFormat.Font"/>.
+    /// When a format built in code has <see cref="Model.TextFormat.Font"/> set (the Latin and high-ANSI slots alike) and
+    /// no complex-script font or theme font, and the run's text has complex-script characters (Tamil and the other
+    /// <see cref="Blocks"/>), the font is written to <c>w:rFonts/@w:cs</c> too, as Word does when a font is chosen with
+    /// such text selected; with <see cref="ImpliesFlag"/> the run is also marked <c>w:cs</c>. The model is not changed:
+    /// <see cref="Model.TextFormat.ComplexScriptFont"/> still reads null. Loaded formats never qualify.
+    /// </summary>
+    public static string? ImpliedFont(Model.TextFormat f, string? text)
+        => f.MirrorToComplexScript && f.ComplexScriptFont is null && f.ComplexScriptThemeFont is null
+            && f.AsciiFont is not null && f.AsciiFont == f.HighAnsiFont && Contains(text) ? f.AsciiFont : null;
 }

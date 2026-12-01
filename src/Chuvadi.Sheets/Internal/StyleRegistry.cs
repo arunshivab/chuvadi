@@ -143,12 +143,20 @@ internal sealed class StyleRegistry
         var fontId   = GetOrAddFont(style);
         var fillId   = GetOrAddFill(style);
         var borderId = GetOrAddBorder(style);
-        var numFmtId = GetOrAddNumFmt(style.NumberFormat);
+        // 2.3.0 (C1): a built-in id with no code (the locale-dependent ones, e.g. 5-8, 41-44) is written as that id.
+        var numFmtId = style.NumberFormat is { Length: > 0 }
+            ? GetOrAddNumFmt(style.NumberFormat)
+            : style.NumberFormatId is int bid && bid > 0 && bid < FirstCustomNumFmtId ? bid : 0;
 
         var vAlign = style.EffectiveWriteVAlign;   // null = write no vertical attribute
         var hasAlignment = style.HAlign != HorizontalAlign.General
                         || vAlign is not null
-                        || style.WrapText;
+                        || style.WrapText
+                        || style.Indent != 0
+                        || style.TextRotation != 0
+                        || style.ShrinkToFit
+                        || style.ReadingOrder != ReadingOrder.Context
+                        || style.JustifyLastLine;
 
         var xf = new CellXfKey(
             FontId: fontId,
@@ -158,7 +166,18 @@ internal sealed class StyleRegistry
             ApplyAlignment: hasAlignment,
             HAlign: style.HAlign,
             VAlign: vAlign,
-            WrapText: style.WrapText);
+            WrapText: style.WrapText)
+        {
+            Indent = style.Indent,
+            TextRotation = style.TextRotation,
+            ShrinkToFit = style.ShrinkToFit,
+            ReadingOrder = style.ReadingOrder,
+            JustifyLastLine = style.JustifyLastLine,
+            // Excel's default is locked and not hidden: only a difference is written (so code-built styles are unchanged).
+            Unlocked = style.Locked == false,
+            FormulaHidden = style.FormulaHidden,
+            QuotePrefix = style.QuotePrefix,
+        };
 
         return GetOrAddCellXf(xf);
     }
@@ -198,13 +217,23 @@ internal sealed class StyleRegistry
     {
         // null name → use the workbook default font name ("Calibri").
         // null size → use 11.0 (Excel's default).
+        var underline = s.UnderlineKind != UnderlineStyle.None ? s.UnderlineKind
+                      : s.Underline ? UnderlineStyle.Single : UnderlineStyle.None;
         var key = new FontKey(
             Name: s.FontName ?? "Calibri",
             Size: s.FontSize ?? 11.0,
             Bold: s.Bold,
             Italic: s.Italic,
-            Underline: s.Underline,
-            Color: s.FontColor);
+            Underline: underline != UnderlineStyle.None,
+            Color: s.FontColor)
+        {
+            UnderlineKind = underline,
+            Strikethrough = s.Strikethrough,
+            VerticalPosition = s.FontVerticalPosition,
+            Family = s.FontFamily,
+            Charset = s.FontCharset,
+            Scheme = s.FontScheme,
+        };
         return AddFont(key);
     }
 
@@ -219,9 +248,48 @@ internal sealed class StyleRegistry
 
     private int GetOrAddFill(CellStyle s)
     {
-        if (s.FillColor is null) return 0; // index 0 = "none"
-        var key = new FillKey("solid", s.FillColor);
+        // 2.3.0 (C1): gradient and pattern fills are written too, so a loaded style saves as it was read.
+        if (s.FillGradient is { } gradient)
+            return AddFill(new FillKey("gradient", null) { GradientKey = GradientKeyOf(gradient), Gradient = gradient });
+        if (s.FillPattern is FillPattern p && p != FillPattern.Solid)
+        {
+            if (p == FillPattern.None) return 0;
+            return AddFill(new FillKey(PatternName(p), s.FillForegroundColor) { Background = s.FillBackgroundColor, IsPattern = true });
+        }
+        var solid = s.FillColor ?? (s.FillPattern == FillPattern.Solid ? s.FillForegroundColor : null);
+        if (solid is null) return 0; // index 0 = "none"
+        var key = new FillKey("solid", solid);
         return AddFill(key);
+    }
+
+    private static string GradientKeyOf(GradientFill g)
+    {
+        var sb = new StringBuilder();
+        sb.Append(g.Type).Append('|').Append(g.Degree.ToString("R", CultureInfo.InvariantCulture))
+          .Append('|').Append(g.Left.ToString("R", CultureInfo.InvariantCulture)).Append('|').Append(g.Right.ToString("R", CultureInfo.InvariantCulture))
+          .Append('|').Append(g.Top.ToString("R", CultureInfo.InvariantCulture)).Append('|').Append(g.Bottom.ToString("R", CultureInfo.InvariantCulture));
+        foreach (var st in g.Stops)
+            sb.Append('|').Append(st.Position.ToString("R", CultureInfo.InvariantCulture)).Append(':').Append(ColorKeyOf(st.Color));
+        return sb.ToString();
+    }
+
+    private static string ColorKeyOf(ColorRef c)
+        => $"{c.Kind}/{c.Rgb}/{c.Theme}/{c.Indexed}/{c.Tint.ToString("R", CultureInfo.InvariantCulture)}";
+
+    private static void WriteColorRef(XmlWriter w, string element, ColorRef c)
+    {
+        w.WriteStartElement(element, SsNs);
+        switch (c.Kind)
+        {
+            case ColorKind.Auto: w.WriteAttributeString("auto", "1"); break;
+            case ColorKind.Theme: w.WriteAttributeString("theme", c.Theme.ToString(CultureInfo.InvariantCulture)); break;
+            case ColorKind.Indexed: w.WriteAttributeString("indexed", c.Indexed.ToString(CultureInfo.InvariantCulture)); break;
+            default:
+                if (c.Rgb is { } rgb) w.WriteAttributeString("rgb", rgb.Length == 6 ? "FF" + rgb : rgb);
+                break;
+        }
+        if (c.Tint != 0) w.WriteAttributeString("tint", c.Tint.ToString("R", CultureInfo.InvariantCulture));
+        w.WriteEndElement();
     }
 
     private int AddFill(FillKey key)
@@ -235,11 +303,18 @@ internal sealed class StyleRegistry
 
     private int GetOrAddBorder(CellStyle s)
     {
+        bool diagonal = !s.BorderDiagonal.IsNone && (s.DiagonalUp || s.DiagonalDown);
         if (s.BorderTop.IsNone && s.BorderBottom.IsNone &&
-            s.BorderLeft.IsNone && s.BorderRight.IsNone)
+            s.BorderLeft.IsNone && s.BorderRight.IsNone && !diagonal)
             return 0;
 
-        var key = new BorderKey(s.BorderLeft, s.BorderRight, s.BorderTop, s.BorderBottom);
+        var key = new BorderKey(s.BorderLeft, s.BorderRight, s.BorderTop, s.BorderBottom)
+        {
+            // 2.3.0 (C1): the diagonal line, written only when one of its directions is on (as Excel draws it).
+            Diagonal = diagonal ? s.BorderDiagonal : Border.None,
+            DiagonalUp = diagonal && s.DiagonalUp,
+            DiagonalDown = diagonal && s.DiagonalDown,
+        };
         return AddBorder(key);
     }
 
@@ -303,7 +378,26 @@ internal sealed class StyleRegistry
             // Order matters: Excel writes them in a particular order. We follow suit.
             if (f.Bold)      { w.WriteStartElement("b", SsNs); w.WriteEndElement(); }
             if (f.Italic)    { w.WriteStartElement("i", SsNs); w.WriteEndElement(); }
-            if (f.Underline) { w.WriteStartElement("u", SsNs); w.WriteEndElement(); }
+            if (f.Strikethrough) { w.WriteStartElement("strike", SsNs); w.WriteEndElement(); }
+            if (f.Underline)
+            {
+                w.WriteStartElement("u", SsNs);
+                var u = f.UnderlineKind switch
+                {
+                    UnderlineStyle.Double => "double",
+                    UnderlineStyle.SingleAccounting => "singleAccounting",
+                    UnderlineStyle.DoubleAccounting => "doubleAccounting",
+                    _ => null,   // single: <u/>, as before
+                };
+                if (u is not null) w.WriteAttributeString("val", u);
+                w.WriteEndElement();
+            }
+            if (f.VerticalPosition != FontVerticalAlign.Baseline)
+            {
+                w.WriteStartElement("vertAlign", SsNs);
+                w.WriteAttributeString("val", f.VerticalPosition == FontVerticalAlign.Superscript ? "superscript" : "subscript");
+                w.WriteEndElement();
+            }
 
             w.WriteStartElement("sz", SsNs);
             w.WriteAttributeString("val", f.Size.ToString(CultureInfo.InvariantCulture));
@@ -321,6 +415,25 @@ internal sealed class StyleRegistry
             w.WriteAttributeString("val", f.Name);
             w.WriteEndElement();
 
+            if (f.Family is int fam)
+            {
+                w.WriteStartElement("family", SsNs);
+                w.WriteAttributeString("val", fam.ToString(CultureInfo.InvariantCulture));
+                w.WriteEndElement();
+            }
+            if (f.Charset is int cs)
+            {
+                w.WriteStartElement("charset", SsNs);
+                w.WriteAttributeString("val", cs.ToString(CultureInfo.InvariantCulture));
+                w.WriteEndElement();
+            }
+            if (f.Scheme != FontScheme.None)
+            {
+                w.WriteStartElement("scheme", SsNs);
+                w.WriteAttributeString("val", f.Scheme == FontScheme.Major ? "major" : "minor");
+                w.WriteEndElement();
+            }
+
             w.WriteEndElement(); // </font>
         }
         w.WriteEndElement();
@@ -333,10 +446,45 @@ internal sealed class StyleRegistry
         foreach (var fill in _orderedFills)
         {
             w.WriteStartElement("fill", SsNs);
+            if (fill.Gradient is { } g)
+            {
+                w.WriteStartElement("gradientFill", SsNs);
+                if (g.Type == GradientType.Path) w.WriteAttributeString("type", "path");
+                if (g.Degree != 0) w.WriteAttributeString("degree", g.Degree.ToString("R", CultureInfo.InvariantCulture));
+                if (g.Left != 0) w.WriteAttributeString("left", g.Left.ToString("R", CultureInfo.InvariantCulture));
+                if (g.Right != 0) w.WriteAttributeString("right", g.Right.ToString("R", CultureInfo.InvariantCulture));
+                if (g.Top != 0) w.WriteAttributeString("top", g.Top.ToString("R", CultureInfo.InvariantCulture));
+                if (g.Bottom != 0) w.WriteAttributeString("bottom", g.Bottom.ToString("R", CultureInfo.InvariantCulture));
+                foreach (var st in g.Stops)
+                {
+                    w.WriteStartElement("stop", SsNs);
+                    w.WriteAttributeString("position", st.Position.ToString("R", CultureInfo.InvariantCulture));
+                    WriteColorRef(w, "color", st.Color);
+                    w.WriteEndElement();
+                }
+                w.WriteEndElement(); // </gradientFill>
+                w.WriteEndElement(); // </fill>
+                continue;
+            }
             w.WriteStartElement("patternFill", SsNs);
             w.WriteAttributeString("patternType", fill.Pattern);
 
-            if (fill.Color is not null)
+            if (fill.IsPattern)
+            {
+                if (fill.Color is not null)
+                {
+                    w.WriteStartElement("fgColor", SsNs);
+                    w.WriteAttributeString("rgb", "FF" + fill.Color);
+                    w.WriteEndElement();
+                }
+                if (fill.Background is not null)
+                {
+                    w.WriteStartElement("bgColor", SsNs);
+                    w.WriteAttributeString("rgb", "FF" + fill.Background);
+                    w.WriteEndElement();
+                }
+            }
+            else if (fill.Color is not null)
             {
                 w.WriteStartElement("fgColor", SsNs);
                 w.WriteAttributeString("rgb", "FF" + fill.Color);
@@ -360,12 +508,14 @@ internal sealed class StyleRegistry
         foreach (var b in _orderedBorders)
         {
             w.WriteStartElement("border", SsNs);
+            if (b.DiagonalUp) w.WriteAttributeString("diagonalUp", "1");
+            if (b.DiagonalDown) w.WriteAttributeString("diagonalDown", "1");
             // OOXML requires the edges in this exact order: left, right, top, bottom, diagonal.
             WriteBorderEdge(w, "left",     b.Left);
             WriteBorderEdge(w, "right",    b.Right);
             WriteBorderEdge(w, "top",      b.Top);
             WriteBorderEdge(w, "bottom",   b.Bottom);
-            WriteBorderEdge(w, "diagonal", Border.None);
+            WriteBorderEdge(w, "diagonal", b.Diagonal);
             w.WriteEndElement();
         }
         w.WriteEndElement();
@@ -442,6 +592,9 @@ internal sealed class StyleRegistry
             if (xf.FillId   != 0) w.WriteAttributeString("applyFill", "1");
             if (xf.BorderId != 0) w.WriteAttributeString("applyBorder", "1");
             if (xf.ApplyAlignment) w.WriteAttributeString("applyAlignment", "1");
+            bool protection = xf.Unlocked || xf.FormulaHidden;
+            if (protection) w.WriteAttributeString("applyProtection", "1");
+            if (xf.QuotePrefix) w.WriteAttributeString("quotePrefix", "1");
 
             if (xf.ApplyAlignment)
             {
@@ -450,8 +603,25 @@ internal sealed class StyleRegistry
                     w.WriteAttributeString("horizontal", HAlignToString(xf.HAlign));
                 if (xf.VAlign is VerticalAlign v)
                     w.WriteAttributeString("vertical", VAlignToString(v));
+                if (xf.TextRotation != 0)
+                    w.WriteAttributeString("textRotation", xf.TextRotation.ToString(CultureInfo.InvariantCulture));
                 if (xf.WrapText)
                     w.WriteAttributeString("wrapText", "1");
+                if (xf.Indent != 0)
+                    w.WriteAttributeString("indent", xf.Indent.ToString(CultureInfo.InvariantCulture));
+                if (xf.JustifyLastLine)
+                    w.WriteAttributeString("justifyLastLine", "1");
+                if (xf.ShrinkToFit)
+                    w.WriteAttributeString("shrinkToFit", "1");
+                if (xf.ReadingOrder != ReadingOrder.Context)
+                    w.WriteAttributeString("readingOrder", ((int)xf.ReadingOrder).ToString(CultureInfo.InvariantCulture));
+                w.WriteEndElement();
+            }
+            if (protection)
+            {
+                w.WriteStartElement("protection", SsNs);
+                if (xf.Unlocked) w.WriteAttributeString("locked", "0");
+                if (xf.FormulaHidden) w.WriteAttributeString("hidden", "1");
                 w.WriteEndElement();
             }
 
@@ -643,11 +813,35 @@ internal sealed class StyleRegistry
 
     /// <summary>Value-equality key for a font entry.</summary>
     private readonly record struct FontKey(
-        string Name, double Size, bool Bold, bool Italic, bool Underline, string? Color);
+        string Name, double Size, bool Bold, bool Italic, bool Underline, string? Color)
+    {
+        // 2.3.0 (C1); the defaults write exactly what 2.2.1 wrote.
+        public UnderlineStyle UnderlineKind { get; init; }
+        public bool Strikethrough { get; init; }
+        public FontVerticalAlign VerticalPosition { get; init; }
+        public int? Family { get; init; }
+        public int? Charset { get; init; }
+        public FontScheme Scheme { get; init; }
+    }
 
     /// <summary>Value-equality key for a fill entry.</summary>
     private readonly record struct FillKey(string Pattern, string? Color)
     {
+        // 2.3.0 (C1): pattern fills (foreground over background) and gradients. Gradient compares by GradientKey.
+        public string? Background { get; init; }
+        public bool IsPattern { get; init; }
+        public string? GradientKey { get; init; }
+        public GradientFill? Gradient
+        {
+            get => _gradient;
+            init => _gradient = value;
+        }
+        private readonly GradientFill? _gradient;
+        public bool Equals(FillKey other)
+            => Pattern == other.Pattern && Color == other.Color && Background == other.Background
+               && IsPattern == other.IsPattern && GradientKey == other.GradientKey;
+        public override int GetHashCode() => HashCode.Combine(Pattern, Color, Background, IsPattern, GradientKey);
+
         public static readonly FillKey None     = new("none", null);
         public static readonly FillKey Gray125  = new("gray125", null);
     }
@@ -655,13 +849,28 @@ internal sealed class StyleRegistry
     /// <summary>Value-equality key for a border entry (four edges; diagonal is unused for now).</summary>
     private readonly record struct BorderKey(Border Left, Border Right, Border Top, Border Bottom)
     {
+        public Border Diagonal { get; init; }
+        public bool DiagonalUp { get; init; }
+        public bool DiagonalDown { get; init; }
+
         public static readonly BorderKey None = new(Border.None, Border.None, Border.None, Border.None);
     }
 
     /// <summary>Value-equality key for a cellXf entry (the actual style record cells reference).</summary>
     private readonly record struct CellXfKey(
         int FontId, int FillId, int BorderId, int NumFmtId,
-        bool ApplyAlignment, HorizontalAlign HAlign, VerticalAlign? VAlign, bool WrapText);
+        bool ApplyAlignment, HorizontalAlign HAlign, VerticalAlign? VAlign, bool WrapText)
+    {
+        // 2.3.0 (C1)
+        public int Indent { get; init; }
+        public int TextRotation { get; init; }
+        public bool ShrinkToFit { get; init; }
+        public ReadingOrder ReadingOrder { get; init; }
+        public bool JustifyLastLine { get; init; }
+        public bool Unlocked { get; init; }
+        public bool FormulaHidden { get; init; }
+        public bool QuotePrefix { get; init; }
+    }
 
     // ---- Constants -----------------------------------------------------------------
 
@@ -671,6 +880,9 @@ internal sealed class StyleRegistry
     {
         Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
         Indent = false,
+        // 2.3.0: a \r in a text node is written as &#xD; (kept on read) and \n as \n on every OS.
+        NewLineHandling = NewLineHandling.Entitize,
+        NewLineChars = "\n",
         CloseOutput = false,
     };
 }

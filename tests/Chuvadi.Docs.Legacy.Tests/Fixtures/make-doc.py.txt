@@ -1,0 +1,12 @@
+import uno, sys
+from com.sun.star.beans import PropertyValue
+def P(n,v):
+    p=PropertyValue(); p.Name=n; p.Value=v; return p
+local=uno.getComponentContext()
+r=local.ServiceManager.createInstanceWithContext("com.sun.star.bridge.UnoUrlResolver",local)
+ctx=r.resolve("uno:socket,host=localhost,port=2002;urp;StarOffice.ComponentContext")
+d=ctx.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop",ctx)
+doc=d.loadComponentFromURL("file:///tmp/legfix/legacy-source.docx","_blank",0,(P("Hidden",True),))
+doc.storeToURL("file:///tmp/legfix/legacy-plain.doc",(P("FilterName","MS Word 97"),))
+doc.storeToURL("file:///tmp/legfix/legacy-password.doc",(P("FilterName","MS Word 97"),P("Password","Chuvadi-Fixture-1")))
+doc.close(True); print("ok")

@@ -1,0 +1,9 @@
+{
+  "name": "chuvadi-markup-reference-comparison",
+  "private": true,
+  "description": "M-06: test-only reference for CI. Never part of a package.",
+  "type": "module",
+  "dependencies": {
+    "commonmark": "0.31.2"
+  }
+}

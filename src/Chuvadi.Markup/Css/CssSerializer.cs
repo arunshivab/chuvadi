@@ -145,9 +145,6 @@ namespace Chuvadi.Markup.Css
                 if (NeedsComment(_last.Value, _lastValue, next, nextValue)) _sb.Append("/**/");
             }
 
-            private static bool Wordish(CssTokenType t) =>
-                t is CssTokenType.Ident or CssTokenType.Function or CssTokenType.Url or CssTokenType.BadUrl or CssTokenType.Number or CssTokenType.Percentage or CssTokenType.Dimension;
-
             private static bool NeedsComment(CssTokenType a, string av, CssTokenType b, string bv)
             {
                 bool bMinus = b == CssTokenType.Delim && bv == "-";

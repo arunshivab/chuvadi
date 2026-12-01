@@ -1,10 +1,12 @@
 # Chuvadi.Docs.Conversion
 
-Conversions for [Chuvadi.Docs](../Chuvadi.Docs/README.md) documents: **plain text**, **Markdown** and **HTML**, both ways, plus a self-contained **HTML preview**.
+Conversions for [Chuvadi.Docs](../Chuvadi.Docs/README.md) documents: **plain text**, **Markdown** and **HTML**, both ways, plus a self-contained **HTML preview**, and **RTF import** (2.5.0).
 
 - **Markdown** (CommonMark with GFM tables, task lists, strikethrough and autolinks) is parsed and written with Chuvadi.Markup. It is read as the CommonMark 0.31.2 and GFM 0.29 specifications describe, and what is written parses back to the same structure.
 - **HTML input** is parsed the way a browser parses it, then passed through Chuvadi.Markup's allowlist sanitizer before anything reaches the document model.
 - **Pure BCL:** the only dependencies are Chuvadi.Docs and Chuvadi.Markup from the same monorepo.
+
+**Which route to use (2.5.0, D-04).** To show or print HTML, Markdown or text as pages, use the Layout packages (Chuvadi.Layout.Markup lays it out directly). Use Docs.Conversion to produce a .docx, or to turn a .docx into HTML, Markdown or text. Going through a `Document` only to lay it out is the slower route: measured (D-05) at about 1.5 times the time and twice the memory of laying the HTML out with Chuvadi.Layout.Markup.
 
 ```csharp
 using Chuvadi.Docs.Conversion;
@@ -77,8 +79,24 @@ Inline tags arrive one at a time, so the content of an inline `<script>` or `<st
 
 **Limits and cancellation.**
 - Every entry point takes a `CancellationToken`.
-- Parsing runs under Chuvadi.Markup's `MarkupLimits`.
-- Input beyond them throws `DocxLimitExceededException` (from `Chuvadi.Docs.Model`, an `IOException`, with `LimitName`, `Limit` and `Actual`, as Chuvadi.Sheets' `XlsxLimitExceededException`), from every importer: Markdown, HTML and text. Markup's own `MarkupLimitExceededException` is its `InnerException`; the text importer's size cap (`TextImportOptions.MaxInputChars`) has none. Hostile nesting stops quickly instead of running for minutes.
+- Parsing runs under Chuvadi.Markup's `MarkupLimits`: its Strict limits by default, for Markdown (since 2.5.0, with Markup 2.0.0) as for HTML. For trusted input or very large documents, set `MarkdownImportOptions.Parser.Limits`, `MarkdownExportOptions.Writer.Limits` or `HtmlImportOptions.Policy.Limits` to `new MarkupLimits()`.
+- Where Markdown passes a limit that doesn't throw, the text is kept, and the import says so in `Warnings` (2.5.0): a table wider than `MaxTableColumns` or past `MaxTableCells` is read as text, as are link definitions past `MaxLinkReferenceDefinitions`, and markers nested deeper than `MaxNestingDepth`.
+- Input beyond them throws `DocxLimitExceededException` (from `Chuvadi.Docs.Model`, an `IOException`, with `LimitName`, `Limit` and `Actual`, as Chuvadi.Sheets' `XlsxLimitExceededException`), from every importer (Markdown, HTML and text) and from Markdown export (the writer's `MaxOutputChars`). Markup's own `MarkupLimitExceededException` is its `InnerException`; the text importer's size cap (`TextImportOptions.MaxInputChars`) has none. Hostile nesting stops quickly instead of running for minutes.
+
+## RTF import (2.5.0)
+
+```csharp
+var result = RtfConversion.ImportDetailed(File.ReadAllBytes("letter.rtf"));   // or a Stream, or a string
+result.Document.SaveTo("letter.docx");
+foreach (var w in result.Warnings) Console.WriteLine(w);
+```
+
+`RtfConversion.Import` and `ImportDetailed` read Rich Text Format (Word, WordPad, LibreOffice, mail clients) into a new `Document`, or append to a `target` (a refused import leaves the target unchanged).
+- **Read:** text in the document and font code pages (`\ansicpg`, `\fcharset`, `\uN` with `\ucN`), character and paragraph formatting, styles (built-in names become Word's styles), tables with widths, merges and nesting, lists (`\listtable` becomes real Docs lists), HYPERLINK fields (never followed; unsafe schemes stay text and are listed as blocked), other fields' results, PNG and JPEG pictures (EMF and WMF kept as bytes), shapes' text boxes and pictures, footnotes and endnotes, headers and footers, sections and page setup, document properties.
+- **Not read:** OLE objects (their result picture or text is kept, with a warning). Encapsulated HTML (`\fromhtml`) is read as RTF.
+- **Limits, on by default** (`RtfImportOptions`; `ForTrustedInput()` raises them): input bytes 64 MiB, group depth 256, tokens 16 Mi, paragraphs 1,000,000, runs 2,000,000, picture bytes, table nesting and cells. A breach is `DocxLimitExceededException` naming the limit; malformed input is `DocxFormatException` with the byte offset. Cancellation is checked throughout.
+- **Numbers are never clamped:** a value outside Word's range (a measurement past 22 inches, a font size past 1,638 pt, a colour component past 255, a list level past 8, and so on) is `DocxFormatException` naming the control word, the number, the range and the byte offset. Only sizes the file doesn't state directly (a picture's goal × scale, a shape's edges) are fitted to Word's 22 inches, with a warning, as Word does. Nothing recurses on the input: a million nested groups are refused at the depth limit, or read on a 256 KB stack with no limit.
+- **Measured:** all 528 RTF files of LibreOffice's Writer import and export tests import and save.
 
 ## Export notes
 

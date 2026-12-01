@@ -32,14 +32,15 @@ internal static class SharedStringReader
     /// &lt;r&gt; runs), parallel to the result, or null when no item is rich. The plain text of
     /// an item is its &lt;t&gt; text or its runs' text joined; phonetic runs (&lt;rPh&gt;) are not part of it.
     /// </summary>
-    public static string[] Read(Stream stream, System.Threading.CancellationToken cancellation, out RichText?[]? rich)
+    public static string[] Read(Stream stream, System.Threading.CancellationToken cancellation, out RichText?[]? rich,
+        XmlTreeBudget? xml = null, string part = "sharedStrings.xml")
     {
-        using var r = XmlReader.Create(stream, new XmlReaderSettings
+        using var r = XmlTreeBudget.Open(stream, new XmlReaderSettings
         {
             IgnoreWhitespace = false,  // <t xml:space="preserve"> matters
             IgnoreComments = true,
             CloseInput = false,
-        });
+        }, part, xml);   // 2.3.0: the per-tag attribute cap
 
         var result = new List<string>();
         List<RichText?>? runs = null;

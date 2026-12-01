@@ -65,8 +65,9 @@ namespace Chuvadi.Print.Windows
     /// <summary>
     /// Prints vector pages to an installed Windows printer as XPS, through the Print Document Package API (Windows 8 and
     /// later): the driver draws the pages as vectors, so output is sharp at any resolution and small to spool (D-96
-    /// position 4, <see cref="PrintRouteKind.WindowsQueue"/>). Pages come from an <see cref="IVectorPageSource"/> (a PDF
-    /// converter, or the application's own pages through <see cref="PrintPages"/>).
+    /// position 4, <see cref="PrintRouteKind.WindowsQueue"/>). Pages come from an <see cref="IVectorPageSource"/>: for PDF
+    /// documents that is <c>PdfVectorPageSource</c> in the Chuvadi.Print.Pdf.Vector package (Chuvadi.Print itself has no
+    /// PDF reader), or the application's own pages through <see cref="PrintPages"/>.
     /// </summary>
     /// <remarks>
     /// <para>Pages are placed on the sheet with the same plan and layout maths as <see cref="WindowsPrinterTarget"/> (page
@@ -269,7 +270,9 @@ namespace Chuvadi.Print.Windows
                 "WindowsXpsPrinterTarget needs a vector page source (Source) to print a document.");
             using IVectorDocument document = source.Open(submission.Document)
                 ?? throw new InvalidOperationException("The vector source returned no document.");
-            Print(document, submission.Settings, submission.DocumentTitle, cancellationToken);
+            Prepared prepared = Print(document, submission.Settings, submission.DocumentTitle, cancellationToken);
+            // Counted from the same plan that built the XPS (D-451).
+            submission.ReportPrinted(prepared.Pages, prepared.Impressions, prepared.PhysicalSheets);
         }
 
         /// <summary>
@@ -317,7 +320,7 @@ namespace Chuvadi.Print.Windows
             return XpsPackageSubmitter.CreatePrintTicket(PrinterName, BuildDevMode(settings, targetCopies));
         }
 
-        private void Print(IVectorDocument document, PrintSettings settings, string? documentTitle, CancellationToken cancellationToken)
+        private Prepared Print(IVectorDocument document, PrintSettings settings, string? documentTitle, CancellationToken cancellationToken)
         {
             Prepared prepared = Prepare(document, settings, cancellationToken);
 
@@ -341,6 +344,7 @@ namespace Chuvadi.Print.Windows
             XpsSubmissionResult result = XpsPackageSubmitter.Submit(
                 new XpsSubmissionRequest(PrinterName, jobName, xps, devMode, StatusTimeout), cancellationToken);
             Record(result);
+            return prepared;
         }
 
         private void Record(XpsSubmissionResult result)
@@ -357,14 +361,20 @@ namespace Chuvadi.Print.Windows
 
         private sealed class Prepared
         {
-            public Prepared(IReadOnlyList<VectorPage> sheets, bool targetMakesCopies, PrintSettings settings)
+            public Prepared(XpsSheetSet set, bool targetMakesCopies, PrintSettings settings)
             {
-                Sheets = sheets;
+                Sheets = set.Sheets;
+                Pages = set.Pages;
+                Impressions = set.Impressions;
+                PhysicalSheets = set.PhysicalSheets;
                 TargetMakesCopies = targetMakesCopies;
                 Settings = settings;
             }
 
             public IReadOnlyList<VectorPage> Sheets { get; }
+            public int Pages { get; }
+            public int Impressions { get; }
+            public int PhysicalSheets { get; }
             public bool TargetMakesCopies { get; }
 
             /// <summary>The settings the sheets were laid out with (printer defaults resolved).</summary>
@@ -387,11 +397,11 @@ namespace Chuvadi.Print.Windows
                                                 + " instead of the requested " + planned + ".");
 
             bool targetCopies = PrintJob.TargetMakesCopies(settings, capabilities, CopyHandling);
-            IReadOnlyList<VectorPage> sheets = XpsSheetBuilder.Build(document, settings, capabilities, MarginReference, targetCopies,
-                                                                    skipBlankSides: duplexRequested && !capabilities.SupportsDuplex,
-                                                                    cancellationToken);
-            if (!XpsWriter.CanWrite(sheets, out string? reason)) throw new NotSupportedException(reason);
-            return new Prepared(sheets, targetCopies, settings);
+            XpsSheetSet set = XpsSheetBuilder.BuildCounted(document, settings, capabilities, MarginReference, targetCopies,
+                                                          skipBlankSides: duplexRequested && !capabilities.SupportsDuplex,
+                                                          cancellationToken);
+            if (!XpsWriter.CanWrite(set.Sheets, out string? reason)) throw new NotSupportedException(reason);
+            return new Prepared(set, targetCopies, settings);
         }
 
         /// <summary>The driver-merged DEVMODE for these settings, as <see cref="WindowsPrinterTarget"/> makes it.</summary>

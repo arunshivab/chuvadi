@@ -51,7 +51,7 @@ namespace Chuvadi.Markup.Tests.Markdown
             var doc = MarkdownParser.Parse("See [the site][s] and [s].\n\n[s]: https://example.com \"Site\"\n");
             string md = MarkdownWriter.Write(doc, new MarkdownWriterOptions { PreserveReferenceLinks = true });
             Assert.Contains("[the site][s]", md);
-            Assert.Contains("[s]: <https://example.com> \"Site\"", md);
+            Assert.Contains("[s]: https://example.com \"Site\"", md);
             Assert.Equal(MarkdownHtmlRenderer.Render(doc), MarkdownConverter.ToHtml(md));
         }
 

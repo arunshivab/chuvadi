@@ -223,8 +223,10 @@ namespace Chuvadi.Print.Ipp
                 job.Add("print-scaling", IppValue.Keyword(scaling));
 
             if (settings.Alignment != ContentAlignment.Center) approximations.Add("alignment " + settings.Alignment + " is chosen by the printer");
-            if (settings.Margins != Margins.Default) approximations.Add("margins are chosen by the printer");
-            if (settings.AutoRotate) approximations.Add("auto-rotate is chosen by the printer");
+            // The printer lays out a document sent as it is, with its own margins: that is the default (Margins.None),
+            // so only margins asked for explicitly are an approximation. AutoRotate is not one: the orientation is left
+            // to the printer above, so it turns landscape pages itself, which is what AutoRotate asks for (D-436).
+            if (settings.Margins != Margins.None) approximations.Add("margins are chosen by the printer");
         }
 
         private static IReadOnlyList<int>? ResolvePages(PageSelection selection, string canonical, int? pageCount)

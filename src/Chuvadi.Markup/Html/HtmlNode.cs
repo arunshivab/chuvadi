@@ -444,8 +444,6 @@ namespace Chuvadi.Markup.Html
             _data = Data + s;
         }
 
-        internal bool IsBuilderBacked => _builder is not null && _data is null;
-
         /// <inheritdoc />
         public override string TextContent => Data;
 

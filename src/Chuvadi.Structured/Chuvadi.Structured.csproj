@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Chuvadi.Structured</RootNamespace>
+    <AssemblyName>Chuvadi.Structured</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <!-- D-217, D-227: trim and NativeAOT analyzers on every build; marks the package trim- and AOT-compatible. -->
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+
+    <!-- Package metadata -->
+    <Product>Chuvadi.Structured</Product>
+    <Description>Pure-BCL safe readers for untrusted XML and JSON in .NET: no DTDs and no entities, depth, node, string and size limits on by default, gzip and zip input with decompression caps, strict encodings, cancellation, and typed DMARC aggregate and SMTP TLS reports. No NuGet dependencies.</Description>
+    <Authors>Arun</Authors>
+    <Company>Chuvadi</Company>
+    <Version>0.1.0</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
+    <PackageTags>xml;json;safe;untrusted;limits;dmarc;tls-rpt;gzip</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Chuvadi.Structured.ManualTests" />
+    <InternalsVisibleTo Include="Chuvadi.Structured.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Chuvadi.Zip\Chuvadi.Zip.csproj" />
+  </ItemGroup>
+
+  <!-- The shared encoding detector (owner: the Markup chat, D-429), compiled in as internal code. -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\Text\*.cs" Link="Shared\Text\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

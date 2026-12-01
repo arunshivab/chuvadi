@@ -1,5 +1,132 @@
 # Chuvadi.Print — Changelog
 
+## 1.0.0-rc.8 (2026-12-01)
+
+All four packages move to 1.0.0-rc.8. Every route reports the pages, impressions and sheets it really sent, and
+reports a count it does not know as `null`, never 0 (D-451). The Windows queue (XPS, vector) route reported 0 pages for
+a job it had printed, because a document target had no way to hand its count back. **Rule 5: the count properties
+change type** (below).
+
+**Upgrading from 1.0.0-rc.6:** 1.0.0-rc.7 was never released, and everything in it ships in this release. Its
+changes are summed up under "Also in this release" at the end of these notes, and given in full under 1.0.0-rc.7 in
+`src/Chuvadi.Print/CHANGELOG.md`. Two of them change the default output.
+
+### Changed (Rule 5, breaking at source and binary level)
+
+- **`PrintResult.PagesPrinted`, `ImpressionsPrinted` and `SheetsPrinted` are `int?`**, and so is
+  **`PrintAuditEvent.PageCount`**. `null` means "not known"; 0 means nothing was sent. Code that reads them as `int`
+  needs `?? 0`, `.Value` or a null check, which is the point: an unknown count can no longer pass for 0.
+- **`PrintJob.SubmitTo`** takes the counts from the target's report (below). A target that does not report leaves
+  `PagesPrinted` at the selected pages when a rasteriser counted them, and `null` otherwise (was 0); impressions and
+  sheets are then `null` (were 0). A job that fails or is cancelled before reaching the target reports 0 for all
+  three. One that fails inside the target keeps what the target reported, else `null` (was 0).
+- **`PrintJob.PrintTo`** (raster): the audit event's `PageCount` is the pages actually sent, the same as
+  `PagesPrinted`. It was the selected pages even when the job failed part way.
+- **`FileAuditSink`** leaves the page-count column empty for `null`. Columns and their order are unchanged.
+- **Remote JSON** (`StoredJob`, `StatusReport`, `AuditRecord`): the counts are `int?` and a `null` is left out, as
+  every null already is. Old files and messages, which always hold numbers, read back as those numbers. A reader older
+  than rc.8 reads a missing count as 0, as before.
+- **`PrintResult.Failed` and `Cancelled`** leave the counts `null`; **`Printed(jobId, pages)`** sets the pages and leaves
+  impressions and sheets `null`.
+
+### Added
+
+- **`DocumentSubmission.ReportPrinted(int? pages, int? impressions, int? sheets)`**, for an `IDocumentTarget` to say
+  what it sent (negative counts throw; the last call wins), with `Reported`, `ReportedPages`, `ReportedImpressions`,
+  `ReportedSheets`, and `SelectedPageCount` (the pages the settings select when the page count is known).
+
+### Fixed
+
+- **`WindowsXpsPrinterTarget`** reports exact pages, impressions and sheets, counted from the same plan that built the
+  XPS: copies the queue makes are not counted, and on a queue that prints one side every side is a sheet. Through
+  `WindowsQueueRoute` (and Chuvadi.Print.Pdf.Vector) a two-page job now reports 2, not 0.
+- **`IppDocumentTarget`** (IPP / CUPS as-is) reports the selected pages when the page count is known and the printer
+  honours page-ranges (or every page is wanted), and `null` otherwise. Impressions and sheets are `null`: the printer
+  lays the document out itself.
+- **`RawSocketTarget` and `WindowsRawPrinterTarget`** report the whole document's page count when it is known: raw
+  delivery ignores the page selection, so the selection would be a wrong number. Otherwise `null`.
+
+### Not changed
+
+- The raster routes' counts (`PrintTo`), the agent's progress reports, and the audit page count of 0 for a job that
+  never reached a printer (no usable route, a job the agent refused). Chuvadi.Print.Pdf.Raster 0.2.2 and
+  Chuvadi.Print.Pdf.Vector 0.1.0 read no counts and keep their versions; built in this tree they depend on rc.8.
+
+### Also in this release: 1.0.0-rc.7 (never released)
+
+Fixes for Audit B's D-408 re-check (D-436). The full entry is under 1.0.0-rc.7 in `src/Chuvadi.Print/CHANGELOG.md`.
+
+- **Rule 5, two defaults change.** Settings set explicitly print exactly as before.
+  - **`PrintSettings.Margins` defaults to `Margins.None`** (the printer's own unprintable edge) instead of
+    `Margins.Default` (0.5 inch). An A4 page on A4 paper now fills the sheet up to the printer's edge instead of
+    printing at 87.9 % (P-01).
+  - **`PrintSettings.AutoRotate` defaults to true.** A landscape page on portrait paper is turned instead of printing
+    unturned at 62 % (P-02). On the as-is IPP and CUPS routes the default job leaves the orientation to the printer.
+  - **To keep the old output:** `WithMargins(Margins.Default).WithAutoRotate(false)`. Spool files from earlier versions
+    print as before.
+  - **As-is IPP and CUPS notes:** "margins are chosen by the printer" appears only for margins other than the default,
+    and "auto-rotate is chosen by the printer" is gone, so a default strict job carries no note.
+- **`PrintResult.Warnings` and `PrintAuditEvent.Warnings`** (P-10): a page selection that names pages past the last page
+  prints what exists and says so, for example "Pages 4, 7 are past the last page (3) and were not printed."
+  `FileAuditSink` writes warnings as a new last column only when there are some, and `AuditRecord.Warnings` carries them
+  from agent to hub.
+- **`PrintResult.EnsureSuccess()` and `PrintFailedException`** (P-05) turn a failed or cancelled result into an
+  exception for callers who want one.
+- **Docs:** GUIDE and the vector target docs name `PdfVectorPageSource` (Chuvadi.Print.Pdf.Vector) as the PDF source
+  (P-06). Four unused Windows constants were removed (P-11, P-12), with no public change.
+
+## 1.0.0-rc.7 (not released; included in 1.0.0-rc.8)
+
+All four packages move to 1.0.0-rc.7. Fixes for Audit B's D-408 re-check (D-436): the default settings now print the
+way a PDF viewer's "Fit" does, a page range past the last page is reported, and a failed print can be turned into an
+exception. **Rule 5: two defaults change** (below). Settings set explicitly print exactly as before.
+
+### Changed (Rule 5, output change for callers that use the defaults)
+
+- **`PrintSettings.Margins` defaults to `Margins.None`** (the printer's own unprintable edge; on each edge the layout
+  uses the larger of the margin and the device's hard margin), instead of `Margins.Default` (0.5 inch). An A4 page on
+  A4 paper printed at 87.9 %; it now fills the sheet up to the printer's edge (100 % on PDF, XPS and image files)
+  (Audit B P-01).
+- **`PrintSettings.AutoRotate` defaults to true**, instead of false. A landscape page on portrait paper printed
+  unturned at 62 %; it is now turned, and with the new margins fills the sheet (Audit B P-02). On the as-is IPP and
+  CUPS routes the default job therefore leaves the orientation to the printer (`orientation-requested` "none", or
+  nothing), which turns landscape pages itself (D-289).
+- **To keep the old output:** `WithMargins(Margins.Default).WithAutoRotate(false)`.
+- **`Margins.Default` keeps its name and value** (0.5 inch), so code that uses it compiles and prints as before; its
+  doc comment says it is no longer the default.
+- **Spool files written by earlier versions print as before:** every envelope version records the margins, and a
+  version 1 envelope (no AutoRotate field) reads as AutoRotate off.
+- **As-is IPP and CUPS route notes** (`LastApproximations`, and what a strict job refuses):
+  - "margins are chosen by the printer" now appears only when margins other than the default (`Margins.None`) are
+    asked for;
+  - "auto-rotate is chosen by the printer" is gone: leaving the orientation to the printer is exactly what
+    AutoRotate asks for (D-436). So a default job, strict or not, carries no note.
+
+### Added
+
+- **`PrintResult.Warnings` and `PrintAuditEvent.Warnings`** (read-only lists, empty by default; Audit B P-10). A page
+  selection that names pages past the last page now says so: `Range("1-4, 7")` on a 3-page document prints 1 to 3,
+  as before, with "Pages 4, 7 are past the last page (3) and were not printed." Ranges, lists and `Current(n)` are
+  checked; `All`, `Odd`, `First(n)` and the like never name a missing page. For `SubmitTo` the check needs the page
+  count (a rasteriser on the job). Warnings hold page numbers only, so private jobs keep them. `FileAuditSink` writes
+  them as a new last column, only when there are warnings (lines without warnings are unchanged), and the remote audit
+  record (`AuditRecord.Warnings`) carries them from agent to hub.
+- **`PrintResult.EnsureSuccess()`** and **`PrintFailedException`** (Audit B P-05): `EnsureSuccess` returns a printed
+  result, throws `PrintFailedException` (message = the error, `Result` = the result) for a failed one or one that
+  never printed, and `OperationCanceledException` for a cancelled one. Nothing changes for callers that don't call it.
+
+### Docs
+
+- GUIDE: the defaults table and a paragraph on the new defaults; `EnsureSuccess` and `Warnings`; the vector target
+  section names `PdfVectorPageSource` (Chuvadi.Print.Pdf.Vector) as the PDF source (Audit B P-06).
+- `WindowsXpsPrinterTarget`'s doc comment and the Print.Windows README name it too.
+- WINDOWS-VERIFICATION: step 5 Print 490; new section D6 (the paper check for the new defaults).
+
+### Internal
+
+- Four unused Windows constants removed (`OffsetTTOption`, `OffsetFormName`, `ERROR_FILE_NOT_FOUND`,
+  `ERROR_INVALID_PRINTER_NAME`; Audit B P-11, P-12). No public change.
+
 ## 1.0.0-rc.6 (2026-11-24)
 
 All four packages move to 1.0.0-rc.6. A security release (D-406, D-410): four kinds of input that could crash a

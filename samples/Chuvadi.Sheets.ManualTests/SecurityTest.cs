@@ -310,7 +310,7 @@ internal static class SecurityTest
             try { Workbook.Load(new MemoryStream(bomb), null, null); }
             catch (Exception e) { ex = e; }
             long used = GC.GetAllocatedBytesForCurrentThread() - before;
-            TestGroup.True(ex is XlsxLimitExceededException || ex is InvalidDataException, "refused: " + (ex is null ? "loaded" : ex.GetType().Name + ": " + ex.Message));
+            TestGroup.True(ex is XlsxLimitExceededException, "refused: " + (ex is null ? "loaded" : ex.GetType().Name + ": " + ex.Message));
             TestGroup.True(used < 64L * 1024 * 1024, $"allocated {used / 1048576.0:F0} MB (was 1,604 MB)");
             Console.WriteLine($"          {ex!.GetType().Name}, {used / 1048576.0:F1} MB allocated");
             TestGroup.True(Workbook.Load(new MemoryStream(bomb), null, XlsxReaderOptions.ForTrustedInput()).Sheets.Count == 1, "loads when trusted");
@@ -464,9 +464,9 @@ internal static class SecurityTest
                 w.Save();
             }
             var xml = PartText(ms.ToArray(), "xl/sharedStrings.xml");
-            // A line feed in a text node is written as Environment.NewLine ("\r\n" on Windows), as every version has
-            // done: .NET's XmlWriter default (NewLineHandling.Replace). It reads back as "\n".
-            foreach (var t in new[] { "<t>plain</t>", "<t xml:space=\"preserve\"> lead</t>", "<t>tab\there</t>", "<t>line" + Environment.NewLine + "break</t>", "<t>_x</t>", "<t>_x00</t>", "<t>x_0041_</t>", "<t>naïve ✓ 😀</t>" })
+            // Since 2.3.0 (R1) a line feed in a text node is written as "\n" on every OS (NewLineChars "\n"); 2.2.1 wrote
+            // Environment.NewLine. It reads back as "\n" either way.
+            foreach (var t in new[] { "<t>plain</t>", "<t xml:space=\"preserve\"> lead</t>", "<t>tab\there</t>", "<t>line\nbreak</t>", "<t>_x</t>", "<t>_x00</t>", "<t>x_0041_</t>", "<t>naïve ✓ 😀</t>" })
                 TestGroup.True(xml.Contains(t), "unchanged: " + t);
         });
     }
@@ -549,7 +549,6 @@ internal static class SecurityTest
     private static bool Allowed(Exception ex) => ex switch
     {
         XlsxFormatException or XlsxLimitExceededException or XlsxPasswordRequiredException => true,
-        InvalidDataException ide => ide.Data.Contains(MalformedInput.LimitMarker),   // MaxPartBytes, until 3.0
         _ => false,
     };
 

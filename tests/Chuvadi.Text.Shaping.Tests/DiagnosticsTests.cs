@@ -91,14 +91,28 @@ public class DiagnosticsTests
         ShapingFont font = Font(Gsub("latn"));
         ShapeOptions cyrillic = new ShapeOptions { Script = Script.Parse("Cyrl"), Language = Language.Default };
         GlyphBuffer buffer = new GlyphBuffer();
-        TextShaper.Shape(font, "ABCABC", Latin, buffer);
         TextShaper.Shape(Font(Gsub("cyrl")), "AB", cyrillic, buffer);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
+
+        // Warm up well past tiered compilation, then measure three windows and take the smallest. A real per-call
+        // allocation shows in every window; a one-off runtime allocation (a type initialiser reached first by
+        // re-compiled code, whose timing depends on machine load) shows in one window at most.
+        for (int i = 0; i < 2000; i++)
         {
             TextShaper.Shape(font, "ABCABC", Latin, buffer);
         }
 
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        long smallest = long.MaxValue;
+        for (int window = 0; window < 3 && smallest != 0; window++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++)
+            {
+                TextShaper.Shape(font, "ABCABC", Latin, buffer);
+            }
+
+            smallest = Math.Min(smallest, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        Assert.Equal(0, smallest);
     }
 }

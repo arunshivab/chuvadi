@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using Chuvadi.Pdf.Documents;
 using Chuvadi.Pdf.Graphics;
@@ -82,6 +83,21 @@ namespace Chuvadi.Print.Pdf.Raster
         /// </summary>
         public PdfPageBox PageBox { get; set; } = PdfPageBox.CropBox;
 
+        /// <summary>The default <see cref="MaxPagePixels"/>: 300,000,000 (about 1.2 GB as 32-bit pixels).</summary>
+        public const long DefaultMaxPagePixels = 300_000_000;
+
+        /// <summary>The largest <see cref="MaxPagePixels"/>: 536,870,911, the most 32-bit pixels one .NET array holds.</summary>
+        public const long MaxPagePixelsLimit = 536_870_911;
+
+        /// <summary>
+        /// The most pixels one page may need, for the buffer the renderer draws (the media box at the render resolution,
+        /// times <see cref="SuperSample"/> squared) and for the page handed to the target. A page that needs more fails
+        /// with <see cref="NotSupportedException"/> before anything is allocated, so a PDF with a huge page box cannot fill
+        /// memory (Audit B P-13). Default <see cref="DefaultMaxPagePixels"/>: room for A3 at 1,200 dpi, or A4 at 600 dpi
+        /// with SuperSample 4. 1 to <see cref="MaxPagePixelsLimit"/>.
+        /// </summary>
+        public long MaxPagePixels { get; set; } = DefaultMaxPagePixels;
+
         /// <summary>Opens a PDF for rendering. Throws when the PDF cannot be read (or the password is wrong).</summary>
         public IRasterDocument Open(ReadOnlyMemory<byte> document)
         {
@@ -100,6 +116,11 @@ namespace Chuvadi.Print.Pdf.Raster
                 throw new InvalidOperationException("PageBox is not a PdfPageBox value.");
             }
 
+            if (MaxPagePixels < 1 || MaxPagePixels > MaxPagePixelsLimit)
+            {
+                throw new InvalidOperationException("MaxPagePixels must be 1.." + MaxPagePixelsLimit.ToString("N0", CultureInfo.InvariantCulture) + ".");
+            }
+
             return new Document(this, new PdfSource(document, Password));
         }
 
@@ -108,12 +129,14 @@ namespace Chuvadi.Print.Pdf.Raster
             private readonly PdfPageRasterizer _owner;
             private readonly PdfSource _source;
             private readonly PdfPageBox _box;
+            private readonly long _maxPixels;
 
             public Document(PdfPageRasterizer owner, PdfSource source)
             {
                 _owner = owner;
                 _source = source;
                 _box = owner.PageBox;
+                _maxPixels = owner.MaxPagePixels;
             }
 
             public int PageCount => _source.PageCount;
@@ -139,6 +162,13 @@ namespace Chuvadi.Print.Pdf.Raster
                 int targetHeight = Math.Max(1, (int)Math.Round(rotated.HeightPoints / 72.0 * request.DpiY));
 
                 double renderDpi = Math.Min(Math.Max(request.DpiX, request.DpiY), _owner.MaxRenderDpi);
+
+                // The pixel budget (P-13), checked before anything is allocated: the page handed on, and the buffer the
+                // renderer draws (the whole media box, at the render resolution and the super-sampling factor).
+                CheckBudget(pageNumber, (double)targetWidth * targetHeight);
+                (double mx1, double my1, double mx2, double my2) = Normal(page.MediaBox);
+                double side = renderDpi / 72.0 * _owner.SuperSample;
+                CheckBudget(pageNumber, Math.Ceiling((mx2 - mx1) * side) * Math.Ceiling((my2 - my1) * side));
                 RenderOptions options = new RenderOptions
                 {
                     Dpi = renderDpi,
@@ -182,6 +212,16 @@ namespace Chuvadi.Print.Pdf.Raster
                 }
 
                 return result;
+            }
+
+            private void CheckBudget(int pageNumber, double pixels)
+            {
+                if (!(pixels <= _maxPixels))
+                {
+                    throw new NotSupportedException("Page " + pageNumber.ToString(CultureInfo.InvariantCulture) + " needs " +
+                        pixels.ToString("N0", CultureInfo.InvariantCulture) + " pixels to render, more than PdfPageRasterizer.MaxPagePixels (" +
+                        _maxPixels.ToString("N0", CultureInfo.InvariantCulture) + ").");
+                }
             }
 
             public void Dispose() => _source.Dispose();

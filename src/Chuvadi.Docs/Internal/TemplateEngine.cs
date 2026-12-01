@@ -800,7 +800,7 @@ internal sealed class TemplateEngine
         foreach (var (text, format) in value.Runs)
         {
             var clone = (XmlElement)run.CloneNode(deep: false);
-            var newRPr = MergeRPr(rPr, format, ComplexScriptText.ImpliesFlag(format, text));
+            var newRPr = MergeRPr(rPr, format, ComplexScriptText.ImpliesFlag(format, text), ComplexScriptText.ImpliedFont(format, text));
             if (newRPr is not null) clone.AppendChild(newRPr);
             var tEl = _xml.CreateElement(run.Prefix, "t", W);
             tEl.InnerText = text;
@@ -838,9 +838,9 @@ internal sealed class TemplateEngine
     /// complex-script font and complex-script text, so w:cs is added as SaveTo adds it; a w:cs the
     /// template run already states (on or off) is kept.
     /// </summary>
-    private XmlElement? MergeRPr(XmlElement? original, TextFormat format, bool impliedComplexScript)
+    private XmlElement? MergeRPr(XmlElement? original, TextFormat format, bool impliedComplexScript, string? impliedComplexScriptFont = null)
     {
-        var overlay = format.IsDefault ? null : BuildRPr(format, impliedComplexScript);
+        var overlay = format.IsDefault ? null : BuildRPr(format, impliedComplexScript, impliedComplexScriptFont);
         if (original is null) return overlay;
         var merged = (XmlElement)original.CloneNode(deep: true);
         if (overlay is null) return merged;
@@ -853,7 +853,13 @@ internal sealed class TemplateEngine
                 .FirstOrDefault(e => e.LocalName == add.LocalName && e.NamespaceURI == add.NamespaceURI);
             if (existing is not null && add.LocalName is "rFonts" or "lang")
             {
-                foreach (XmlAttribute attr in add.Attributes) existing.SetAttribute(attr.LocalName, attr.NamespaceURI, attr.Value);
+                foreach (XmlAttribute attr in add.Attributes)
+                {
+                    // D-01 (b): the complex-script font implied by Font yields to one the template run already states.
+                    if (impliedComplexScriptFont is not null && add.LocalName == "rFonts" && attr.LocalName == "cs" && attr.NamespaceURI == W
+                        && (existing.HasAttribute("cs", W) || existing.HasAttribute("cstheme", W))) continue;
+                    existing.SetAttribute(attr.LocalName, attr.NamespaceURI, attr.Value);
+                }
                 continue;
             }
             if (existing is not null) merged.RemoveChild(existing);
@@ -871,13 +877,13 @@ internal sealed class TemplateEngine
         return merged;
     }
 
-    private XmlElement? BuildRPr(TextFormat format, bool impliedComplexScript)
+    private XmlElement? BuildRPr(TextFormat format, bool impliedComplexScript, string? impliedComplexScriptFont = null)
     {
         var sb = new StringBuilder();
         using (var w = XmlWriter.Create(sb, new XmlWriterSettings { OmitXmlDeclaration = true, ConformanceLevel = ConformanceLevel.Fragment }))
         {
             w.WriteStartElement("w", "root", W);
-            RunProperties.Write(w, format, null, null, null, impliedComplexScript);
+            RunProperties.Write(w, format, null, null, null, impliedComplexScript, impliedComplexScriptFont);
             w.WriteEndElement();
         }
         var frag = new XmlDocument();

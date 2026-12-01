@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Chuvadi.Mail.Mapi</RootNamespace>
+    <AssemblyName>Chuvadi.Mail.Mapi</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <!-- D-217, D-227: trim and NativeAOT analyzers on every build; marks the package trim- and AOT-compatible. -->
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+
+    <!-- Package metadata -->
+    <Product>Chuvadi.Mail.Mapi</Product>
+    <Description>Pure-BCL, read-only reader for stored mail messages in .NET: Outlook item files (.msg, .oft) and TNEF (winmail.dat). Properties, recipients, plain, HTML and compressed-RTF bodies (with the HTML or text an RTF body encapsulates), attachments and nested messages, with safe limits for untrusted input on by default, cancellation everywhere and in-memory operation. No NuGet dependencies.</Description>
+    <Authors>Arun</Authors>
+    <Company>Chuvadi</Company>
+    <Version>0.1.0</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
+    <PackageTags>msg;oft;tnef;winmail.dat;mapi;email;mail;rtf;lzfu;attachments</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Chuvadi.Mail.Mapi.ManualTests" />
+    <InternalsVisibleTo Include="Chuvadi.Mail.Mapi.Tests" />
+  </ItemGroup>
+
+  <!-- Shared pure-BCL internals are SOURCE-LINKED, so the shipped DLL stays one zero-dependency assembly.
+       Only the folders this package uses (train-base guidance): the hardened compound-file reader and the RTF tokenizer. -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\Cfb\*.cs"
+             Link="Shared\Cfb\%(Filename)%(Extension)" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\Rtf\*.cs"
+             Link="Shared\Rtf\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

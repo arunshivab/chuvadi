@@ -52,9 +52,7 @@ namespace Chuvadi.Print.Windows
         internal const uint DIB_RGB_COLORS = 0;
         internal const uint SRCCOPY = 0x00CC0020;
 
-        internal const int ERROR_FILE_NOT_FOUND = 2;
         internal const int ERROR_INSUFFICIENT_BUFFER = 122;
-        internal const int ERROR_INVALID_PRINTER_NAME = 1801;
         internal const int ERROR_CANCELLED = 1223;
         internal const int ERROR_INVALID_DATATYPE = 1804;
 

@@ -114,6 +114,13 @@ public sealed class VerificationSuiteTests : IDisposable
 
     // 2.2.1, the security patch (D-410): P1 to P10 and the audit's reproductions, with the 3,000-file fuzz test.
     [Fact] public void Security() => SecurityTest.Run(_dir);
+
+    // 2.3.0
+    [Fact] public void NewLines() => NewLineTest.Run(_dir);
+    [Fact] public void Fixes230() => Fixes230Test.Run(_dir);
+    [Fact] public void Csv() => CsvTest.Run(_dir);
+    [Fact] public void Ods() => OdsTest.Run(_dir);
+    [Fact] public void StyleRoundTrip() => StyleRoundTripTest.Run(_dir);
 }
 
 /// <summary>Targeted unit tests for behaviors worth asserting independently of the groups.</summary>

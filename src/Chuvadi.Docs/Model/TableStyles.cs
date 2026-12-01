@@ -43,7 +43,13 @@ public sealed class TableCellFormat
     }
 
     /// <summary>The direct formatting of a cell, as a <see cref="TableCellFormat"/>.</summary>
-    public static TableCellFormat FromCell(TableCell cell) => new()
+    public static TableCellFormat FromCell(TableCell cell)
+    {
+        using var fileValues = Internal.ValueChecks.FromFile(); // the cell's colour is already in the model (D-03)
+        return FromCellCore(cell);
+    }
+
+    private static TableCellFormat FromCellCore(TableCell cell) => new()
     {
         Shading = cell.Shading ?? (cell.ShadeHex is { } h ? Model.Shading.Fill(h) : null),
         Borders = cell.Borders,

@@ -20,6 +20,11 @@
 
   <!-- NOTE: the SHIPPED LIBRARY remains strictly pure-BCL (no PackageReference).
        Test tooling above is dev-time only and never ships. -->
+  <!-- LZMA data made by Python's lzma and zipfile modules (liblzma); the expected SHA-256 of each payload is in the file. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Fixtures\*.json" LogicalName="Fixtures.%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\Chuvadi.Zip\Chuvadi.Zip.csproj" />
     <ProjectReference Include="..\..\samples\Chuvadi.Zip.ManualTests\Chuvadi.Zip.ManualTests.csproj" />

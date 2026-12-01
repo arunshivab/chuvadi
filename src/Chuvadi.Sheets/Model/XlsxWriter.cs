@@ -239,6 +239,24 @@ public sealed class XlsxWriter : IDisposable, IAsyncDisposable
     private Dictionary<string, string>? _definedNames;
     private readonly List<(string Name, string Formula, string? Scope, bool Hidden, string? Comment)> _scopedNames = new();
 
+    /// <summary>
+    /// 2.3.0 (D-437): the password to modify and "read-only recommended" setting written as &lt;fileSharing&gt; (Excel's
+    /// File &gt; Save As &gt; Tools &gt; General Options). Make one with <see cref="Model.WriteProtection.Create"/>; a
+    /// loaded workbook's is written back exactly as the file had it. Null (the default) writes none. Set before
+    /// <see cref="Save"/>. Not encryption: use <see cref="XlsxWriterOptions.Encryption"/> to keep the content private.
+    /// </summary>
+    public WriteProtection? WriteProtection
+    {
+        get => _writeProtection;
+        set
+        {
+            EnsureNotDisposed();
+            EnsureNotSaved();
+            _writeProtection = value;
+        }
+    }
+    private WriteProtection? _writeProtection;
+
     private string? _workbookProtectionHashB64;
     private string? _workbookProtectionSaltB64;
     private int _workbookProtectionSpinCount;
@@ -531,6 +549,23 @@ public sealed class XlsxWriter : IDisposable, IAsyncDisposable
         w.WriteStartDocument(standalone: true);
         w.WriteStartElement("workbook", SsNs);
         w.WriteAttributeString("xmlns", "r", null, RelNs);
+
+        // fileSharing (2.3.0, D-437): first child after fileVersion (CT_Workbook order), attributes in schema order,
+        // each as loaded.
+        if (_writeProtection is { } wp)
+        {
+            w.WriteStartElement("fileSharing", SsNs);
+            var ro = wp.RawReadOnlyRecommended ?? (wp.ReadOnlyRecommended ? "1" : null);
+            if (ro is not null) w.WriteAttributeString("readOnlyRecommended", ro);
+            if (wp.UserName is not null) w.WriteAttributeString("userName", wp.UserName);
+            if (wp.ReservationPassword is not null) w.WriteAttributeString("reservationPassword", wp.ReservationPassword);
+            if (wp.AlgorithmName is not null) w.WriteAttributeString("algorithmName", wp.AlgorithmName);
+            if (wp.HashValue is not null) w.WriteAttributeString("hashValue", wp.HashValue);
+            if (wp.SaltValue is not null) w.WriteAttributeString("saltValue", wp.SaltValue);
+            var spin = wp.RawSpinCount ?? wp.SpinCount?.ToString(CultureInfo.InvariantCulture);
+            if (spin is not null) w.WriteAttributeString("spinCount", spin);
+            w.WriteEndElement();
+        }
 
         // workbookProtection (must come before <sheets>).
         if (_workbookProtectionHashB64 is not null)
@@ -887,18 +922,29 @@ $@"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?>
     {
         Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
         Indent = false,
+        // 2.3.0: a \r in a text node is written as &#xD; (kept on read) and \n as \n on every OS.
+        NewLineHandling = NewLineHandling.Entitize,
+        NewLineChars = "\n",
         CloseOutput = false,
     };
 
     private static void ValidateSheetName(string name)
     {
+        if (SheetNameProblem(name) is string problem) throw new ArgumentException(problem, nameof(name));
+    }
+
+    /// <summary>Why a worksheet can't have this name (Excel's rules), or null when it can. The loaders use it too
+    /// (2.3.0, NEW-E), so a workbook that loads can always be saved.</summary>
+    internal static string? SheetNameProblem(string name)
+    {
         if (name.Length == 0 || name.Length > 31)
-            throw new ArgumentException($"Sheet name must be 1-31 characters (got {name.Length}).", nameof(name));
+            return $"Sheet name must be 1-31 characters (got {name.Length}).";
         if (name[0] == '\'' || name[name.Length - 1] == '\'')
-            throw new ArgumentException("Sheet name cannot begin or end with a single quote.", nameof(name));
+            return "Sheet name cannot begin or end with a single quote.";
         foreach (var c in name)
             if (c is ':' or '\\' or '/' or '?' or '*' or '[' or ']')
-                throw new ArgumentException($"Sheet name cannot contain '{c}'.", nameof(name));
+                return $"Sheet name cannot contain '{c}'.";
+        return null;
     }
 
     private void EnsureNotDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);

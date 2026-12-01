@@ -44,11 +44,13 @@ public sealed class TextBox
     /// <summary>Clockwise rotation in degrees.</summary>
     public double RotationDegrees { get; set; }
 
+    private string? _nameV;
     /// <summary>The shape's name (wp:docPr/@name); null = automatic.</summary>
-    public string? Name { get; set; }
+    public string? Name { get => _nameV; set => _nameV = Internal.ValueChecks.Text(value, nameof(Name)); }
 
+    private string? _altTextV;
     /// <summary>Alternative text (wp:docPr/@descr).</summary>
-    public string? AltText { get; set; }
+    public string? AltText { get => _altTextV; set => _altTextV = Internal.ValueChecks.Text(value, nameof(AltText)); }
 
     /// <summary>Inner margins between the box edge and its text, in points (left, top, right, bottom); null = Word's 7.2 / 3.6 pt.</summary>
     public ImageEffectExtent? Insets { get; set; }
@@ -59,11 +61,13 @@ public sealed class TextBox
     /// <summary>The box grows to fit its text (a:spAutoFit).</summary>
     public bool AutoFit { get; set; }
 
+    private string? _fillHexV;
     /// <summary>Fill colour (RRGGBB), or null for no fill.</summary>
-    public string? FillHex { get; set; }
+    public string? FillHex { get => _fillHexV; set => _fillHexV = Internal.ValueChecks.RgbColor(value, nameof(FillHex)); }
 
+    private string? _lineHexV = "000000";
     /// <summary>Outline colour (RRGGBB), or null for no outline.</summary>
-    public string? LineHex { get; set; } = "000000";
+    public string? LineHex { get => _lineHexV; set => _lineHexV = Internal.ValueChecks.RgbColor(value, nameof(LineHex)); }
 
     /// <summary>Outline width in points (null = Word's 0.75pt).</summary>
     public double? LineWidthPt { get; set; }

@@ -28,8 +28,8 @@ internal static class ChartReader
         try
         {
             using var s = book.OpenPartLimited(partUri);
-            using var x = XmlReader.Create(s, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, CloseInput = false });
-            doc = XDocument.Load(new DepthLimitedXmlReader(x, partUri));   // 2.2.1: XLinq trees cost depth squared
+            using var x = XmlTreeBudget.Open(s, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, CloseInput = false }, partUri, book.TreeBudget);
+            doc = XDocument.Load(new DepthLimitedXmlReader(x, partUri, book.TreeBudget));   // 2.2.1: XLinq trees cost depth squared
             StrictOoxml.Normalize(doc);
         }
         catch (XmlException) { return null; }

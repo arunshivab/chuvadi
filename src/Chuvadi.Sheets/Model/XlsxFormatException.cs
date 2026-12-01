@@ -12,9 +12,11 @@ namespace Chuvadi.Sheets.Model;
 /// XML, a damaged relationship entry, a truncated part, or a damaged encrypted container. The
 /// original error (XmlException, InvalidDataException, ...) is the <see cref="Exception.InnerException"/>.
 /// Read limits, passwords and cancellation keep their own types: see the README, "Errors".
+/// Since 2.3.0 it derives from <see cref="SpreadsheetFormatException"/> (itself an <see cref="Exception"/>), the base
+/// shared with the CSV and .ods readers; every existing <c>catch</c> still works.
 /// </summary>
 [Serializable]
-public sealed class XlsxFormatException : Exception
+public sealed class XlsxFormatException : SpreadsheetFormatException
 {
     public XlsxFormatException(string message) : base(message) { }
     public XlsxFormatException(string message, Exception innerException) : base(message, innerException) { }

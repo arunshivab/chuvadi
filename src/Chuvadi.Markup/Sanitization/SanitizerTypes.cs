@@ -36,13 +36,14 @@ namespace Chuvadi.Markup.Sanitization
         SanitizeScoped,
     }
 
-    /// <summary>What to return when sanitized output does not reach a stable form after <see cref="SanitizerPolicy.MaxStabilityPasses"/>.</summary>
+    /// <summary>
+    /// What to return when sanitized output does not reach a stable form after <see cref="SanitizerPolicy.MaxStabilityPasses"/>.
+    /// Since 2.0.0 the only value: output that could not be verified is never returned as HTML (Audit B M-02, D-431).
+    /// </summary>
     public enum UnstableOutputHandling
     {
         /// <summary>Return the document's text, escaped, as the output (always safe). Default.</summary>
         PlainText,
-        /// <summary>Return the output of the last pass.</summary>
-        LastPass,
     }
 
     /// <summary>The kind of resource a URL refers to.</summary>
@@ -107,7 +108,11 @@ namespace Chuvadi.Markup.Sanitization
         ResolvedResource,
         /// <summary>A link was made inert or rewritten.</summary>
         NeutralizedLink,
-        /// <summary>An attribute value was rewritten (id prefixing, forced types).</summary>
+        /// <summary>
+        /// An attribute value was rewritten: an id, name, usemap, fragment link or id reference got
+        /// <see cref="SanitizerPolicy.IdPrefix"/> (also an id selector in a style sheet, reported on <c>style</c>), or a link's
+        /// <c>target</c> or <c>rel</c> was forced. <see cref="SanitizerAction.Detail"/> is the value before the change.
+        /// </summary>
         RewroteAttribute,
     }
 

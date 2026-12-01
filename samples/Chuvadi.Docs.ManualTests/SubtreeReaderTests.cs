@@ -56,7 +56,7 @@ public static class SubtreeReaderTests
             var bad = $"<w:document xmlns:w=\"{W}\"><w:body><w:p><w:r><w:t>cut";
             foreach (bool light in new[] { false, true })
             {
-                var r = GuardedXmlReader.Create(new MemoryStream(Encoding.UTF8.GetBytes(bad)), 256, null, CancellationToken.None, "/word/document.xml");
+                var r = GuardedXmlReader.Create(new MemoryStream(Encoding.UTF8.GetBytes(bad)), 256, null, null, CancellationToken.None, "/word/document.xml");
                 r.Read(); r.Read(); r.Read(); // w:p
                 using (var s = light ? r.LightSubtree() : r.ReadSubtree()) s.Read();
                 AssertTrue(r.ReadState == ReadState.Error, (light ? "light: " : "BCL: ") + r.ReadState);
@@ -83,7 +83,7 @@ public static class SubtreeReaderTests
         var budget = maxElements is int m ? new ElementBudget(m) : null;
         try
         {
-            using var r = GuardedXmlReader.Create(new MemoryStream(Encoding.UTF8.GetBytes(xml)), 256, budget, CancellationToken.None, "/part.xml");
+            using var r = GuardedXmlReader.Create(new MemoryStream(Encoding.UTF8.GetBytes(xml)), 256, null, budget, CancellationToken.None, "/part.xml");
             // Walk the top level with plain reads, opening a subtree on some elements.
             while (r.Read())
             {

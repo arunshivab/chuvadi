@@ -360,6 +360,7 @@ internal static class DrawingXml
     /// </summary>
     public static Picture Read(XmlReader r, Action<XmlReader, TextBox>? textBoxContent = null)
     {
+        using var fileValues = ValueChecks.FromFile(); // colours from the file (or already in the model) are kept as they are (D-03)
         var p = new Picture { Placement = r.LocalName == "anchor" ? ImagePlacement.Floating : ImagePlacement.Inline };
         FloatingPosition? pos = null;
         double? dT = NonNeg(Dist(r.GetAttribute("distT"))), dB = NonNeg(Dist(r.GetAttribute("distB"))),

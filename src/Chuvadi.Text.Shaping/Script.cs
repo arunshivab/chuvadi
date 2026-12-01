@@ -8,6 +8,15 @@ namespace Chuvadi.Text.Shaping;
 /// <param name="Iso15924">The ISO 15924 code as a tag, first letter upper case ("Latn", "Taml").</param>
 public readonly record struct Script(Tag Iso15924)
 {
+    // TRACE R-TS-0061
+    /// <summary>
+    /// Gets the value that asks the shaper to take the script from the text: the Unicode Script property of the first
+    /// character of the run that is not Common, Inherited or Unknown, or <see cref="Latin"/> when the run has none.
+    /// It is <c>default(Script)</c> and the default of <see cref="ShapeOptions.Script"/>. A run that mixes scripts
+    /// is shaped as its first script; split such text into runs first.
+    /// </summary>
+    public static Script Detect { get; } = default;
+
     /// <summary>Gets Latin (Latn).</summary>
     public static Script Latin { get; } = Parse("Latn");
 
@@ -84,9 +93,9 @@ public readonly record struct Script(Tag Iso15924)
         return new Script(Tag.Parse(UnicodeData.GetScriptCode(codePoint)));
     }
 
-    /// <summary>Returns the ISO 15924 code.</summary>
+    /// <summary>Returns the ISO 15924 code, or "Detect" for <see cref="Detect"/>.</summary>
     /// <returns>The four-letter code.</returns>
-    public override string ToString() => Iso15924.ToString();
+    public override string ToString() => Iso15924.Value == 0 ? "Detect" : Iso15924.ToString();
 }
 
 /// <summary>An OpenType language system, identified by its OpenType language-system tag (for example "MAR " for Marathi).</summary>
@@ -95,6 +104,22 @@ public readonly record struct Language(Tag OpenTypeTag)
 {
     /// <summary>Gets the default language system ("dflt"): the script's default rules in the font.</summary>
     public static Language Default { get; } = new Language(Tag.Parse("dflt"));
+
+    // TRACE R-TS-0059
+    /// <summary>
+    /// Gets the OpenType language system for a BCP 47 language tag such as "hi", "mr-IN" or "bn-Beng-BD".
+    /// </summary>
+    /// <remarks>
+    /// The language subtag decides (an extended language subtag such as the "yue" of "zh-yue" counts as the
+    /// language); region, script, variant and extension subtags are not used. Case does not matter, and "_" is read as
+    /// "-". A language that the OpenType language tag registry lists under exactly one tag gives that tag. A language
+    /// the registry lists under several tags (Chinese, Malayalam and some others), or not at all, gives
+    /// <see cref="Default"/>: the font's default rules for the script, which are always a safe choice. So do an empty
+    /// or null tag and private-use tags.
+    /// </remarks>
+    /// <param name="tag">The BCP 47 tag (RFC 5646), or <see langword="null"/>.</param>
+    /// <returns>The language system; never throws.</returns>
+    public static Language FromBcp47(string? tag) => Layout.LanguageTags.FromBcp47(tag);
 
     /// <summary>Returns the tag.</summary>
     /// <returns>The four-character tag.</returns>

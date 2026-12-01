@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Tests for the internal shared code in shared/Chuvadi.Internal (IQ5, D-429). Every shared file is compiled into
+       this test assembly directly, the way Chuvadi.Docs and Chuvadi.Sheets compile them, so no InternalsVisibleTo is
+       needed and each new shared piece (Text/, Cfb/, Rtf/, the BLIP and RC4 readers) is picked up without a new line.
+       Owned by the Integrator; each piece's tests live in their own folder (Text/ from the Markup chat; Cfb/, Rtf/ and
+       the others from the Docs chat). Warnings are errors, as in the shipped packages that compile the same code.
+       Not packed. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <!-- NOTE: test tooling above is dev-time only and never ships. -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\**\*.cs" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

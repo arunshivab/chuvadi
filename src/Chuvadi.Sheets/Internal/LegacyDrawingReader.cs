@@ -47,7 +47,7 @@ internal static class LegacyDrawingReader
 
         var authors = new List<string>();
         using var stream = book.OpenPartLimited(commentsUri);
-        using var r = XmlReader.Create(stream, Settings);
+        using var r = XmlTreeBudget.Open(stream, Settings, commentsUri, book.TreeBudget);
         var ct = book.Options.CancellationToken;
         int n = 0;
         while (r.Read())

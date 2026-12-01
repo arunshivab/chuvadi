@@ -46,6 +46,12 @@ internal static class PathSafety
     /// </summary>
     internal static bool ApplyWindowsRules { get; set; } = OperatingSystem.IsWindows();
 
+    /// <summary>
+    /// Whether extraction treats names that differ only in letter case as the same file (Windows and macOS defaults).
+    /// Defaults to the running OS; internal so the tests can exercise the rule on any platform.
+    /// </summary>
+    internal static bool CaseInsensitiveTarget { get; set; } = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+
     private static readonly string[] ReservedDeviceNames =
     {
         "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",

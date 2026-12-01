@@ -34,6 +34,19 @@ public sealed class ZipUnsafePathException : ZipFormatException
     public ZipUnsafePathException(string entryName, string message) : base(message) { EntryName = entryName; }
 }
 
+/// <summary>
+/// Extraction would replace a file that already exists, and <see cref="ZipOverwritePolicy.Fail"/> is in force (the default). It is an
+/// <see cref="System.IO.IOException"/>, as it always was, and names the entry and the file. For <see cref="ZipReader"/> it is thrown
+/// before any file is written; for the forward-only <see cref="TarArchiveReader"/> earlier entries may already have been written.
+/// </summary>
+public sealed class ZipTargetExistsException : System.IO.IOException
+{
+    public string EntryName { get; }
+    public string TargetPath { get; }
+    public ZipTargetExistsException(string entryName, string targetPath)
+        : base($"File already exists: {targetPath} (entry '{entryName}')") { EntryName = entryName; TargetPath = targetPath; }
+}
+
 /// <summary>Data failed verification: bad CRC-32, bad AES HMAC, truncated data, or name mismatch.</summary>
 public sealed class ZipIntegrityException : ZipFormatException
 {

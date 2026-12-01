@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace Chuvadi.Layout.Text
 {
@@ -24,21 +25,28 @@ namespace Chuvadi.Layout.Text
     {
         private const int DottedCircle = 0x25CC;
         private const int Hyphen = 0x2010;
+        private const int CancellationStride = 4096;
 
         /// <summary>
         /// Opportunities for every UTF-16 position: element <c>i</c> describes the boundary before
         /// <c>text[i]</c>; element <c>text.Length</c> is the end of text. Positions inside a surrogate
         /// pair are <see cref="LineBreakOpportunity.NoBreak"/>.
         /// </summary>
-        public static LineBreakOpportunity[] GetOpportunities(ReadOnlySpan<char> text)
+        public static LineBreakOpportunity[] GetOpportunities(ReadOnlySpan<char> text) => GetOpportunities(text, CancellationToken.None);
+
+        /// <summary>As <see cref="GetOpportunities(ReadOnlySpan{char})"/>, checking the token every 4,096 code points.</summary>
+        internal static LineBreakOpportunity[] GetOpportunities(ReadOnlySpan<char> text, CancellationToken cancellationToken)
         {
             LineBreakOpportunity[] result = new LineBreakOpportunity[text.Length + 1];
-            GetOpportunities(text, result);
+            GetOpportunities(text, result, cancellationToken);
             return result;
         }
 
         /// <summary>Fills <paramref name="result"/> (length must be <c>text.Length + 1</c>).</summary>
-        public static void GetOpportunities(ReadOnlySpan<char> text, Span<LineBreakOpportunity> result)
+        public static void GetOpportunities(ReadOnlySpan<char> text, Span<LineBreakOpportunity> result) =>
+            GetOpportunities(text, result, CancellationToken.None);
+
+        private static void GetOpportunities(ReadOnlySpan<char> text, Span<LineBreakOpportunity> result, CancellationToken cancellationToken)
         {
             if (result.Length != text.Length + 1)
             {
@@ -69,7 +77,7 @@ namespace Chuvadi.Layout.Text
             offsets[n] = text.Length;
 
             LineBreakOpportunity[] cpResult = new LineBreakOpportunity[n + 1];
-            Compute(cps.AsSpan(0, n), cpResult);
+            Compute(cps.AsSpan(0, n), cpResult, cancellationToken);
             for (int k = 0; k <= n; k++)
             {
                 result[offsets[k]] = cpResult[k];
@@ -77,7 +85,7 @@ namespace Chuvadi.Layout.Text
         }
 
         /// <summary>Opportunities over code points: element k is the boundary before code point k.</summary>
-        internal static void Compute(ReadOnlySpan<int> cps, Span<LineBreakOpportunity> result)
+        internal static void Compute(ReadOnlySpan<int> cps, Span<LineBreakOpportunity> result, CancellationToken cancellationToken = default)
         {
             int n = cps.Length;
             TextProps[] props = new TextProps[n];
@@ -111,10 +119,30 @@ namespace Chuvadi.Layout.Text
                 cls[i] = c is LineBreakClass.CM or LineBreakClass.ZWJ ? LineBreakClass.AL : c;
             }
 
-            Ctx ctx = new Ctx(cps, props, raw, cls, absorbed, baseOf);
+            // LB30a: for each unit start, the number of consecutive regional-indicator units ending there, so the
+            // pair rule reads one value instead of counting back across the run (SEC-04: linear time).
+            int[] riRun = new int[n];
+            int prevUnit = -1;
+            for (int i = 0; i < n; i++)
+            {
+                if (absorbed[i])
+                {
+                    continue;
+                }
+                if (cls[i] == LineBreakClass.RI)
+                {
+                    riRun[i] = prevUnit >= 0 && cls[prevUnit] == LineBreakClass.RI ? riRun[prevUnit] + 1 : 1;
+                }
+                prevUnit = i;
+            }
+            Ctx ctx = new Ctx(cps, props, raw, cls, absorbed, baseOf) { RiRun = riRun };
             result[0] = LineBreakOpportunity.NoBreak;
             for (int i = 1; i < n; i++)
             {
+                if ((i & (CancellationStride - 1)) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
                 // Fast paths for the commonest pairs in running text; everything else goes through the full rules.
                 LineBreakClass rawCur = raw[i];
                 LineBreakClass prevCls = cls[i - 1];
@@ -179,15 +207,11 @@ namespace Chuvadi.Layout.Text
 
             public int N => Cls.Length;
 
+            /// <summary>For a unit start of class RI: the number of consecutive RI units ending there (LB30a).</summary>
+            public int[] RiRun { get; init; } = System.Array.Empty<int>();
+
             /// <summary>Index of the start of the unit containing position i.</summary>
-            public int UnitStart(int i)
-            {
-                while (i > 0 && Absorbed[i])
-                {
-                    i--;
-                }
-                return i;
-            }
+            public int UnitStart(int i) => BaseOf[i];
 
             /// <summary>Start index of the unit before the unit that ends at index end (inclusive); -1 at sot.</summary>
             public int PrevUnit(int unitStart) => unitStart <= 0 ? -1 : UnitStart(unitStart - 1);
@@ -501,14 +525,7 @@ namespace Chuvadi.Layout.Text
             // LB30a
             if (a == LineBreakClass.RI && b == LineBreakClass.RI)
             {
-                int count = 0;
-                int u = aUnit;
-                while (u >= 0 && ctx.Cls[u] == LineBreakClass.RI)
-                {
-                    count++;
-                    u = ctx.PrevUnit(u);
-                }
-                if (count % 2 == 1)
+                if (ctx.RiRun[aUnit] % 2 == 1)
                 {
                     return LineBreakOpportunity.NoBreak;
                 }

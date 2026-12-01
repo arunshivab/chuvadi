@@ -239,7 +239,6 @@ Chuvadi.Markup.Html.HtmlQuirksMode :: value LimitedQuirks = 2
 Chuvadi.Markup.Html.HtmlQuirksMode :: value NoQuirks = 0
 Chuvadi.Markup.Html.HtmlQuirksMode :: value Quirks = 1
 Chuvadi.Markup.Html.HtmlQuirksMode | enum | System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
-Chuvadi.Markup.Html.HtmlSerializer :: static System.Boolean IsVoidElement(System.String localName)
 Chuvadi.Markup.Html.HtmlSerializer :: static System.String EscapeAttribute(System.String value)
 Chuvadi.Markup.Html.HtmlSerializer :: static System.String EscapeText(System.String text)
 Chuvadi.Markup.Html.HtmlSerializer :: static System.String Serialize(Chuvadi.Markup.Html.HtmlNode node, Chuvadi.Markup.Html.HtmlSerializerOptions options = null, System.Threading.CancellationToken cancellationToken = null)
@@ -405,11 +404,11 @@ Chuvadi.Markup.Markdown.ListKind :: value Ordered = 1
 Chuvadi.Markup.Markdown.ListKind | enum | System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
 Chuvadi.Markup.Markdown.MarkdownBlock :: property System.Boolean IsBlock { get; }
 Chuvadi.Markup.Markdown.MarkdownBlock | abstract class : Chuvadi.Markup.Markdown.MarkdownNode
+Chuvadi.Markup.Markdown.MarkdownConverter :: static Chuvadi.Markup.Sanitization.SanitizeResult ToSafeHtml(System.String markdown, Chuvadi.Markup.Sanitization.SanitizerPolicy policy = null, Chuvadi.Markup.Markdown.MarkdownOptions parseOptions = null, Chuvadi.Markup.Markdown.MarkdownHtmlOptions htmlOptions = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Markdown.MarkdownConverter :: static System.String ToHtml(System.String markdown, Chuvadi.Markup.Markdown.MarkdownOptions parseOptions = null, Chuvadi.Markup.Markdown.MarkdownHtmlOptions htmlOptions = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Markdown.MarkdownConverter | static class
 Chuvadi.Markup.Markdown.MarkdownDocument :: .ctor()
 Chuvadi.Markup.Markdown.MarkdownDocument :: Chuvadi.Markup.SourcePosition GetPosition(System.Int32 offset)
-Chuvadi.Markup.Markdown.MarkdownDocument :: System.Void SetLinkDefinition(Chuvadi.Markup.Markdown.LinkReferenceDefinition definition)
 Chuvadi.Markup.Markdown.MarkdownDocument :: override System.Void Accept(Chuvadi.Markup.Markdown.MarkdownVisitor visitor)
 Chuvadi.Markup.Markdown.MarkdownDocument :: property Chuvadi.Markup.Markdown.MarkdownNodeKind Kind { get; }
 Chuvadi.Markup.Markdown.MarkdownDocument :: property System.Boolean CanHaveChildren { get; }
@@ -615,6 +614,8 @@ Chuvadi.Markup.MarkupLimits :: property System.Int32 MaxAttributeValueChars { ge
 Chuvadi.Markup.MarkupLimits :: property System.Int32 MaxAttributesPerElement { get; set; }
 Chuvadi.Markup.MarkupLimits :: property System.Int32 MaxDataUriBytes { get; set; }
 Chuvadi.Markup.MarkupLimits :: property System.Int32 MaxInputChars { get; set; }
+Chuvadi.Markup.MarkupLimits :: property System.Int32 MaxLineChars { get; set; }
+Chuvadi.Markup.MarkupLimits :: property System.Int32 MaxLines { get; set; }
 Chuvadi.Markup.MarkupLimits :: property System.Int32 MaxLinkReferenceDefinitions { get; set; }
 Chuvadi.Markup.MarkupLimits :: property System.Int32 MaxNestingDepth { get; set; }
 Chuvadi.Markup.MarkupLimits :: property System.Int32 MaxNodes { get; set; }
@@ -756,7 +757,6 @@ Chuvadi.Markup.Sanitization.StyleSheetHandling :: value Drop = 0
 Chuvadi.Markup.Sanitization.StyleSheetHandling :: value Sanitize = 1
 Chuvadi.Markup.Sanitization.StyleSheetHandling :: value SanitizeScoped = 2
 Chuvadi.Markup.Sanitization.StyleSheetHandling | enum | System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
-Chuvadi.Markup.Sanitization.UnstableOutputHandling :: value LastPass = 1
 Chuvadi.Markup.Sanitization.UnstableOutputHandling :: value PlainText = 0
 Chuvadi.Markup.Sanitization.UnstableOutputHandling | enum | System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
 Chuvadi.Markup.SourcePosition :: .ctor(System.Int32 Line, System.Int32 Column)
@@ -778,8 +778,28 @@ Chuvadi.Markup.SourceSpan :: property System.Int32 Length { get; }
 Chuvadi.Markup.SourceSpan :: property System.Int32 Start { get; }
 Chuvadi.Markup.SourceSpan :: virtual System.Boolean Equals(Chuvadi.Markup.SourceSpan other)
 Chuvadi.Markup.SourceSpan | struct | System.IEquatable<Chuvadi.Markup.SourceSpan>
+Chuvadi.Markup.Text.PlainText :: static Chuvadi.Markup.Text.PlainTextDocument Read(System.IO.Stream stream, Chuvadi.Markup.Text.PlainTextReadOptions options = null, System.Threading.CancellationToken cancellationToken = null)
+Chuvadi.Markup.Text.PlainText :: static Chuvadi.Markup.Text.PlainTextDocument Read(System.ReadOnlySpan<System.Byte> bytes, Chuvadi.Markup.Text.PlainTextReadOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Text.PlainText :: static System.String ToHtml(System.String text, Chuvadi.Markup.Text.TextToHtmlOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Text.PlainText | static class
+Chuvadi.Markup.Text.PlainTextDocument :: property Chuvadi.Markup.Text.TextEncodingSource EncodingSource { get; }
+Chuvadi.Markup.Text.PlainTextDocument :: property System.Int32 BomLength { get; }
+Chuvadi.Markup.Text.PlainTextDocument :: property System.Int32 LineCount { get; }
+Chuvadi.Markup.Text.PlainTextDocument :: property System.Int32 LongestLineChars { get; }
+Chuvadi.Markup.Text.PlainTextDocument :: property System.Int32 ReplacementCount { get; }
+Chuvadi.Markup.Text.PlainTextDocument :: property System.String Text { get; }
+Chuvadi.Markup.Text.PlainTextDocument :: property System.Text.Encoding Encoding { get; }
+Chuvadi.Markup.Text.PlainTextDocument | sealed class
+Chuvadi.Markup.Text.PlainTextReadOptions :: .ctor()
+Chuvadi.Markup.Text.PlainTextReadOptions :: property Chuvadi.Markup.MarkupLimits Limits { get; set; }
+Chuvadi.Markup.Text.PlainTextReadOptions :: property System.Text.Encoding Encoding { get; set; }
+Chuvadi.Markup.Text.PlainTextReadOptions :: property System.Text.Encoding FallbackEncoding { get; set; }
+Chuvadi.Markup.Text.PlainTextReadOptions | sealed class
+Chuvadi.Markup.Text.TextEncodingSource :: value ByteOrderMark = 0
+Chuvadi.Markup.Text.TextEncodingSource :: value Caller = 1
+Chuvadi.Markup.Text.TextEncodingSource :: value Fallback = 3
+Chuvadi.Markup.Text.TextEncodingSource :: value Utf8Check = 2
+Chuvadi.Markup.Text.TextEncodingSource | enum | System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
 Chuvadi.Markup.Text.TextLayout :: value Paragraphs = 2
 Chuvadi.Markup.Text.TextLayout :: value PreWrap = 0
 Chuvadi.Markup.Text.TextLayout :: value Preformatted = 1

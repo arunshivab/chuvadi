@@ -1,6 +1,7 @@
 # Chuvadi.Sheets
 
-A pure-BCL spreadsheet (xlsx) library for .NET 10. **No NuGet dependencies.** (Its zip API,
+A pure-BCL spreadsheet library for .NET 10: xlsx read and write, and since 2.3.0 CSV/TSV read and write and .ods
+read. **No NuGet dependencies.** (Its zip API,
 `Chuvadi.Sheets.Zip`, is obsolete since 2.0.0: use the Chuvadi.Zip package.)
 
 Part of the **Chuvadi** family (alongside `Chuvadi.Pdf`).
@@ -32,7 +33,7 @@ Part of the **Chuvadi** family (alongside `Chuvadi.Pdf`).
 | Formulas on write with cached results, array formulas | `rb.Formula(f, cachedValue)`, `rb.ArrayFormula(range, f, cached)`, `XlsxWriterOptions.FullCalculationOnLoad` |
 | Layout for renderers (widths, merges, row attributes, effective styles) | `ReadLayout()`, `row.Attributes`, `row.GetStyle(col)`, `row.GetEffectiveStyleIndex(col, layout)`, `sheet.GetEffectiveStyle(r, c)` |
 | Encrypted streaming read | `XlsxReader.Open(path, password, options)` |
-| Hostile-input limits (on by default since 2.2.1), cancellation | `XlsxReaderOptions` defaults, `MaxCells`, `MaxRowsPerSheet`, `MaxSpinCount`, `CancellationToken`, `ForTrustedInput()` to turn them off |
+| Hostile-input limits (on by default since 2.2.1), cancellation | `XlsxReaderOptions` defaults, `MaxCells` (counted before loading since 2.3.0), `MaxRowsPerSheet`, `MaxSpinCount`, `MaxElements`, `MaxAttributes` and `MaxAttributesPerElement` (2.3.0), `CancellationToken`, `ForTrustedInput()` to turn them off |
 | Bounded, cancellable conditional-format evaluation (2.2.1) | `ConditionalFormatOptions.MaxCellsVisited`, `ConditionalFormatOptions.CancellationToken` |
 | Macro detection (never executed) | `reader.HasMacros`, `wb.HasMacros` |
 | Tables, hyperlinks, comments | `SheetWriter.AddTable/Hyperlink/Comment` |
@@ -53,6 +54,7 @@ Part of the **Chuvadi** family (alongside `Chuvadi.Pdf`).
 | Defined names (workbook and sheet scope; read and write) | `wb.DefinedNames.Add(...)`, `XlsxWriter.AddDefinedName(...)`, `reader.DefinedNames` |
 | Sheet protection | `sheet.Protect(password, options)` |
 | Workbook structure protection | `wb.Protect(password, lockStructure)` |
+| Password to modify, read-only recommended (2.3.0; kept on load and save) | `wb.SetWriteProtection(password, readOnlyRecommended, userName)`, `wb.CheckWriteProtection(password)`, `wb.RemoveWriteProtection()`, `wb.WriteProtection` (the same names as Chuvadi.Docs) |
 | Workbook encryption (open-password) | `wb.SaveTo(path or stream, new EncryptionOptions {...})` (stream since 2.1.0) |
 | Writer options on every save (2.1.0) | `wb.SaveTo(path or stream, XlsxWriterOptions)`, `ToXlsx(..., options, configure)`, `new XlsxExport(path or stream, options)`, `table.ToXlsx(stream)` |
 | Saves with no temp-folder file (2.1.0) | `XlsxWriterOptions.TempStorage = TempStorage.Memory` |
@@ -64,6 +66,10 @@ Part of the **Chuvadi** family (alongside `Chuvadi.Pdf`).
 | Read encrypted xlsx | `Workbook.Load(path, password)` |
 | Zip create/extract (obsolete since 2.0.0; use the Chuvadi.Zip package) | `Chuvadi.Sheets.Zip.*` |
 | Hostile-input caps | `XlsxReaderOptions.MaxPartBytes` and the 1.4.0 limits, on by default since 2.2.1 |
+| CSV and TSV, read (2.3.0): streaming, RFC 4180 with Excel's tolerance, delimiter and encoding detected, text exactly as written | `CsvReader.Open(path or stream, CsvReaderOptions)`, `Workbook.LoadCsv` (namespace `Chuvadi.Sheets.Csv`) |
+| CSV, write (2.3.0): raw values (exact, ISO dates) or displayed text, formula-like text reported and never changed by default | `CsvWriter.Create`, `items.ToCsv`, `dataTable.ToCsv`, `sheet.ToCsv`, `CsvWriteReport` |
+| OpenDocument .ods, read (2.3.0): values only, never formulas; shown text, merges, widths, heights, comments | `Workbook.LoadOds(path or stream, XlsxReaderOptions)` |
+| One exception base per kind for every format (2.3.0) | `SpreadsheetFormatException`, `SpreadsheetLimitExceededException` |
 
 \* Since 1.6.0 the style of a `CellIs` rule is written as a differential format and shows in
 Excel (earlier versions wrote none).
@@ -123,6 +129,15 @@ opts.CancellationToken = requestAborted;
 using (var upload = XlsxReader.Open(uploadStream, password, opts))
     foreach (var row in upload.Sheet(1).Rows)
         Console.WriteLine(row.GetDisplayString(0));        // "15/03/2023", "1,234.50", ...
+
+// 2.3.0: CSV in and out (using Chuvadi.Sheets.Csv). Fields are text exactly as written; nothing is guessed.
+using (var csv = CsvReader.Open("upload.csv", new CsvReaderOptions { HasHeaderRow = true }))
+    foreach (var row in csv.Rows) Console.WriteLine($"{row.LineNumber}: {row[0]}");
+var report = patients.ToCsv("patients.csv");          // UTF-8 with BOM, raw values, RFC 4180 quoting
+if (report.FormulaLikeCount > 0) { /* cells starting with = + - @ TAB CR: warn before opening in Excel */ }
+
+// 2.3.0: an .ods file, values only (never formulas), into the same Workbook model
+var fromOds = Workbook.LoadOds("budget.ods");
 
 // Cancel a slow open (a large or encrypted file): a timeout, or a token a Cancel button sets
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -194,7 +209,9 @@ foreach (var run in book.Sheets[0].FindCell(1, 1)?.RichText?.Runs ?? Array.Empty
 
 ## Encryption details
 
-- OOXML Agile Encryption per [MS-OFFCRYPTO] §2.3.4.10–15.
+- OOXML Agile Encryption per [MS-OFFCRYPTO] §2.3.4.10–15. Since 2.3.0 reading also takes AES-128/192 and SHA-1,
+  SHA-256, SHA-384 or MD5 (some Office 2010 saves), and an encryption it doesn't read (Office 2007's Standard
+  encryption, another cipher, a certificate-only key) is an `XlsxFormatException` saying so, not a wrong password.
 - AES-256-CBC for content, iterated-SHA-512 key derivation (PBKDF2-style),
   HMAC-SHA512 for integrity — **verified on both write and read**. A tampered or
   corrupted encrypted file fails its integrity check instead of decrypting to garbage.
@@ -232,7 +249,7 @@ foreach (var run in book.Sheets[0].FindCell(1, 1)?.RichText?.Runs ?? Array.Empty
   implementation of MS-OFFCRYPTO; final verification in desktop Excel is recommended
   for your own deployment.
 
-Note that **sheet/workbook protection is not encryption** — it is Excel's cooperative
+Note that **sheet/workbook protection and the password to modify are not encryption** — it is Excel's cooperative
 edit-locking, removable by a determined user. For confidentiality, use the workbook
 open-password (`EncryptionOptions`).
 
@@ -255,7 +272,14 @@ open-password (`EncryptionOptions`).
   500:1 compression, 20,000 zip entries, 1,048,576 rows per sheet, 500,000 key-derivation spins, and
   4,000,000 cells in a loaded workbook (`MaxCells`, new). `ForUntrustedInput()` returns the same values.
   For bigger files you trust, pass `XlsxReaderOptions.ForTrustedInput()`, which turns every limit off,
-  or raise just the one you need. The streaming reader is not limited by `MaxCells`.
+  or raise just the one you need. The streaming reader is not limited by `MaxCells`. **Large files you made yourself
+  may need `ForTrustedInput()`** (or a raised limit): the defaults are set for files from strangers. Every limit error
+  names the option, the value found and how to raise it (2.3.0).
+- **2.3.0:** a workbook over `MaxCells` is refused before its cells are kept (it is counted first in one pass when the
+  sheet XML is large enough to matter); `MaxPartBytes` is `XlsxLimitExceededException` like every other limit; and
+  the XML parts loaded as trees (styles, theme, drawings, charts, sheet extras) are bounded by `MaxElements`
+  (2,000,000) and `MaxAttributes` (4,000,000), and one start tag in any part by `MaxAttributesPerElement` (1,000,
+  counted on the raw text). A sheet name a worksheet can't have is refused at load.
 - Since 2.2.1 a hostile file cannot crash the process with a stack overflow (formulas nested beyond
   256 levels are "not evaluated"; shape groups nested beyond 256 levels are `XlsxFormatException`), and
   wildcard criteria cannot hang it. Conditional-format evaluation has a work budget
@@ -278,11 +302,16 @@ readers throw is one of these:
 whose main part is not a workbook (a .docx or .pptx), two sheets with the same name or an empty one, shape groups
 nested deeper than 256 levels, and a damaged value in an encrypted file's header (it was `FormatException`). **Since 2.0.5 also an old binary file** (an Excel 97-2003 .xls, or another compound file that is not an encrypted xlsx), named in the message, for example "This is an Excel 97-2003 binary file (.xls), not an Office Open XML package, and it is not encrypted."; it asked for a password before. `InnerException` holds the original error (`XmlException`, `InvalidDataException`, `FileNotFoundException`, ...), when there is one. |
 | `XlsxPasswordRequiredException` | The file is encrypted and no password was given, or the password is wrong. Without a password the encrypted container is not read, so damage to it is found only once a password is supplied. |
-| `XlsxLimitExceededException` (an `IOException`) | A read limit was exceeded: `MaxRowsPerSheet`, `MaxTotalUncompressedBytes`, `MaxCompressionRatio`, `MaxPackageEntries`, `MaxSpinCount`, `MaxCells` (2.2.1). Since 2.1.0 it also has a constructor with an inner exception, as Chuvadi.Docs' `DocxLimitExceededException`. |
-| `InvalidDataException` | `MaxPartBytes` was exceeded (a limit, as in 1.x; not a malformed file). |
+| `OdsFormatException`, `CsvFormatException` (2.3.0) | The .ods or CSV equivalent of `XlsxFormatException`. A password-protected .ods is an `OdsFormatException` that says so (encrypted .ods is not supported). |
+| `OdsLimitExceededException`, `CsvLimitExceededException` (2.3.0) | A limit of those readers, with `LimitName`, `Limit`, `Actual`. |
+| `XlsxLimitExceededException` (an `IOException`) | A read limit was exceeded: `MaxRowsPerSheet`, `MaxTotalUncompressedBytes`, `MaxCompressionRatio`, `MaxPackageEntries`, `MaxSpinCount`, `MaxCells` (2.2.1), and since 2.3.0 `MaxPartBytes`, `MaxElements`, `MaxAttributes` and `MaxAttributesPerElement`. The message names the option, the value found, the limit and how to raise it (2.3.0). Since 2.1.0 it also has a constructor with an inner exception, as Chuvadi.Docs' `DocxLimitExceededException`. |
 | `OperationCanceledException` | The `CancellationToken` was cancelled. |
 | `ArgumentException`, `ArgumentNullException`, `KeyNotFoundException`, `InvalidCastException`, `InvalidOperationException` | Caller mistakes: a bad argument, no sheet with that name, a typed getter on a value of another type, a call in the wrong state. |
 | I/O exceptions (`FileNotFoundException`, `UnauthorizedAccessException`, ...) | Opening a path failed (the file itself is missing or cannot be read). A part missing inside the package is `XlsxFormatException`. |
+
+Since 2.3.0 all of them share two base types: `SpreadsheetFormatException` (an `Exception`) for the three format
+types, and `SpreadsheetLimitExceededException` (an `IOException`, with `LimitName`, `Limit`, `Actual`) for the three
+limit types. One `catch` covers every format; existing `catch` blocks work unchanged.
 
 This applies to `XlsxReader.Open`, `Workbook.Load`, row enumeration, `ReadLayout`,
 `ReadDrawings`, `ReadComments`, `ReadHeaderFooterPictures`, `ReadChartSheet`,
@@ -292,13 +321,12 @@ theme or chart part is still skipped rather than reported, as before. The obsole
 
 ## Reading styles: what round-trips
 
-`Workbook.Load` reads the full style data (see `CellStyleTable`), but the writer does not yet
-emit everything it reads. On load → save, the extended `CellStyle` properties added in 1.2.0
-(underline kind, strikethrough, super/subscript, non-solid pattern and gradient fills,
-diagonal borders, indent, rotation, shrink-to-fit, reading order, protection, quote prefix),
-and locale-dependent built-in number formats (e.g. id 44) are not written back. Fonts,
-colours, solid fills, all border styles, number formats with a code, horizontal and vertical
-alignment, wrap, merges and column widths are. Since 1.5.0, formulas (with cached results),
+`Workbook.Load` reads the full style data (see `CellStyleTable`), and since 2.3.0 the writer writes back everything
+it reads: fonts, colours, solid fills, all border styles, number formats, alignment, wrap, merges and column widths,
+and also the extended `CellStyle` properties added in 1.2.0 (underline kind, strikethrough, super/subscript, pattern
+and gradient fills, diagonal borders, indent, rotation, shrink-to-fit, reading order, protection, quote prefix) and
+locale-dependent built-in number formats (e.g. id 44), which earlier versions dropped. Only named cell styles
+(`StyleName`) are not written. Styles that use only the 2.2.1 properties write the same bytes as before. Since 1.5.0, formulas (with cached results),
 defined names and the full page setup round-trip too; formulas that refer to other workbooks
 or to tables, and data-table cells, are saved as their cached values. Since 1.6.0, row and
 column settings (height, width, hidden, outline, styles), the sheet view (panes, zoom,

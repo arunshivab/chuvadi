@@ -43,6 +43,8 @@ document is the reference for the library; changes to it go through a PR like co
 | D-195, D-197 | Chuvadi.Layout.Fonts is a pure data pack (`SubstituteFontPack`), like Chuvadi.Fonts: it lists its files and hands out their bytes and licences, and references only Chuvadi.Fonts, for the `IFontFilePack` interface and `FontFileInfo` record added in Chuvadi.Fonts 1.1.0. The engine turns any `IFontFilePack` into a font source with the public `FontPackSource` (`FontPackSource.For(pack)` shares one parsed source per pack); the built-in fonts are `FontPackSource.For(FontPack.Instance)`. So Pdf and Print can use the substitute fonts without the engine. Layout output unchanged. |
 | D-327 | Chuvadi.Layout.Fonts 0.2.0 no longer embeds the 12 Liberation files: `SubstituteFontPack` serves them from Chuvadi.Fonts.Liberation 1.0.0 (`LiberationPack`), byte-identical, so the family carries one copy. The pack still lists all 29 files with the same names, bytes, hashes and licence text through the same API; Layout output unchanged. Its references are Chuvadi.Fonts and Chuvadi.Fonts.Liberation, both data packs. |
 | D-383 | Layout, Layout.Docs, Layout.Sheets and Layout.Documents 0.3.0 move together with raised minimums: Chuvadi.Docs 2.3.0 (its Word preset for documents built in code) and Chuvadi.Sheets 2.1.0. No engine change; loaded documents lay out as with 0.2.0. |
+| D-431 | Plain text is decoded by the family's shared encoding detector (`shared/Chuvadi.Internal/Text`, compiled in): BOM, caller, strict UTF-8, then `TextImportOptions.FallbackEncoding` (windows-1252, not Latin-1 as before); never throws (U+FFFD); warnings `TextDecodedWithFallback` and `TextDecodingReplaced`; `TextImporter.DecodeWithInfo` and `TextImporter.GetEncoding(label)` (Layout 0.3.2). |
+| D-436 | Layout 0.3.2, Audit B re-check: SEC-04 linear time for one paragraph (line breaker look-backs as lookups, the emitter starts at the line's first glyph, the fitter stops measuring an atom past the line end, cancellation inside the breaker); L-05 HTML recognised by the WHATWG signatures and laid out through Layout.Markup by AutoDetectLayout, Markdown by `AutoDetectOptions.FileName`; NEW-B a part over `MaxPartBytes` is `LayoutLimitExceededException`; NEW-A through Chuvadi.Sheets 2.3.0; L-03 the Liberation faces of Chuvadi.Fonts.Liberation are built-in fonts after LiPi Sans (the font data stays in the Fonts family); L-01 a staged `TextShapingShaper` over Chuvadi.Text.Shaping (`staging/src/Chuvadi.Layout.Shaping`, no release until Text.Shaping is released); Layout.Documents references Layout directly. |
 | D-406 | Layout 0.3.1, security patch (Audit B: SEC-03, SEC-04, SEC-08, SEC-11). Safe limits are the default and `LayoutLimits.ForTrustedInput()` is the named opt-in for large trusted files (S2a); the .docx element cap is checked while reading, the smaller of five per block and one per KiB of `MaxLayoutBytes` (S2b); workbooks are read with Sheets' untrusted preset and a 200:1 ratio (S2c); a run of spaces is measured in linear time, and cancellation is honoured inside one paragraph (S3); composite glyphs are capped at depth 8 and 256 components, with cycles cut, and `FontGlyphOutlineInvalid` (S4); the recursion and cancellation sweep in section 17 (S5). |
 | — | Docs/Sheets coupling: one `Chuvadi.Layout` package with ProjectReferences to Docs and Sheets (added when the importers land), plus a public IR. Sheets was added in L7 (Chuvadi.Sheets 1.6.1). |
 | — | Fonts: a separate `Chuvadi.Layout.Fonts` OFL pack; system fonts opt-in; Layout's own internal sfnt core, to be promoted to `shared/Chuvadi.Internal/Fonts` later; Excel max-digit width follows the documented rule. |
@@ -81,7 +83,7 @@ static class DocumentLayout
   LaidOutDocument Open(Stream, LayoutSourceFormat, LayoutOptions?, CancellationToken)   // text; names the package for docx/xlsx
   LaidOutDocument OpenText(Stream | string, ...)
   // since D-115: DocsLayout.Open (Chuvadi.Layout.Docs), SheetsLayout.Open (Chuvadi.Layout.Sheets),
-  //              AutoDetectLayout.Open (Chuvadi.Layout.Documents: sniffs docx/xlsx/txt, encrypted too)
+  //              AutoDetectLayout.Open (Chuvadi.Layout.Documents: sniffs docx/xlsx/html/txt, encrypted too; Markdown by file name)
   LaidOutDocument Open(FlowDocument ir, ...) / Open(GridWorkbook ir, ...)
 
 sealed class LaidOutDocument : IDisposable       // GetPage calls serialise internally; pages immutable
@@ -292,6 +294,8 @@ tuned when a Word/Excel reference corpus is available. None of them moves a line
 | SvgLinkDropped | (LayoutSvg) A link with a disallowed scheme, or an internal link without an href, was dropped. |
 | TextWrapApproximated | Wrapping was approximated: through wrapping laid out as tight, or a table moved below a floating object instead of flowing beside it. |
 | FontGlyphOutlineInvalid | A glyph's composite outline is too deep (over 8 levels), too large (over 256 components) or refers back to itself, so it is not drawn (D-406 S4). Raised for text watermarks; SVG output leaves such glyphs blank. Location: the font's full name. |
+| TextDecodedWithFallback | Plain text with no byte-order mark that is not UTF-8 was read with the fallback encoding (windows-1252 unless `TextImportOptions.FallbackEncoding` says otherwise); Info. The message names the encoding (D-431). |
+| TextDecodingReplaced | Bytes the text's encoding cannot decode were replaced with U+FFFD; ContentLoss. The message gives the count (D-431). |
 | DocxPartSkipped | A .docx part Chuvadi.Docs could not use was left out; Location is the part name. ContentLoss for a header, footer, notes or picture (it would have printed), Fidelity for styles, numbering, theme, settings or fonts (B11, D-317 W1). |
 
 ## 12. Known gaps in 1.0
@@ -509,10 +513,12 @@ its guard. Checked on 24 Nov 2026 by a scan for self-calls and by probes with ne
 | Markdown import (`MarkdownImporter.Blocks`, `Inlines`) | Block quotes, lists, emphasis, links | Chuvadi.Markup's `MaxNestingDepth` (4 × `MaxNestingDepth`, 16 to 512); 100,000 nested quotes, emphases or brackets lay out or stop at a limit, never a crash |
 | HTML import (`HtmlImporter`, `HtmlImport.Tables.Measure`) | Elements, nested tables | Chuvadi.Markup's parser work cap, and `MaxNestingDepth` for tables (deeper ones become paragraphs) |
 | Sheets drawings (`SheetsImporter.ImportDrawing`, `GridEngine.DrawItem`) | Shape groups | Chuvadi.Sheets 2.2.1's group-depth limit (256; deeper is `LayoutFormatException`; 20,000 levels tested) |
-| Conditional formats | Formulas | Chuvadi.Sheets 2.2.1's formula-depth limit (256), its evaluation budget (100,000,000) and Layout's token in `ConditionalFormatOptions.CancellationToken` (SEC-08; 10,000 levels tested through `SheetsLayout` and `AutoDetectLayout`) |
+| Conditional formats | Formulas | Chuvadi.Sheets 2.2.1's formula-depth limit (256), its evaluation budget (100,000,000) and Layout's token in `ConditionalFormatOptions.CancellationToken` (SEC-08; 10,000 levels tested through `SheetsLayout` and `AutoDetectLayout`); Chuvadi.Sheets 2.3.0's 32,767-character text cap (NEW-A, required by Layout.Sheets 0.3.2) |
 | Workbook cells | Cells while reading | `MaxCellsPerSheet` as Chuvadi.Sheets' workbook-wide `MaxCells` (D-413) |
 | `GlyphOutlines.Append` | Composite glyphs | Depth 8, 256 components, cycles cut, token at every component (SEC-11) |
 | `ParagraphMeasurer.Measure` | One paragraph's clusters | Linear space check; token every 4,096 clusters (SEC-04) |
-| `LineFitter.Fit` | One paragraph's lines | Token every 64 lines |
+| `LineBreaker.Compute` | One paragraph's code points | Each rule's look-back is a lookup: cluster start from `baseOf`, the regional-indicator count from a running table (0.3.2; marks, joiners and indicators were quadratic); token every 4,096 code points (SEC-04, D-436) |
+| `LineFitter.Fit` | One paragraph's lines | Token every 64 lines; the next break opportunity from a table built once, and an atom is measured only up to the line end (0.3.2; a long unbreakable word was quadratic) |
+| `FlowEmitter.EmitGlyphs` | One line's glyphs | Starts at the line's first glyph by binary search over the segment's clusters (0.3.2; it scanned the whole paragraph for every line) |
 | Pagination (`EnsurePages`, `BuildPage`) | Pages | Token per page; `MaxPages` |
 

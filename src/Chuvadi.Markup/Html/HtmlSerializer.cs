@@ -21,13 +21,15 @@ namespace Chuvadi.Markup.Html
         /// <summary>Emit a newline after <c>&lt;pre&gt;</c>, <c>&lt;textarea&gt;</c> and <c>&lt;listing&gt;</c> when the content starts with one, so re-parsing keeps it. Default true.</summary>
         public bool PreserveLeadingNewline { get; set; } = true;
 
-        /// <summary>Output limits. Default <c>new MarkupLimits()</c>.</summary>
-        public MarkupLimits Limits { get; set; } = new MarkupLimits();
+        /// <summary>Output limits. Default <see cref="MarkupLimits.Strict"/> (D-431); set <c>new MarkupLimits()</c> for the larger trusted-input limits.</summary>
+        public MarkupLimits Limits { get; set; } = MarkupLimits.Strict();
     }
 
     /// <summary>
     /// The WHATWG HTML fragment serialization algorithm (iterative). Text is escaped (&amp;, U+00A0,
     /// &lt;, &gt;) except inside raw-text elements; attribute values additionally escape quotes.
+    /// It writes exactly what the tree holds, scripts and event attributes included: it does not sanitize. For untrusted
+    /// input use <see cref="Sanitization.HtmlSanitizer"/>.
     /// </summary>
     public static class HtmlSerializer
     {
@@ -42,8 +44,8 @@ namespace Chuvadi.Markup.Html
             "style", "script", "xmp", "iframe", "noembed", "noframes", "plaintext",
         };
 
-        /// <summary>True if the HTML element serializes as void (no end tag, no children).</summary>
-        public static bool IsVoidElement(string localName) => s_void.Contains(localName);
+        /// <summary>True if the HTML element serializes as void (no end tag, no children). Internal since 2.0.0 (Audit B M-06, D-431).</summary>
+        internal static bool IsVoidElement(string localName) => s_void.Contains(localName);
 
         /// <summary>Serializes a node itself and its subtree (outerHTML; a document or fragment serializes its children).</summary>
         public static string Serialize(HtmlNode node, HtmlSerializerOptions? options = null, CancellationToken cancellationToken = default)

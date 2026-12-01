@@ -334,6 +334,7 @@ namespace Chuvadi.Print
 
             IRasterDocument? document = null;
             var defaultNotes = new List<string>();
+            var warnings = new List<string>();
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -343,6 +344,7 @@ namespace Chuvadi.Print
 
                 document = rasterizer.Open(_pdf)
                     ?? throw new InvalidOperationException("The rasteriser returned no document.");
+                if (settings.Pages.DescribeMissing(document.PageCount) is string missing) warnings.Add(missing);
                 plan = PrintPlan.Create(document.PageCount, settings,
                     TargetMakesCopies(settings, capabilities, options.CopyHandling));
                 RasterPixelFormat outputFormat = OutputPixelFormatFor(settings, capabilities);
@@ -419,7 +421,8 @@ namespace Chuvadi.Print
             {
                 JobId = jobId,
                 DocumentTitle = AuditTitle(settings),
-                PageCount = plan?.SelectedPages.Count ?? 0,
+                // The pages actually sent, as in the result (D-451): equals the selection when the job prints in full.
+                PageCount = pagesPrinted.Count,
                 Copies = settings.Copies,
                 PrinterName = SafeName(target),
                 MachineName = Environment.MachineName,
@@ -430,7 +433,8 @@ namespace Chuvadi.Print
                 TenantId = TenantId,
                 Error = auditError,
                 Route = RouteLabel ?? AuditRoutes.Raster,
-                PrinterDefaults = defaultNotes.Count == 0 ? null : string.Join("; ", defaultNotes)
+                PrinterDefaults = defaultNotes.Count == 0 ? null : string.Join("; ", defaultNotes),
+                Warnings = warnings.ToArray()
             });
 
             if (failure is not null && options.ThrowOnFailure)
@@ -443,7 +447,8 @@ namespace Chuvadi.Print
                 PagesPrinted = pagesPrinted.Count,
                 ImpressionsPrinted = impressionsPrinted,
                 SheetsPrinted = sheetsPrinted,
-                Error = error
+                Error = error,
+                Warnings = warnings.ToArray()
             };
         }
 
@@ -456,8 +461,12 @@ namespace Chuvadi.Print
         /// audit event.
         /// </summary>
         /// <returns>
-        /// The outcome. <see cref="PrintResult.PagesPrinted"/> is the number of selected pages when the page
-        /// count is known, otherwise 0; impressions and sheets are produced by the target and reported as 0.
+        /// The outcome. The counts are what the target reported through <see cref="DocumentSubmission.ReportPrinted"/>
+        /// (the XPS target reports all three exactly). A target that does not report leaves
+        /// <see cref="PrintResult.PagesPrinted"/> at the number of selected pages when a rasteriser counted them, and
+        /// <c>null</c> (not known) otherwise; impressions and sheets are then <c>null</c>. A job that fails or is cancelled
+        /// before reaching the target reports 0 (nothing sent); one that fails inside the target keeps what the target
+        /// reported, else <c>null</c> (D-451). The audit event's page count is the same as the result's pages.
         /// Failures and cancellation are reported here unless <see cref="PrintJobOptions.ThrowOnFailure"/> is set.
         /// </returns>
         public PrintResult SubmitTo(IDocumentTarget target, CancellationToken cancellationToken = default)
@@ -468,10 +477,12 @@ namespace Chuvadi.Print
             Guid jobId = JobId;
             DateTimeOffset startedAt = DateTimeOffset.UtcNow;
             int? pageCount = null;
-            int selected = 0;
+            int? selected = null;
+            DocumentSubmission? submission = null;
             PrintJobStatus status;
             Exception? failure = null;
             var defaultNotes = new List<string>();
+            var warnings = new List<string>();
             PrintSettings.DescribeDocumentDefaults(settings.PrinterDefaults, defaultNotes);
 
             try
@@ -484,9 +495,11 @@ namespace Chuvadi.Print
                         ?? throw new InvalidOperationException("The rasteriser returned no document.");
                     pageCount = document.PageCount;
                     selected = settings.Pages.Resolve(pageCount.Value).Count;
+                    if (settings.Pages.DescribeMissing(pageCount.Value) is string missing) warnings.Add(missing);
                 }
-                target.Submit(new DocumentSubmission(jobId, JobName(settings), UserName, TenantId, settings, _pdf,
-                                                     "application/pdf", pageCount), cancellationToken);
+                submission = new DocumentSubmission(jobId, JobName(settings), UserName, TenantId, settings, _pdf,
+                                                    "application/pdf", pageCount);
+                target.Submit(submission, cancellationToken);
                 status = PrintJobStatus.Printed;
             }
             catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
@@ -500,6 +513,28 @@ namespace Chuvadi.Print
                 failure = ex;
             }
 
+            // What was sent (D-451): the target's own report wins; a target that stays silent leaves the selected pages
+            // when they were counted; nothing reached the target = a known 0; anything else is not known.
+            int? pages, impressions, sheets;
+            if (submission is null)
+            {
+                pages = 0;
+                impressions = 0;
+                sheets = 0;
+            }
+            else if (submission.Reported)
+            {
+                pages = submission.ReportedPages;
+                impressions = submission.ReportedImpressions;
+                sheets = submission.ReportedSheets;
+            }
+            else
+            {
+                pages = status == PrintJobStatus.Printed ? selected : null;
+                impressions = null;
+                sheets = null;
+            }
+
             string? error = status == PrintJobStatus.Failed ? failure!.Message : null;
             // A private job's audit keeps only the error's type and code (D-375); the result keeps the message.
             string? auditError = status == PrintJobStatus.Failed && settings.Private ? PrintAuditEvent.ErrorCode(failure!) : error;
@@ -507,7 +542,7 @@ namespace Chuvadi.Print
             {
                 JobId = jobId,
                 DocumentTitle = AuditTitle(settings),
-                PageCount = selected,
+                PageCount = pages,
                 Copies = (settings.PrinterDefaults & PrinterDefault.Copies) != 0 ? 1 : settings.Copies,
                 PrinterName = SafeName(target),
                 MachineName = Environment.MachineName,
@@ -518,7 +553,8 @@ namespace Chuvadi.Print
                 TenantId = TenantId,
                 Error = auditError,
                 Route = RouteLabel ?? AuditRoutes.Document,
-                PrinterDefaults = defaultNotes.Count == 0 ? null : string.Join("; ", defaultNotes)
+                PrinterDefaults = defaultNotes.Count == 0 ? null : string.Join("; ", defaultNotes),
+                Warnings = warnings.ToArray()
             });
 
             if (failure is not null && options.ThrowOnFailure)
@@ -528,8 +564,11 @@ namespace Chuvadi.Print
             {
                 JobId = jobId,
                 Status = status,
-                PagesPrinted = status == PrintJobStatus.Printed ? selected : 0,
-                Error = error
+                PagesPrinted = pages,
+                ImpressionsPrinted = impressions,
+                SheetsPrinted = sheets,
+                Error = error,
+                Warnings = warnings.ToArray()
             };
         }
 

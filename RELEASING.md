@@ -9,10 +9,18 @@
 | Tag prefix | Releases | Version is read from |
 |---|---|---|
 | `sheets-v*` | Chuvadi.Sheets | `src/Chuvadi.Sheets/Chuvadi.Sheets.csproj` |
+| `sheets-legacy-v*` | Chuvadi.Sheets.Legacy | `src/Chuvadi.Sheets.Legacy/Chuvadi.Sheets.Legacy.csproj` |
 | `docs-v*` | Chuvadi.Docs **and** Chuvadi.Docs.Conversion, at the same version | `src/Chuvadi.Docs/Chuvadi.Docs.csproj` and `src/Chuvadi.Docs.Conversion/Chuvadi.Docs.Conversion.csproj` |
+| `docs-legacy-v*` | Chuvadi.Docs.Legacy | `src/Chuvadi.Docs.Legacy/Chuvadi.Docs.Legacy.csproj` |
+| `slides-v*` | Chuvadi.Slides **and** Chuvadi.Slides.Legacy, at the same version | `src/Chuvadi.Slides/Chuvadi.Slides.csproj` and `src/Chuvadi.Slides.Legacy/Chuvadi.Slides.Legacy.csproj` |
 | `print-v*` | Chuvadi.Print **and** Chuvadi.Print.Windows, Chuvadi.Print.Ipp and Chuvadi.Print.Remote, at the same version | the four `.csproj` files under `src/Chuvadi.Print*/` |
 | `zip-v*` | Chuvadi.Zip | `src/Chuvadi.Zip/Chuvadi.Zip.csproj` |
+| `zip-sevenzip-v*` | Chuvadi.Zip.SevenZip | `src/Chuvadi.Zip.SevenZip/Chuvadi.Zip.SevenZip.csproj` |
+| `zip-rar-v*` | Chuvadi.Zip.Rar | `src/Chuvadi.Zip.Rar/Chuvadi.Zip.Rar.csproj` |
 | `markup-v*` | Chuvadi.Markup | `src/Chuvadi.Markup/Chuvadi.Markup.csproj` |
+| `mail-mapi-v*` | Chuvadi.Mail.Mapi | `src/Chuvadi.Mail.Mapi/Chuvadi.Mail.Mapi.csproj` |
+| `structured-v*` | Chuvadi.Structured | `src/Chuvadi.Structured/Chuvadi.Structured.csproj` |
+| `pim-v*` | Chuvadi.Pim | `src/Chuvadi.Pim/Chuvadi.Pim.csproj` |
 | `fonts-v*` | Chuvadi.Fonts | `src/Chuvadi.Fonts/Chuvadi.Fonts.csproj` |
 | `fonts-liberation-v*` | Chuvadi.Fonts.Liberation | `src/Chuvadi.Fonts.Liberation/Chuvadi.Fonts.Liberation.csproj` |
 | `layout-v*` | Chuvadi.Layout | `src/Chuvadi.Layout/Chuvadi.Layout.csproj` |
@@ -25,23 +33,24 @@
 | `text-shaping-v*` | Chuvadi.Text.Shaping | `src/Chuvadi.Text.Shaping/Chuvadi.Text.Shaping.csproj` |
 | `layout-pdf-v*` | Chuvadi.Layout.Pdf (staged, see below) | `staging/src/Chuvadi.Layout.Pdf/Chuvadi.Layout.Pdf.csproj` |
 | `print-pdf-raster-v*` | Chuvadi.Print.Pdf.Raster (staged, see below) | `staging/Chuvadi.Print.Pdf.Raster/Chuvadi.Print.Pdf.Raster.csproj` |
+| `print-pdf-vector-v*` | Chuvadi.Print.Pdf.Vector (staged, see below) | `staging/Chuvadi.Print.Pdf.Vector/Chuvadi.Print.Pdf.Vector.csproj` |
 
-Chuvadi.Docs.Conversion has no tag of its own: it rides on `docs-v*`. Chuvadi.Print.Windows, .Ipp and
-.Remote ride on `print-v*`. The workflow refuses a `docs-v*` or `print-v*` tag when any `<Version>` of the
-packages it releases differs from the tag version. The same check runs for `opentype-v*` and `text-shaping-v*`
-(one package each).
+Chuvadi.Docs.Conversion has no tag of its own: it rides on `docs-v*`. Chuvadi.Slides.Legacy rides on `slides-v*`.
+Chuvadi.Print.Windows, .Ipp and .Remote ride on `print-v*`. Chuvadi.Sheets.Legacy and Chuvadi.Docs.Legacy have their
+own tags (D-437). For every prefix (IQ8, D-429) the workflow refuses the tag when any `<Version>` of the packages it
+releases differs from the tag version. An unknown prefix stops with "Unrecognized tag prefix".
 
 **Release notes.** The GitHub release body is the `## <version>` section of each released package's
 `src/<package>/CHANGELOG.md` (the heading must start with the exact tag version, for example `## 1.0.0 (date)`),
 not the generated list of every pull request since the previous tag. If no section is found, the body is a one-line
 pointer to the changelog. Write the section before you tag.
 
-**Staged packages** (`layout-pdf-v*`, `print-pdf-raster-v*`). Chuvadi.Layout.Pdf and Chuvadi.Print.Pdf.Raster live in
+**Staged packages** (`layout-pdf-v*`, `print-pdf-raster-v*`, `print-pdf-vector-v*`). Chuvadi.Layout.Pdf, Chuvadi.Print.Pdf.Raster and Chuvadi.Print.Pdf.Vector live in
 `staging/`, outside `Chuvadi.slnx`, because they need the Chuvadi.Pdf packages, which come from the separate
-chuvadi-pdf repository. For these two tags the workflow, after building and testing the whole solution:
+chuvadi-pdf repository. For these three tags the workflow, after building and testing the whole solution:
 
 1. reads `ChuvadiPdfVersion` from the project (Layout.Pdf: `staging/src/Chuvadi.Layout.Pdf/ChuvadiPdf.props`;
-   Raster: its `.csproj`);
+   Raster and Vector: `staging/<package>/ChuvadiPdf.props`, which the `.csproj` imports);
 2. runs `tools/chuvadi-pdf/fetch.sh <version> <folder>`, which downloads the 34 Chuvadi.Pdf packages of the
    chuvadi-pdf GitHub release `v<version>` and the font packages that release needs (Chuvadi.Fonts 1.0.0 by default; the
    list is `hashes/<version>.fonts` when it exists) from our own `fonts-v*` and `fonts-liberation-v*` releases, and checks every
@@ -59,7 +68,9 @@ chuvadi-pdf repository. For these two tags the workflow, after building and test
 Chuvadi.Fonts 1.1.0 and Chuvadi.Fonts.Liberation 1.0.0), also add `hashes/<version>.fonts` naming them, and one
 `hashes/<name>.sha256` for each font package not yet pinned (read the needed versions from the nuspec of the
 Chuvadi.Pdf.Authoring, .Forms and .Rendering.Raster packages). Keep the older hash files; a staged project can still be rebuilt against them. A staged package
-whose version is stable (no hyphen) cannot depend on a pre-release Chuvadi.Print: `dotnet pack` refuses with NU5104.
+whose version is stable (no hyphen) and depends on a pre-release Chuvadi.Print gets NuGet warning NU5104, an error under
+TreatWarningsAsErrors. NuGet allows the dependency; Raster and Vector turn the warning off on purpose (their `.csproj`
+says why), and each new Print release candidate needs a new Raster and Vector release built against it.
 
 A longer prefix is listed before a shorter one that it starts with (`layout-documents-v*`,
 `layout-docs-v*`, `layout-sheets-v*`, `layout-fonts-v*` and `layout-markup-v*` before `layout-v*`), so each tag
@@ -68,30 +79,45 @@ match `layout-fonts-v…`: a case pattern matches from the start.)
 
 ## Release order
 
-A package must be released after the packages it depends on. Chuvadi.Layout references
-Chuvadi.Fonts only; Chuvadi.Layout.Docs references Chuvadi.Layout and Chuvadi.Docs, Chuvadi.Layout.Sheets
-Chuvadi.Layout and Chuvadi.Sheets, Chuvadi.Layout.Documents both of those; Chuvadi.Layout.Fonts and
-Chuvadi.Layout.Markup reference Chuvadi.Layout (Layout.Markup also Chuvadi.Markup). Chuvadi.OpenType has no
-dependencies; Chuvadi.Text.Shaping references Chuvadi.OpenType only:
+A package must be released after the packages it depends on (read from the `.csproj` files):
 
-1. `zip-v*`
-2. `markup-v*`
-3. `docs-v*` (version pending Arun; Docs.Conversion needs Chuvadi.Markup released first)
-4. `fonts-v*`, then `fonts-liberation-v*` (Chuvadi.Fonts.Liberation needs the Chuvadi.Fonts version it is built against to be released first)
-5. `layout-v*`
-6. `layout-docs-v*`, `layout-sheets-v*`, `layout-fonts-v*`, `layout-markup-v*` (any order)
-7. `layout-documents-v*`
-8. `opentype-v*`, then `text-shaping-v*` (OpenType first; both after `fonts-v*`, and independent of the Layout packages)
+| Package | Depends on |
+|---|---|
+| Zip, Markup, Sheets, Docs, Print, Slides, Mail.Mapi, Pim, Fonts, OpenType | nothing in this repo |
+| Print.Windows, Print.Ipp, Print.Remote | Print (released with it) |
+| Slides.Legacy | Slides (released with it) |
+| Fonts.Liberation | Fonts |
+| Structured, Zip.SevenZip, Zip.Rar | Zip |
+| Sheets.Legacy | Sheets |
+| Docs.Conversion | Docs, Markup (released with Docs, so `docs-v*` goes after `markup-v*`) |
+| Docs.Legacy | Docs |
+| Text.Shaping | OpenType |
+| Layout | Fonts, Fonts.Liberation |
+| Layout.Docs | Layout, Docs |
+| Layout.Sheets | Layout, Sheets |
+| Layout.Fonts | Fonts, Fonts.Liberation |
+| Layout.Markup | Layout, Markup |
+| Layout.Documents | Layout, Layout.Docs, Layout.Sheets, Layout.Markup |
+| Layout.Pdf (staged) | Layout, and the pinned Chuvadi.Pdf release (its hashes in `tools/chuvadi-pdf/hashes/`) |
+| Print.Pdf.Raster, Print.Pdf.Vector (staged) | the `print-v*` release they are built against, and the pinned Chuvadi.Pdf release |
 
-9. `layout-pdf-v*` (after `layout-v*`, and the Chuvadi.Pdf release it is pinned to must be in `tools/chuvadi-pdf/hashes/`),
-   and `print-pdf-raster-v*` (after the `print-v*` release it depends on)
+Tags go out in waves of at most three (IQ9, D-431): four or more tags in one push start no workflow runs at all.
+Create the wave's signed tags on the merge commit (by its SHA), push them together in one push, watch each tag's
+Release run to the end, check each release's assets, and start the next wave only when the whole wave is green. The D-428 train used six waves:
 
-(Already released, latest first: `zip-v1.0.1`, `docs-v2.4.0`, `print-pdf-raster-v0.2.1`, `layout-v0.3.0` with `layout-docs-v0.3.0`,
-`layout-sheets-v0.3.0`, `layout-documents-v0.3.0` and `layout-fonts-v0.2.0`, `markup-v1.2.0`, `sheets-v2.1.0`, `print-v1.0.0-rc.5`,
-`layout-pdf-v0.1.0`, `fonts-liberation-v1.0.0`, `fonts-v1.1.0`, `layout-markup-v0.1.0`, `opentype-v0.1.0`; the list with
-sizes and digests is docs/COMPATIBILITY.md. Not tagged yet: `text-shaping-v0.1.0`. Print is in release-candidate state.
-Chuvadi.Print.Windows, .Ipp and .Remote depend on Chuvadi.Print, and they release with it.)
-Push one tag, wait for its Release workflow to finish green, then push the next. Create each tag
+1. `zip-v1.1.0`, `markup-v2.0.0`, `layout-v0.3.2`
+2. `sheets-v2.3.0`, `print-v1.0.0-rc.8`, `structured-v0.1.0`
+3. `docs-v2.5.0`, `sheets-legacy-v0.1.0`, `zip-sevenzip-v0.1.0`
+4. `docs-legacy-v0.1.0`, `layout-sheets-v0.3.2`, `zip-rar-v0.1.0`
+5. `layout-documents-v0.3.2`, `print-pdf-vector-v0.1.0`, `print-pdf-raster-v0.2.2`
+6. `slides-v1.0.0`, `mail-mapi-v0.1.0`, `pim-v0.1.0`
+
+(Already released before the train, latest first: `docs-v2.4.1`, `sheets-v2.2.1`, `zip-v1.0.2`, `print-v1.0.0-rc.6`,
+`fonts-v1.2.0`, `layout-v0.3.1` with `layout-docs-v0.3.1`, `layout-sheets-v0.3.1`, `layout-documents-v0.3.1`,
+`layout-markup-v0.1.1` and `layout-pdf-v0.1.1`, `print-pdf-raster-v0.2.1`, `layout-fonts-v0.2.0`, `markup-v1.2.0`,
+`fonts-liberation-v1.0.0`, `opentype-v0.1.0`; the list with sizes and digests is docs/COMPATIBILITY.md. Not tagged yet:
+`text-shaping-v0.1.0`. Print is in release-candidate state.)
+Create each tag
 on a commit whose `release.yml` already knows the prefix: a tag runs the workflow file that exists
 AT the tagged commit.
 
@@ -123,6 +149,11 @@ AT the tagged commit.
    ```
    git tag -s <prefix>-vX.Y.Z -m "<prefix>-vX.Y.Z"
    git push origin <prefix>-vX.Y.Z
+   ```
+   Then wait for its run (two separate steps):
+   ```
+   gh run list --workflow release.yml --branch <prefix>-vX.Y.Z --limit 1
+   gh run watch <run id> --exit-status
    ```
 3. The `Release` workflow builds, runs the full test suite, packs, signs the package(s)
    (when the certificate secrets are configured), writes `SHA256SUMS.txt` and attaches the `.nupkg` file(s)

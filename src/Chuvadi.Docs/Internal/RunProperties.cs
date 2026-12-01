@@ -36,12 +36,12 @@ internal static class RunProperties
     /// is unset (N4: a caller-built run with a complex-script font and complex-script text).
     /// </summary>
     public static void Write(XmlWriter x, TextFormat f, string? characterStyleId, Action<XmlWriter>? head, Action<XmlWriter>? tail,
-        bool impliedComplexScript)
+        bool impliedComplexScript, string? impliedComplexScriptFont = null)
     {
         if (f.IsDefault && characterStyleId is null && head is null && tail is null) return;
         x.WriteStartElement("rPr", W);
         head?.Invoke(x);
-        WriteChildren(x, f, characterStyleId, impliedComplexScript);
+        WriteChildren(x, f, characterStyleId, impliedComplexScript, impliedComplexScriptFont);
         tail?.Invoke(x);
         x.WriteEndElement(); // rPr
     }
@@ -50,7 +50,15 @@ internal static class RunProperties
     internal static void WriteChildren(XmlWriter x, TextFormat f, string? characterStyleId) => WriteChildren(x, f, characterStyleId, false);
 
     internal static void WriteChildren(XmlWriter x, TextFormat f, string? characterStyleId, bool impliedComplexScript)
+        => WriteChildren(x, f, characterStyleId, impliedComplexScript, null);
+
+    /// <summary>
+    /// As above; <paramref name="impliedComplexScriptFont"/> (D-01 (b), <see cref="ComplexScriptText.ImpliedFont"/>) is
+    /// written as <c>w:cs</c> of <c>w:rFonts</c> when the format has no complex-script font of its own.
+    /// </summary>
+    internal static void WriteChildren(XmlWriter x, TextFormat f, string? characterStyleId, bool impliedComplexScript, string? impliedComplexScriptFont)
     {
+        using var fileValues = ValueChecks.FromFile(); // colours from the file (or already in the model) are kept as they are (D-03)
 
         if (characterStyleId is not null) Val(x, "rStyle", characterStyleId);
 
@@ -63,7 +71,7 @@ internal static class RunProperties
             if (f.AsciiFont is not null) x.WriteAttributeString("ascii", W, f.AsciiFont);
             if (f.HighAnsiFont is not null) x.WriteAttributeString("hAnsi", W, f.HighAnsiFont);
             if (f.EastAsiaFont is not null) x.WriteAttributeString("eastAsia", W, f.EastAsiaFont);
-            if (f.ComplexScriptFont is not null) x.WriteAttributeString("cs", W, f.ComplexScriptFont);
+            if ((f.ComplexScriptFont ?? impliedComplexScriptFont) is string csFont) x.WriteAttributeString("cs", W, csFont);
             if (f.FontHint is FontHint hint) x.WriteAttributeString("hint", W, HintToken(hint));
             if (f.AsciiThemeFont is ThemeFont at) x.WriteAttributeString("asciiTheme", W, ThemeFontToken(at));
             if (f.HighAnsiThemeFont is ThemeFont ht) x.WriteAttributeString("hAnsiTheme", W, ThemeFontToken(ht));
@@ -157,6 +165,7 @@ internal static class RunProperties
     /// </summary>
     public static TextFormat Read(XmlReader sub, out string? characterStyleId, out RunFormatChange? formatChange, out RevisionMark? markRevision)
     {
+        using var fileValues = ValueChecks.FromFile(); // colours from the file (or already in the model) are kept as they are (D-03)
         characterStyleId = null;
         formatChange = null;
         markRevision = null;

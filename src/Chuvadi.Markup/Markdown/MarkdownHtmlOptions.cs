@@ -80,8 +80,8 @@ namespace Chuvadi.Markup.Markdown
         /// <summary>Add <c>data-sourcepos="line:col-line:col"</c> to block elements (one-based start and end line and column). Default false.</summary>
         public bool SourcePositions { get; set; }
 
-        /// <summary>Output limits (<see cref="MarkupLimits.MaxOutputChars"/>). Default <c>new MarkupLimits()</c>.</summary>
-        public MarkupLimits Limits { get; set; } = new MarkupLimits();
+        /// <summary>Output limits (<see cref="MarkupLimits.MaxOutputChars"/>). Default <see cref="MarkupLimits.Strict"/>, safe for untrusted input (D-429); set <c>new MarkupLimits()</c> for the larger trusted-input limits.</summary>
+        public MarkupLimits Limits { get; set; } = MarkupLimits.Strict();
 
         /// <summary>Returns a copy.</summary>
         public MarkdownHtmlOptions Clone()

@@ -9,8 +9,9 @@ namespace Chuvadi.Docs.Model;
 /// </summary>
 public sealed class TableFormat
 {
+    private string? _styleIdV;
     /// <summary>Table style id (w:tblStyle), e.g. a style added to <see cref="Document.Styles"/> with <see cref="StyleType.Table"/>.</summary>
-    public string? StyleId { get; set; }
+    public string? StyleId { get => _styleIdV; set => _styleIdV = Internal.ValueChecks.Text(value, nameof(StyleId)); }
 
     /// <summary>Which conditional formats of the table style apply (w:tblLook). Null = inherit from the table style; when nothing sets it, Word's default look (<see cref="TableLook.Default"/>, 0x04A0) applies.</summary>
     public TableLook? Look { get; set; }
@@ -48,11 +49,13 @@ public sealed class TableFormat
     /// <summary>Columns per vertical band for banded table styles (w:tblStyleColBandSize).</summary>
     public int? ColumnBandSize { get; set; }
 
+    private string? _captionV;
     /// <summary>Accessibility title of the table (w:tblCaption), read by screen readers.</summary>
-    public string? Caption { get; set; }
+    public string? Caption { get => _captionV; set => _captionV = Internal.ValueChecks.Text(value, nameof(Caption)); }
 
+    private string? _descriptionV;
     /// <summary>Accessibility description of the table (w:tblDescription).</summary>
-    public string? Description { get; set; }
+    public string? Description { get => _descriptionV; set => _descriptionV = Internal.ValueChecks.Text(value, nameof(Description)); }
 
     /// <summary>Floating-table positioning (w:tblpPr): the table floats with text wrapping around it. Null = an inline table.</summary>
     public TableFloatingPosition? FloatingPosition { get; set; }

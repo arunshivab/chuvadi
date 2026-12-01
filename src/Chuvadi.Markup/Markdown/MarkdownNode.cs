@@ -81,10 +81,12 @@ namespace Chuvadi.Markup.Markdown
 
         /// <summary>Child nodes, in order.</summary>
         /// <remarks>
-        /// Once the node has a child, the returned list is live: it reflects later changes to this node. Its
-        /// concrete type is not part of the contract.
+        /// The returned list is live: it reflects later changes to this node, including children added after it was
+        /// taken from an empty node (D-429). A node that cannot hold children (<see cref="CanHaveChildren"/> false)
+        /// returns an empty list that never changes. The list's concrete type is not part of the contract.
         /// </remarks>
-        public IReadOnlyList<MarkdownNode> Children => (IReadOnlyList<MarkdownNode>?)_children ?? Array.Empty<MarkdownNode>();
+        public IReadOnlyList<MarkdownNode> Children =>
+            _children ?? (CanHaveChildren ? (_children = new NodeChildren()) : (IReadOnlyList<MarkdownNode>)Array.Empty<MarkdownNode>());
 
         /// <summary>True if this node may hold children.</summary>
         public virtual bool CanHaveChildren => false;

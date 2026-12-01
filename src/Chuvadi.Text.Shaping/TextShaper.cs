@@ -37,10 +37,22 @@ public static class TextShaper
             throw new NotSupportedException("Right-to-left shaping is not supported yet.");
         }
 
+        if (options.Script == Script.Detect)
+        {
+            options = options.WithDetectedScript(DetectScript(text, start, start + length));
+        }
+
         OpenTypeFont f = font.Font;
         CharacterMap cmap = f.CharacterMap;
         output.Reset(f.UnitsPerEm, length);
         CheckScript(f, options.Script, output);
+        // TRACE R-TS-0043
+        if (Engine.Indic.IndicScript.For(options.Script) is not null)
+        {
+            Engine.Indic.IndicShaper.Shape(font, text, start, length, options, output);
+            return;
+        }
+
         if (!IsIndic(options.Script))
         {
             Engine.DefaultShaper.Shape(font, text, start, length, options, output);
@@ -110,6 +122,23 @@ public static class TextShaper
         }
 
         output.AddDiagnostic(ShapingDiagnosticKind.ScriptNotInFont, $"The font has no layout data for the script {script}; its default script system was used.");
+    }
+
+    // TRACE R-TS-0061
+    /// <summary>The Unicode Script of the run's first character that is not Common, Inherited or Unknown; Latin if none.</summary>
+    private static Script DetectScript(ReadOnlySpan<char> text, int start, int end)
+    {
+        int i = start;
+        while (i < end)
+        {
+            Script s = Script.FromCodePoint(NextCodePoint(text, ref i, end));
+            if (s != Script.Common && s != Script.Inherited && s != Script.Unknown)
+            {
+                return s;
+            }
+        }
+
+        return Script.Latin;
     }
 
     // TRACE R-TS-0035

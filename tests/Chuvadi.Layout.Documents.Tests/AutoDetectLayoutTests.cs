@@ -48,8 +48,9 @@ public class AutoDetectLayoutTests
         using LaidOutDocument text = AutoDetectLayout.Open(Encoding.UTF8.GetBytes("plain words"), LayoutSourceFormat.Auto, Options());
         Assert.Equal(LayoutSourceFormat.Text, text.Source.Format);
         Assert.Contains("plain words", text.GetPage(0).GetText());
-        LayoutFormatException md = Assert.Throws<LayoutFormatException>(() => AutoDetectLayout.Open(Encoding.UTF8.GetBytes("# h"), LayoutSourceFormat.Markdown, Options()));
-        Assert.Contains("Chuvadi.Layout.Markup", md.Message);
+        // Since 0.3.2 (D-436, L-05) Markdown and HTML given as the format go to Chuvadi.Layout.Markup instead of an error.
+        using LaidOutDocument md = AutoDetectLayout.Open(Encoding.UTF8.GetBytes("# h"), LayoutSourceFormat.Markdown, Options());
+        Assert.Equal(LayoutSourceFormat.Markdown, md.Source.Format);
         Assert.Throws<LayoutFormatException>(() => AutoDetectLayout.Open(new byte[] { 0x50, 0x4B, 0x03, 0x04, 0, 0 }, LayoutSourceFormat.Auto, Options()));
         // Sniffed as a document, then rejected cleanly by the docx importer (not a real package).
         byte[] docxLike = new byte[] { 0x50, 0x4B, 0x03, 0x04 }.Concat(Encoding.ASCII.GetBytes("....word/document.xml")).ToArray();

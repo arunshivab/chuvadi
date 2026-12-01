@@ -86,6 +86,15 @@ public sealed class XlsxWriterOptions
     public string DefaultDateTimeFormat { get; set; } = "yyyy-mm-dd hh:mm:ss";
 
     /// <summary>
+    /// The default format used for time-only values when no style was supplied: a <see cref="TimeOnly"/>, and a
+    /// <see cref="DateTime"/> or <see cref="DateTimeOffset"/> on 30 December 1899, which is how Excel and the .ods
+    /// reader hold a time with no date (serial 0 to 1). Defaults to "hh:mm:ss", so Excel shows just the time. (2.2.1
+    /// and earlier gave such a DateTime <see cref="DefaultDateTimeFormat"/>, which Excel shows as "1900-01-00 18:00:00",
+    /// and wrote a TimeOnly as text.)
+    /// </summary>
+    public string DefaultTimeFormat { get; set; } = "hh:mm:ss";
+
+    /// <summary>
     /// The default format used for TimeSpan values when no style was supplied.
     /// Defaults to "[h]:mm:ss" — bracketed hours so durations &gt; 24h aren't truncated.
     /// </summary>

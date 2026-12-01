@@ -26,12 +26,13 @@ internal static class ExcelLocaleData
 
     /// <summary>
     /// Excel's month abbreviations ("mmm") for <paramref name="cultureName"/>, January first, or null to use .NET's
-    /// <c>AbbreviatedMonthNames</c>. en-IN: "Sep" (.NET "Sept"); de-DE: "Mrz" (.NET "Mär"); ta-IN: the full names
+    /// <c>AbbreviatedMonthNames</c>. en-IN and en-GB: "Sep" (.NET "Sept"; en-GB checked in Excel for 2.3.0); de-DE: "Mrz" (.NET "Mär"); ta-IN: the full names
     /// (.NET abbreviates with a dot).
     /// </summary>
     public static string[]? AbbreviatedMonthNames(string cultureName) => cultureName switch
     {
         "en-IN" => EnglishIndia,
+        "en-GB" => EnglishIndia,   // the same 12 names as Excel shows them (2.3.0, Arun's en-GB check)
         "de-DE" => GermanGermany,
         "ta-IN" => TamilIndia,
         _ => null,

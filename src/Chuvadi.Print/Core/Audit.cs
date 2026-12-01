@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -10,7 +11,12 @@ namespace Chuvadi.Print
     {
         public Guid JobId { get; init; } = Guid.NewGuid();
         public string? DocumentTitle { get; init; }
-        public int PageCount { get; init; }
+        /// <summary>
+        /// The document pages the job sent (the selected pages), or <c>null</c> when not known, for example a document
+        /// handed as-is to a printer that lays it out itself, with no page count (D-451). Never a guess: 0 means none.
+        /// <see cref="FileAuditSink"/> writes an empty column for null.
+        /// </summary>
+        public int? PageCount { get; init; }
         public int Copies { get; init; } = 1;
         public string PrinterName { get; init; } = string.Empty;
         public string MachineName { get; init; } = string.Empty;
@@ -41,6 +47,9 @@ namespace Chuvadi.Print
         /// setting was left to the printer, and for events recorded by older versions.
         /// </summary>
         public string? PrinterDefaults { get; init; }
+
+        /// <summary>The job's <see cref="PrintResult.Warnings"/>. Empty when there are none, and for events recorded by older versions.</summary>
+        public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
 
         /// <summary>
         /// The error text recorded for a private job: the exception's type name and its HRESULT, without its message,
@@ -92,7 +101,7 @@ namespace Chuvadi.Print
             var sb = new StringBuilder();
             sb.Append(e.JobId).Append('\t')
               .Append(Escape(e.DocumentTitle)).Append('\t')
-              .Append(e.PageCount.ToString(CultureInfo.InvariantCulture)).Append('\t')
+              .Append(e.PageCount?.ToString(CultureInfo.InvariantCulture) ?? string.Empty).Append('\t')
               .Append(e.Copies.ToString(CultureInfo.InvariantCulture)).Append('\t')
               .Append(Escape(e.PrinterName)).Append('\t')
               .Append(Escape(e.MachineName)).Append('\t')
@@ -105,7 +114,10 @@ namespace Chuvadi.Print
               .Append(Escape(e.Route));
             // The printer defaults column is written only when a setting was left to the printer, so lines for
             // other jobs stay exactly as earlier versions wrote them.
-            if (e.PrinterDefaults is not null) sb.Append('\t').Append(Escape(e.PrinterDefaults));
+            if (e.PrinterDefaults is not null || e.Warnings.Count > 0) sb.Append('\t').Append(Escape(e.PrinterDefaults));
+            // The warnings column follows, written only when there are warnings (the printer defaults column is then
+            // written too, empty if need be, so the columns keep their places).
+            if (e.Warnings.Count > 0) sb.Append('\t').Append(Escape(string.Join("; ", e.Warnings)));
             lock (_gate)
             {
                 File.AppendAllText(_path, sb.ToString() + Environment.NewLine, Encoding.UTF8);

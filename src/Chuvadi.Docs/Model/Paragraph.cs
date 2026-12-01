@@ -67,6 +67,7 @@ public sealed class Paragraph
         set
         {
             if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException("Style id required.", nameof(value));
+            Internal.ValueChecks.Text(value, nameof(StyleId));
             if (Internal.DocumentSerializer.TryBuiltInStyle(value, out var builtIn)) { _style = builtIn; _customStyleId = null; }
             else { _style = ParagraphStyle.Normal; _customStyleId = value; }
             _styleSet = true;
@@ -540,9 +541,23 @@ public sealed class Paragraph
         return CommentReference(comment);
     }
 
-    internal void AddRun(Run run) => _runs.Add(run);
+    /// <summary>
+    /// Appends a run you built (2.5.0, D-434), keeping everything the constructor and its <c>init</c> properties allow:
+    /// <see cref="Run.CharacterStyleId"/>, <see cref="Run.Revision"/> and <see cref="Run.InsertedRevision"/> exactly as
+    /// given (a <see cref="RevisionMark"/> made with its constructor and no date stays undated, and Word shows it with no
+    /// date), <see cref="Run.FormatChange"/>, the hyperlink properties, <see cref="Run.TextBox"/> and
+    /// <see cref="Run.Image"/>. Use it when the helpers above don't cover a combination, for example a tracked insertion
+    /// in a character style. The run is added as it is: nothing is copied or changed. Runs are immutable, so the same
+    /// run may be added more than once.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="run"/> is null.</exception>
+    public Paragraph Add(Run run)
+    {
+        _runs.Add(run ?? throw new ArgumentNullException(nameof(run)));
+        return this;
+    }
 
-    internal void InsertRun(int index, Run run) => _runs.Insert(index, run);
+    internal void AddRun(Run run) => _runs.Add(run);
 
     internal void RemoveRunAt(int index) => _runs.RemoveAt(index);
 
@@ -562,13 +577,16 @@ public sealed class Run
     public TextFormat Format { get; }
 
     /// <summary>Non-null when this run is an external hyperlink.</summary>
-    public string? HyperlinkUrl { get; init; }
+    public string? HyperlinkUrl { get => _hyperlinkUrl; init => _hyperlinkUrl = Internal.XmlChars.Check(value, nameof(HyperlinkUrl), allowVerticalTab: false); }
+    private readonly string? _hyperlinkUrl;
 
     /// <summary>Non-null when this run links inside the document: the target bookmark's name (w:hyperlink/@w:anchor).</summary>
-    public string? HyperlinkAnchor { get; init; }
+    public string? HyperlinkAnchor { get => _hyperlinkAnchor; init => _hyperlinkAnchor = Internal.XmlChars.Check(value, nameof(HyperlinkAnchor), allowVerticalTab: false); }
+    private readonly string? _hyperlinkAnchor;
 
     /// <summary>The link's tooltip (w:hyperlink/@w:tooltip), or null.</summary>
-    public string? HyperlinkTooltip { get; init; }
+    public string? HyperlinkTooltip { get => _hyperlinkTooltip; init => _hyperlinkTooltip = Internal.XmlChars.Check(value, nameof(HyperlinkTooltip), allowVerticalTab: false); }
+    private readonly string? _hyperlinkTooltip;
 
     /// <summary>True when this run is a link (external or internal).</summary>
     public bool IsLink => HyperlinkUrl is not null || HyperlinkAnchor is not null;
@@ -633,13 +651,15 @@ public sealed class Run
 
     /// <summary>Non-null when this run is a simple field; holds the field instruction
     /// (e.g. " PAGE ", " NUMPAGES ").</summary>
-    public string? FieldInstruction { get; private init; }
+    public string? FieldInstruction { get => _fieldInstruction; private init => _fieldInstruction = Internal.XmlChars.Check(value, "instruction", allowVerticalTab: false); }
+    private readonly string? _fieldInstruction;
 
     /// <summary>Non-null when this run is an image (inline or floating).</summary>
     public ImageSpec? Image { get; init; }
 
+    private string? _characterStyleIdV;
     /// <summary>Character style applied to the run (w:rStyle), below its direct <see cref="Format"/>. Null = none (hyperlinks use "Hyperlink").</summary>
-    public string? CharacterStyleId { get; init; }
+    public string? CharacterStyleId { get => _characterStyleIdV; init => _characterStyleIdV = Internal.ValueChecks.Text(value, nameof(CharacterStyleId)); }
 
     /// <summary>Non-null when this run is an explicit break (<see cref="TextContent"/> is "\n").</summary>
     public BreakType? Break { get; private init; }
@@ -664,9 +684,15 @@ public sealed class Run
     internal string? EffectiveCharacterStyleId
         => CharacterStyleId ?? (IsLink && HyperlinkStyleImplied ? "Hyperlink" : null);
 
+    /// <summary>
+    /// A text run. <paramref name="text"/> is stored exactly as given (D-429 Q16). Tab, line feed and carriage return
+    /// are written as Word's tab and break elements, and U+000B (vertical tab, Word's manual line break) as a line break.
+    /// Any other character a Word document cannot hold (the other C0 controls, an unpaired surrogate, U+FFFE, U+FFFF)
+    /// throws <see cref="ArgumentException"/> here, naming the character and its index, instead of failing the save later.
+    /// </summary>
     public Run(string text, TextFormat format)
     {
-        TextContent = text ?? throw new ArgumentNullException(nameof(text));
+        TextContent = Internal.XmlChars.Check(text ?? throw new ArgumentNullException(nameof(text)), nameof(text))!;
         Format = format ?? TextFormat.None;
     }
 

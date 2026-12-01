@@ -141,7 +141,10 @@ namespace Chuvadi.Layout
 
         private static bool IsOleCompound(ReadOnlySpan<byte> b) => b.Length >= 8 && b[0] == 0xD0 && b[1] == 0xCF && b[2] == 0x11 && b[3] == 0xE0;
 
-        /// <summary>Lays out plain text from a stream (BOM-detected; see <see cref="TextImporter.Decode"/>).</summary>
+        /// <summary>
+        /// Lays out plain text from a stream, decoded as <see cref="TextImporter.DecodeWithInfo"/>
+        /// with <paramref name="textOptions"/>' encodings; a fallback encoding or replaced bytes are reported as warnings.
+        /// </summary>
         public static LaidOutDocument OpenText(Stream source, TextImportOptions? textOptions = null, LayoutOptions? options = null,
             CancellationToken cancellationToken = default)
         {
@@ -153,7 +156,10 @@ namespace Chuvadi.Layout
 
         /// <summary>Lays out plain text.</summary>
         public static LaidOutDocument OpenText(string text, TextImportOptions? textOptions = null, LayoutOptions? options = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default) => OpenText(text, textOptions, options, null, cancellationToken);
+
+        private static LaidOutDocument OpenText(string text, TextImportOptions? textOptions, LayoutOptions? options,
+            IEnumerable<LayoutWarning>? importWarnings, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(text);
             options ??= new LayoutOptions();
@@ -164,6 +170,13 @@ namespace Chuvadi.Layout
                 textOptions = CopyWithPage(textOptions, PaperDefaults.PageForCulture(options.Culture));
             }
             LayoutContext ctx = new LayoutContext(options, options.CreateFontResolver());
+            if (importWarnings is not null)
+            {
+                foreach (LayoutWarning w in importWarnings)
+                {
+                    ctx.Warn(w.Code, w.Severity, w.Message, w.Location);
+                }
+            }
             double tab = DefaultTab(ctx.Fonts, textOptions);
             FlowDocument doc = TextImporter.ToFlowDocument(text, textOptions, tab);
             cancellationToken.ThrowIfCancellationRequested();
@@ -178,14 +191,15 @@ namespace Chuvadi.Layout
             Page = page,
             TabSizeInCharacters = o.TabSizeInCharacters,
             Encoding = o.Encoding,
+            FallbackEncoding = o.FallbackEncoding,
             FormFeedIsPageBreak = o.FormFeedIsPageBreak,
         };
 
         private static LaidOutDocument OpenTextBytes(byte[] bytes, TextImportOptions? textOptions, LayoutOptions options, CancellationToken ct)
         {
             textOptions ??= new TextImportOptions();
-            string text = TextImporter.Decode(bytes, textOptions.Encoding);
-            return OpenText(text, textOptions, options, ct);
+            string text = TextImporter.DecodeWithInfo(bytes, textOptions.Encoding, textOptions.FallbackEncoding, out TextDecodingInfo info);
+            return OpenText(text, textOptions, options, TextImporter.Warnings(info), ct);
         }
 
         private static double DefaultTab(FontResolver fonts, TextImportOptions o)
@@ -195,7 +209,11 @@ namespace Chuvadi.Layout
             return Math.Max(1, o.TabSizeInCharacters) * digit;
         }
 
-        /// <summary>Detects the format from the first bytes.</summary>
+        /// <summary>
+        /// Detects the format from the first bytes: a .docx or .xlsx package by its part names, an OLE compound file (an
+        /// error, as the engine cannot read one), HTML by the WHATWG sniffing signatures (<c>&lt;!DOCTYPE HTML</c>,
+        /// <c>&lt;html</c>, <c>&lt;p</c>, <c>&lt;!--</c> and the others, since 0.3.2), anything else plain text.
+        /// </summary>
         public static LayoutSourceFormat Sniff(ReadOnlySpan<byte> bytes)
         {
             if (bytes.Length >= 4 && bytes[0] == 0x50 && bytes[1] == 0x4B && bytes[2] == 0x03 && bytes[3] == 0x04)
@@ -233,7 +251,58 @@ namespace Chuvadi.Layout
             {
                 throw new LayoutFormatException("The input is an OLE compound file: an encrypted Office document (set LayoutOptions.Password) or a legacy .doc/.xls, which is not supported.");
             }
+            if (LooksLikeHtml(bytes))
+            {
+                return LayoutSourceFormat.Html;
+            }
             return LayoutSourceFormat.Text;
+        }
+
+        // D-436 (Audit B L-05): the HTML signatures of the WHATWG MIME Sniffing standard (section 7.1, "identifying an
+        // unknown MIME type"), each followed by a space or '>', after leading white space. Unlike the standard, a UTF-8
+        // byte-order mark before them is skipped too, since Windows tools often write one. Markdown has no signature:
+        // AutoDetectOptions.FileName tells it apart.
+        private static readonly string[] HtmlSignatures =
+        {
+            "<!DOCTYPE HTML", "<HTML", "<HEAD", "<SCRIPT", "<IFRAME", "<H1", "<DIV", "<FONT", "<TABLE", "<A", "<STYLE",
+            "<TITLE", "<B", "<BODY", "<BR", "<P", "<!--",
+        };
+
+        private static bool LooksLikeHtml(ReadOnlySpan<byte> bytes)
+        {
+            int i = 0;
+            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            {
+                i = 3;
+            }
+            while (i < bytes.Length && bytes[i] is 0x09 or 0x0A or 0x0C or 0x0D or 0x20)
+            {
+                i++;
+            }
+            foreach (string sig in HtmlSignatures)
+            {
+                int end = i + sig.Length;
+                if (end >= bytes.Length)
+                {
+                    continue; // the signature and its terminating byte must both be there
+                }
+                bool match = true;
+                for (int k = 0; k < sig.Length; k++)
+                {
+                    byte b = bytes[i + k];
+                    byte upper = b is >= (byte)'a' and <= (byte)'z' ? (byte)(b - 0x20) : b;
+                    if (upper != (byte)sig[k])
+                    {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match && bytes[end] is 0x20 or 0x3E)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static byte[] ReadAll(Stream s, long limit, CancellationToken ct)

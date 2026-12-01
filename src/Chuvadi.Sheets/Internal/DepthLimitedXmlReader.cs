@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Xml;
+using Chuvadi.Sheets.Model;
 
 namespace Chuvadi.Sheets.Internal;
 
@@ -20,18 +21,37 @@ internal sealed class DepthLimitedXmlReader : XmlReader, IXmlLineInfo, IXmlNames
 
     private readonly XmlReader _inner;
     private readonly string _part;
+    private readonly XmlTreeBudget? _budget;
 
-    public DepthLimitedXmlReader(XmlReader inner, string part)
+    // budget (2.3.0, F2): the load's element and attribute budget, for a part built into a tree; null for a part read
+    // in one pass.
+    private readonly bool _checkDepth;
+
+    public DepthLimitedXmlReader(XmlReader inner, string part, XmlTreeBudget? budget = null, bool checkDepth = true)
     {
         _inner = inner;
         _part = part;
+        _budget = budget;
+        _checkDepth = checkDepth;
     }
 
     public override bool Read()
     {
-        bool ok = _inner.Read();
-        if (ok && _inner.Depth > MaxDepth)
+        bool ok;
+        try
+        {
+            ok = _inner.Read();
+        }
+        catch (Chuvadi.Internal.PackageReadLimitException ex) when (ex.Limit == Chuvadi.Internal.PackageReadLimit.XmlAttributesPerElement)
+        {
+            // 2.3.0: the shared raw-text scanner (train-base 5, layer 1e) refused a start tag before the reader held it.
+            throw new XlsxLimitExceededException(nameof(XlsxReaderOptions.MaxAttributesPerElement), ex.Allowed, ex.Actual,
+                $"a start tag in part '{_part}' has more attributes than allowed (counted before the XML reader holds it)");
+        }
+        if (ok && _checkDepth && _inner.Depth > MaxDepth)
             throw new XmlException($"Part '{_part}': elements are nested deeper than {MaxDepth:N0} levels.");
+        if (ok && _budget is not null && _inner.NodeType == XmlNodeType.Element)
+            _budget.Element(_inner.AttributeCount, _part);
         return ok;
     }
 

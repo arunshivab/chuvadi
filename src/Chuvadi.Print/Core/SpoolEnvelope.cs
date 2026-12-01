@@ -12,7 +12,8 @@ namespace Chuvadi.Print
     /// <remarks>
     /// <para>Version 2 adds <see cref="PrintSettings.AutoRotate"/> and the job metadata
     /// (<see cref="JobId"/>, <see cref="DocumentTitle"/>, <see cref="UserName"/>, <see cref="TenantId"/>).
-    /// Version 1 envelopes are still read; their metadata is null and AutoRotate is false.</para>
+    /// Version 1 envelopes are still read; their metadata is null and AutoRotate is false (the value version 1 always
+    /// meant, even though the <see cref="PrintSettings"/> default is true from 1.0.0-rc.7).</para>
     /// <para>Version 3 (1.0.0-rc.4) adds <see cref="PrintSettings.PrinterDefaults"/>. It is written only when that
     /// setting is not <see cref="PrinterDefault.None"/>; otherwise <see cref="Serialize(Stream)"/> still writes
     /// version 2, byte for byte as before, so agents on 1.0.0-rc.3 and earlier keep reading those jobs.</para>
@@ -242,6 +243,9 @@ namespace Chuvadi.Print
 
             Guid? jobId = null;
             string? title = null, user = null, tenant = null;
+            // Version 1 has no AutoRotate field and always meant "off"; the settings default changed in 1.0.0-rc.7, so
+            // it is set here and an old spooled job prints as it would have (D-436). Every version writes the margins.
+            settings.AutoRotate = false;
             if (version >= 2)
             {
                 settings.AutoRotate = r.ReadBoolean();

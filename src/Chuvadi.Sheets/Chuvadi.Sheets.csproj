@@ -14,17 +14,17 @@
 
     <!-- Package metadata (used when publishing/copying the DLL) -->
     <Product>Chuvadi.Sheets</Product>
-    <Description>Pure-BCL spreadsheet (xlsx) library for .NET. No NuGet dependencies.</Description>
+    <Description>Pure-BCL spreadsheet library for .NET: xlsx read and write, CSV/TSV read and write, .ods read. No NuGet dependencies.</Description>
     <Authors>Arun</Authors>
     <Company>Chuvadi</Company>
-    <Version>2.2.1</Version>
+    <Version>2.3.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- Generate the XML doc file for IntelliSense without requiring 100% doc coverage. -->
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
-    <PackageTags>xlsx;excel;spreadsheet;ooxml;encryption</PackageTags>
+    <PackageTags>xlsx;excel;spreadsheet;ooxml;encryption;csv;tsv;ods;opendocument</PackageTags>
   </PropertyGroup>
 
   <!-- Make internals visible to the test/sample assembly so manual tests can exercise the
@@ -32,6 +32,9 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Chuvadi.Sheets.ManualTests" />
     <InternalsVisibleTo Include="Chuvadi.Sheets.Tests" />
+    <!-- D-431: Sheets.Legacy sets HasMacros and adds load warnings through internal members (a recorded exception
+         to Q13 under Rule 6: nothing that callers shouldn't use is public). -->
+    <InternalsVisibleTo Include="Chuvadi.Sheets.Legacy" />
   </ItemGroup>
 
   <!-- Shared pure-BCL internals (OOXML packaging, MS-OFFCRYPTO crypto, hardening utilities)

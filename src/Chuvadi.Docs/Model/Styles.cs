@@ -40,7 +40,7 @@ public sealed class StyleDefinition
     public StyleDefinition(string styleId, StyleType type)
     {
         if (string.IsNullOrWhiteSpace(styleId)) throw new ArgumentException("Style id required.", nameof(styleId));
-        StyleId = styleId;
+        StyleId = Internal.ValueChecks.TextRequired(styleId, nameof(styleId));
         Type = type;
     }
 
@@ -50,20 +50,25 @@ public sealed class StyleDefinition
     /// <summary>Paragraph, character, table or numbering.</summary>
     public StyleType Type { get; }
 
+    private string? _nameV;
     /// <summary>Display name shown in Word's style gallery (w:name). Null = the id.</summary>
-    public string? Name { get; set; }
+    public string? Name { get => _nameV; set => _nameV = Internal.ValueChecks.Text(value, nameof(Name)); }
 
+    private string? _aliasesV;
     /// <summary>Comma-separated alternative names (w:aliases).</summary>
-    public string? Aliases { get; set; }
+    public string? Aliases { get => _aliasesV; set => _aliasesV = Internal.ValueChecks.Text(value, nameof(Aliases)); }
 
+    private string? _basedOnV;
     /// <summary>The style this one inherits from (w:basedOn). Null = none (inherits document defaults).</summary>
-    public string? BasedOn { get; set; }
+    public string? BasedOn { get => _basedOnV; set => _basedOnV = Internal.ValueChecks.Text(value, nameof(BasedOn)); }
 
+    private string? _nextV;
     /// <summary>Style Word applies to the next paragraph after Enter (w:next).</summary>
-    public string? Next { get; set; }
+    public string? Next { get => _nextV; set => _nextV = Internal.ValueChecks.Text(value, nameof(Next)); }
 
+    private string? _linkV;
     /// <summary>Linked paragraph ↔ character style pair (w:link).</summary>
-    public string? Link { get; set; }
+    public string? Link { get => _linkV; set => _linkV = Internal.ValueChecks.Text(value, nameof(Link)); }
 
     /// <summary>The default style of its type, e.g. Normal for paragraphs (w:default).</summary>
     public bool IsDefault { get; set; }
@@ -320,6 +325,7 @@ public sealed class DocumentDefaults
         set => _paragraphFormat = value ?? throw new ArgumentNullException(nameof(value));
     }
 
+    private string? _headerParagraphStyleIdV;
     /// <summary>
     /// The paragraph style that header paragraphs without a style of their own use (2.3.0, D-374), as Word gives every
     /// header paragraph its Header style. <c>"Header"</c> in a <see cref="DocumentPreset.Word"/> document, which also
@@ -335,11 +341,12 @@ public sealed class DocumentDefaults
     /// included (since 2.4.0, D-387; in 2.3.0 an explicit Normal also took this style). Set null to give header
     /// paragraphs Normal.</para>
     /// </summary>
-    public string? HeaderParagraphStyleId { get; set; }
+    public string? HeaderParagraphStyleId { get => _headerParagraphStyleIdV; set => _headerParagraphStyleIdV = Internal.ValueChecks.Text(value, nameof(HeaderParagraphStyleId)); }
 
+    private string? _footerParagraphStyleIdV;
     /// <summary>
     /// As <see cref="HeaderParagraphStyleId"/>, for footer paragraphs: <c>"Footer"</c> in a
     /// <see cref="DocumentPreset.Word"/> document, null in a <see cref="DocumentPreset.Minimal"/> or loaded document.
     /// </summary>
-    public string? FooterParagraphStyleId { get; set; }
+    public string? FooterParagraphStyleId { get => _footerParagraphStyleIdV; set => _footerParagraphStyleIdV = Internal.ValueChecks.Text(value, nameof(FooterParagraphStyleId)); }
 }

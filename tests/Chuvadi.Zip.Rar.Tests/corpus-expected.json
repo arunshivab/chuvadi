@@ -1,0 +1,858 @@
+{
+ "ctime0.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "ctime1.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "ctime2.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "ctime3.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "ctime4.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "ctime5.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "timed.txt",
+    "size": 2,
+    "crc": 3932112659,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar15-comment-lock.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar15-comment.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar2-unix-owner.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar202-comment-nopsw.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar202-comment-psw.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar3-comment-hpsw.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar3-comment-plain.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar3-comment-psw.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar3-old.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar3-owner.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar3-readonly-unix.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar3-readonly-win.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar3-solid.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar3-subdirs.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar3-symlink-unix.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar3-versions.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar3-vols.part1.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar3-vols.part2.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar3-vols.part3.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar5-blake.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "stest1.txt",
+    "size": 2048,
+    "crc": null,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "stest2.txt",
+    "size": 2048,
+    "crc": null,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-crc.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "stest1.txt",
+    "size": 2048,
+    "crc": 3317163682,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "stest2.txt",
+    "size": 2048,
+    "crc": 3317163682,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-dups.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "stest1.txt",
+    "size": 2048,
+    "crc": 3317163682,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "stest2.txt",
+    "size": 2048,
+    "crc": 0,
+    "dir": false,
+    "redir": "FileCopy",
+    "target": "stest1.txt"
+   },
+   {
+    "name": "stest3.txt",
+    "size": 2048,
+    "crc": 0,
+    "dir": false,
+    "redir": "FileCopy",
+    "target": "stest1.txt"
+   },
+   {
+    "name": "stest4.txt",
+    "size": 2048,
+    "crc": 0,
+    "dir": false,
+    "redir": "FileCopy",
+    "target": "stest1.txt"
+   },
+   {
+    "name": "stest5.txt",
+    "size": 2048,
+    "crc": 0,
+    "dir": false,
+    "redir": "FileCopy",
+    "target": "stest1.txt"
+   },
+   {
+    "name": "stest6.txt",
+    "size": 2048,
+    "crc": 0,
+    "dir": false,
+    "redir": "FileCopy",
+    "target": "stest1.txt"
+   },
+   {
+    "name": "stest7.txt",
+    "size": 2048,
+    "crc": 0,
+    "dir": false,
+    "redir": "FileCopy",
+    "target": "stest1.txt"
+   },
+   {
+    "name": "stest8.txt",
+    "size": 2048,
+    "crc": 0,
+    "dir": false,
+    "redir": "FileCopy",
+    "target": "stest1.txt"
+   },
+   {
+    "name": "stest9.txt",
+    "size": 2048,
+    "crc": 0,
+    "dir": false,
+    "redir": "FileCopy",
+    "target": "stest1.txt"
+   }
+  ]
+ },
+ "rar5-evil-symlink-traversal.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "up",
+    "size": 0,
+    "crc": 0,
+    "dir": false,
+    "redir": "UnixSymlink",
+    "target": ".."
+   },
+   {
+    "name": "up/pwned.txt",
+    "size": 23,
+    "crc": 3224534343,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-hlink.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "stest1.txt",
+    "size": 2048,
+    "crc": 3317163682,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "stest2.txt",
+    "size": 2048,
+    "crc": 0,
+    "dir": false,
+    "redir": "HardLink",
+    "target": "stest1.txt"
+   },
+   {
+    "name": "stest3.txt",
+    "size": 2048,
+    "crc": 0,
+    "dir": false,
+    "redir": "HardLink",
+    "target": "stest1.txt"
+   }
+  ]
+ },
+ "rar5-hpsw.rar": {
+  "status": "EncryptedHeaders",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar5-owner.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "owner1.txt",
+    "size": 2,
+    "crc": 1733426259,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "owner2.txt",
+    "size": 2,
+    "crc": 1283239824,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-psw-blake.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "stest1.txt",
+    "size": 2048,
+    "crc": null,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "stest2.txt",
+    "size": 2048,
+    "crc": null,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-psw.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "stest1.txt",
+    "size": 2048,
+    "crc": 3123244778,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "stest2.txt",
+    "size": 2048,
+    "crc": 3123244778,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-quick-open.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "stest1.txt",
+    "size": 2048,
+    "crc": 3317163682,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "stest2.txt",
+    "size": 2048,
+    "crc": 3317163682,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-readonly-unix.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "ro_dir/ro_file.txt",
+    "size": 9,
+    "crc": 2173510262,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "ro_dir",
+    "size": 0,
+    "crc": 0,
+    "dir": true,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-readonly-win.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "rar5-solid-qo.rar": {
+  "status": "Ok",
+  "solid": true,
+  "multi": false,
+  "entries": [
+   {
+    "name": "somedir/stest1.txt",
+    "size": 2048,
+    "crc": 3317163682,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "stest1.txt",
+    "size": 2048,
+    "crc": 3317163682,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "somedir/stest2.txt",
+    "size": 2048,
+    "crc": 3317163682,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "stest2.txt",
+    "size": 2048,
+    "crc": 3317163682,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-solid.rar": {
+  "status": "Ok",
+  "solid": true,
+  "multi": false,
+  "entries": [
+   {
+    "name": "stest1.txt",
+    "size": 2048,
+    "crc": 3317163682,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "stest2.txt",
+    "size": 2048,
+    "crc": 3317163682,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-subdirs.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "sub/dir2/file2.txt",
+    "size": 6,
+    "crc": 3372524743,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "sub/with space/long fn.txt",
+    "size": 8,
+    "crc": 1907827837,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "sub/\u00fc\u0235\u0129\u00f6\u1e0b\u00e8/file.txt",
+    "size": 5,
+    "crc": 804030913,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "sub/dir1/file1.txt",
+    "size": 6,
+    "crc": 3794401028,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "sub/dir2",
+    "size": 0,
+    "crc": 0,
+    "dir": true,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "sub/with space",
+    "size": 0,
+    "crc": 0,
+    "dir": true,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "sub/empty",
+    "size": 0,
+    "crc": 0,
+    "dir": true,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "sub/\u00fc\u0235\u0129\u00f6\u1e0b\u00e8",
+    "size": 0,
+    "crc": 0,
+    "dir": true,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "sub/dir1",
+    "size": 0,
+    "crc": 0,
+    "dir": true,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "sub",
+    "size": 0,
+    "crc": 0,
+    "dir": true,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-symlink-unix.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "data_link",
+    "size": 8,
+    "crc": 0,
+    "dir": false,
+    "redir": "UnixSymlink",
+    "target": "data.txt"
+   },
+   {
+    "name": "data.txt",
+    "size": 5,
+    "crc": 3871458690,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "random_link",
+    "size": 12,
+    "crc": 0,
+    "dir": false,
+    "redir": "UnixSymlink",
+    "target": "../random123"
+   }
+  ]
+ },
+ "rar5-symlink-win.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "content/file.txt",
+    "size": 9,
+    "crc": 905157965,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "links/bad_link",
+    "size": 0,
+    "crc": 0,
+    "dir": false,
+    "redir": "WindowsSymlink",
+    "target": "../../missing"
+   },
+   {
+    "name": "links/file_link",
+    "size": 0,
+    "crc": 0,
+    "dir": false,
+    "redir": "WindowsSymlink",
+    "target": "../content/file.txt"
+   },
+   {
+    "name": "content/dir1",
+    "size": 0,
+    "crc": 0,
+    "dir": true,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "content/dir2",
+    "size": 0,
+    "crc": 0,
+    "dir": true,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "links/dir_junction",
+    "size": 0,
+    "crc": 0,
+    "dir": true,
+    "redir": "WindowsJunction",
+    "target": "/??/C:/Users/User/stuff/content/dir2"
+   },
+   {
+    "name": "links/dir_link",
+    "size": 0,
+    "crc": 0,
+    "dir": true,
+    "redir": "WindowsSymlink",
+    "target": "../content/dir1"
+   },
+   {
+    "name": "content",
+    "size": 0,
+    "crc": 0,
+    "dir": true,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "links",
+    "size": 0,
+    "crc": 0,
+    "dir": true,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-times.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "stest1.txt",
+    "size": 2048,
+    "crc": 3317163682,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-times2.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "afile.txt",
+    "size": 0,
+    "crc": 0,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-versions.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": false,
+  "entries": [
+   {
+    "name": "versioned.txt",
+    "size": 2,
+    "crc": 1733426259,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "versioned.txt",
+    "size": 2,
+    "crc": 1283239824,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "versioned.txt",
+    "size": 2,
+    "crc": 1432854225,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-vols.part1.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": true,
+  "entries": [
+   {
+    "name": "vols/bigfile.txt",
+    "size": 205000,
+    "crc": 1530939447,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-vols.part2.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": true,
+  "entries": [
+   {
+    "name": "vols/bigfile.txt",
+    "size": 205000,
+    "crc": 3114323126,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "rar5-vols.part3.rar": {
+  "status": "Ok",
+  "solid": false,
+  "multi": true,
+  "entries": [
+   {
+    "name": "vols/bigfile.txt",
+    "size": 205000,
+    "crc": 1352324940,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   },
+   {
+    "name": "vols/smallfile.txt",
+    "size": 2050,
+    "crc": 3498712966,
+    "dir": false,
+    "redir": "None",
+    "target": null
+   }
+  ]
+ },
+ "seektest.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "unicode.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ },
+ "unicode2.rar": {
+  "status": "UnsupportedVersion",
+  "solid": null,
+  "multi": null,
+  "entries": []
+ }
+}

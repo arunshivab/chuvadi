@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="ChuvadiPdf.props" />
+
+  <!--
+    Chuvadi.Print.Pdf.Vector: turns PDF pages into Chuvadi.Print vector pages (D-326, D-379 to D-382, D-384, D-391,
+    D-419), so vector routes (the Windows queue through XPS) print PDFs as vectors and text instead of pixels.
+
+    Lives under staging/ (not src/) and outside Chuvadi.slnx and CI until Chuvadi.Pdf moves into the monorepo, like
+    Chuvadi.Print.Pdf.Raster: it consumes the Chuvadi.Pdf packages from your local package folder (staging/nuget.config),
+    never a chuvadi-pdf source clone. The CI pure-BCL grep covers src/ and shared/; these first-party PackageReferences
+    stay out of its scope until the move.
+
+    ChuvadiPdf.props sets the Chuvadi.Pdf range the package references, [3.35.0, 4.0.0).
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Chuvadi.Print.Pdf.Vector</RootNamespace>
+    <AssemblyName>Chuvadi.Print.Pdf.Vector</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <Product>Chuvadi.Print.Pdf.Vector</Product>
+    <Description>Connects Chuvadi.Print to the Chuvadi PDF library for vector printing: PdfVectorPageSource turns PDF pages into Chuvadi.Print vector pages (paths, text with embedded TrueType fonts, images, gradients, transparency groups), so the Windows queue route prints them through XPS as vectors and text. A page it cannot express exactly is refused with its reason, and the print router takes the raster route.</Description>
+    <Authors>Arun</Authors>
+    <Company>Chuvadi</Company>
+    <Version>0.1.0</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- NU5104: 0.1.0 depends on Chuvadi.Print, a pre-release (1.0.0-rc.8, the version in the same tree). NuGet allows it; the warning is turned off
+         on purpose until Chuvadi.Print 1.0.0, as in Chuvadi.Print.Pdf.Raster. -->
+    <NoWarn>$(NoWarn);CS1591;NU5104</NoWarn>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
+    <PackageTags>print;printing;pdf;vector;xps</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Chuvadi.Print\Chuvadi.Print.csproj" />
+    <PackageReference Include="Chuvadi.Pdf.Rendering.DisplayList" Version="$(ChuvadiPdfRange)" />
+    <PackageReference Include="Chuvadi.Pdf.Rendering" Version="$(ChuvadiPdfRange)" />
+    <PackageReference Include="Chuvadi.Pdf.Operations" Version="$(ChuvadiPdfRange)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Chuvadi.Print.Pdf.Vector.Tests" />
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

@@ -20,7 +20,16 @@ internal static class Program
             LiberationCheck();
             var archive = ZipRoundTrip();
             var print = PrintChecks.Run();
-            Console.WriteLine("OK: Fonts " + FontPack.Files.Count + " files, Liberation " + LiberationPack.Files.Count + " files, zip " + archive + " bytes, " + print);
+            var zip110 = ZipChecks110.Run();
+            var pim = PimChecks.Run();
+            var structured = StructuredChecks.Run();
+            var layout = LayoutChecks.Run();
+            var sheets = SheetsChecks.Run();
+            var slides = SlidesChecks.Run();
+            var legacy = DocsLegacyChecks.Run();
+            var mail = MailMapiChecks.Run();
+            var markup = MarkupChecks.Run();
+            Console.WriteLine("OK: Fonts " + FontPack.Files.Count + " files, Liberation " + LiberationPack.Files.Count + " files, zip " + archive + " bytes, " + print + ", " + markup + ", " + mail + ", " + legacy + ", " + slides + ", " + sheets + ", " + layout + ", " + pim + ", " + structured + ", " + zip110);
             return 0;
         }
         catch (Exception ex)

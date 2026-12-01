@@ -90,6 +90,19 @@ namespace Chuvadi.Print.Ipp
             using Stream document = AsStream(submission.Document);
             LastJobId = _client.PrintJob(document, format, ticket, submission.DocumentTitle ?? "Chuvadi.Print job", cancellationToken);
             if (WaitForCompletion.HasValue) IppJobWaiter.Wait(_client, LastJobId, WaitForCompletion.Value, PollInterval, cancellationToken);
+            submission.ReportPrinted(SentPages(submission, caps), null, null);
+        }
+
+        /// <summary>
+        /// The pages the printer was asked for (D-451): the selected pages when the page count is known and the printer
+        /// honours page-ranges (or every page is wanted); otherwise null. Impressions and sheets are laid out by the
+        /// printer and are not known.
+        /// </summary>
+        internal static int? SentPages(DocumentSubmission submission, IppPrinterCapabilities caps)
+        {
+            if (submission.PageCount is not int count) return null;
+            if (submission.Settings.Pages.ToCanonicalString() == "all") return count;
+            return caps.PageRangesSupported ? submission.SelectedPageCount : null;
         }
 
         public void Dispose()

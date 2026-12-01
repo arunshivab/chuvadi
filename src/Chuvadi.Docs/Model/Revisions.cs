@@ -33,8 +33,9 @@ public sealed class RevisionMark
     /// <summary>Insert, delete or format change.</summary>
     public RevisionType Type { get; }
 
+    private string _authorV = null!;
     /// <summary>The reviewer (w:author).</summary>
-    public string Author { get; set; }
+    public string Author { get => _authorV; set => _authorV = Internal.ValueChecks.TextRequired(value, nameof(Author)); }
 
     /// <summary>When (w:date); null = not stated.</summary>
     public DateTime? Date { get; set; }
@@ -90,11 +91,13 @@ public sealed class Comment
 
     internal bool RemoveTableInternal(DocTable t) => _tables.RemoveAll(e => ReferenceEquals(e.Table, t)) > 0;
 
+    private string _authorV = null!;
     /// <summary>The reviewer (w:author).</summary>
-    public string Author { get; set; }
+    public string Author { get => _authorV; set => _authorV = Internal.ValueChecks.TextRequired(value, nameof(Author)); }
 
+    private string? _initialsV;
     /// <summary>The reviewer's initials (w:initials).</summary>
-    public string? Initials { get; set; }
+    public string? Initials { get => _initialsV; set => _initialsV = Internal.ValueChecks.Text(value, nameof(Initials)); }
 
     /// <summary>When (w:date).</summary>
     public DateTime? Date { get; set; }

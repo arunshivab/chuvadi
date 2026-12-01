@@ -1,33 +1,22 @@
 name: Release
 
-# Per-package releases via tag prefix:
-#   git tag -s sheets-v1.1.1 -m "Chuvadi.Sheets 1.1.1" && git push origin sheets-v1.1.1
-#   git tag -s docs-v1.0.0   -m "Chuvadi.Docs 1.0.0"   && git push origin docs-v1.0.0
-#   git tag -s print-v1.0.0  -m "Chuvadi.Print 1.0.0"  && git push origin print-v1.0.0
-#   git tag -s zip-v1.0.0    -m "Chuvadi.Zip 1.0.0"    && git push origin zip-v1.0.0
-#   git tag -s markup-v1.0.0 -m "Chuvadi.Markup 1.0.0" && git push origin markup-v1.0.0
-#   git tag -s fonts-v1.0.0         -m "Chuvadi.Fonts 1.0.0"         && git push origin fonts-v1.0.0
-#   git tag -s layout-v0.1.0        -m "Chuvadi.Layout 0.1.0"        && git push origin layout-v0.1.0
-#   git tag -s layout-docs-v0.1.0   -m "Chuvadi.Layout.Docs 0.1.0"   && git push origin layout-docs-v0.1.0
-#   git tag -s layout-sheets-v0.1.0 -m "Chuvadi.Layout.Sheets 0.1.0" && git push origin layout-sheets-v0.1.0
-#   git tag -s layout-documents-v0.1.0 -m "Chuvadi.Layout.Documents 0.1.0" && git push origin layout-documents-v0.1.0
-#   git tag -s layout-fonts-v0.1.0  -m "Chuvadi.Layout.Fonts 0.1.0"  && git push origin layout-fonts-v0.1.0
-#   git tag -s fonts-liberation-v1.0.0 -m "Chuvadi.Fonts.Liberation 1.0.0" && git push origin fonts-liberation-v1.0.0
-#   git tag -s layout-markup-v0.1.0 -m "Chuvadi.Layout.Markup 0.1.0" && git push origin layout-markup-v0.1.0
-#   git tag -s opentype-v0.1.0      -m "Chuvadi.OpenType 0.1.0"      && git push origin opentype-v0.1.0
-#   git tag -s text-shaping-v0.1.0  -m "Chuvadi.Text.Shaping 0.1.0"  && git push origin text-shaping-v0.1.0
-#   git tag -s layout-pdf-v0.1.0    -m "Chuvadi.Layout.Pdf 0.1.0"    && git push origin layout-pdf-v0.1.0
-#   git tag -s print-pdf-raster-v0.1.0 -m "Chuvadi.Print.Pdf.Raster 0.1.0" && git push origin print-pdf-raster-v0.1.0
+# Per-package releases via tag prefix. Every prefix, the packages it releases and where its version is read
+# from are in RELEASING.md ("Tag prefixes"). One tag is two commands (PowerShell 5.x has no &&):
+#   git tag -s zip-v1.1.0 -m "Chuvadi.Zip 1.1.0"
+#   git push origin zip-v1.1.0
+# then wait for this workflow's run on that tag (gh run list --workflow release.yml --branch zip-v1.1.0 --limit 1,
+# then gh run watch <id> --exit-status). At most three tags per push: four or more start no runs.
 # The prefix selects which package is built, tested, packed, and released.
-# docs-v* releases TWO packages at one version: Chuvadi.Docs and Chuvadi.Docs.Conversion.
-# layout-pdf-v* and print-pdf-raster-v* release the two staged projects (staging/). They need the Chuvadi.Pdf packages,
+# docs-v* releases TWO packages at one version: Chuvadi.Docs and Chuvadi.Docs.Conversion; slides-v* releases Chuvadi.Slides
+# and Chuvadi.Slides.Legacy; print-v* releases the four Print packages.
+# layout-pdf-v*, print-pdf-raster-v* and print-pdf-vector-v* release the three staged projects (staging/). They need the Chuvadi.Pdf packages,
 # which tools/chuvadi-pdf/fetch.sh downloads from the chuvadi-pdf GitHub release and checks against the hashes pinned
 # in tools/chuvadi-pdf/hashes/ (D-236, D-241).
 # Packages are attached to the GitHub release only; nothing is pushed to nuget.org for now.
 # Signed tags (-s) are strongly recommended — see RELEASING.md.
 on:
   push:
-    tags: ["sheets-v*", "docs-v*", "print-v*", "zip-v*", "markup-v*", "fonts-v*", "fonts-liberation-v*", "layout-v*", "layout-docs-v*", "layout-sheets-v*", "layout-documents-v*", "layout-fonts-v*", "layout-markup-v*", "opentype-v*", "text-shaping-v*", "layout-pdf-v*", "print-pdf-raster-v*"]
+    tags: ["sheets-v*", "sheets-legacy-v*", "slides-v*", "docs-v*", "docs-legacy-v*", "print-v*", "zip-v*", "zip-sevenzip-v*", "zip-rar-v*", "markup-v*", "fonts-v*", "fonts-liberation-v*", "layout-v*", "layout-docs-v*", "layout-sheets-v*", "layout-documents-v*", "layout-fonts-v*", "layout-markup-v*", "opentype-v*", "text-shaping-v*", "layout-pdf-v*", "print-pdf-raster-v*", "structured-v*", "pim-v*", "mail-mapi-v*", "print-pdf-vector-v*"]
 
 permissions:
   contents: write
@@ -49,16 +38,25 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           case "$TAG" in
             sheets-v*) NAME="Chuvadi.Sheets" ;;
+            sheets-legacy-v*) NAME="Chuvadi.Sheets.Legacy" ;;
+            slides-v*) NAME="Chuvadi.Slides"; PACKAGES="Chuvadi.Slides Chuvadi.Slides.Legacy" ;;
             docs-v*)   NAME="Chuvadi.Docs"; PACKAGES="Chuvadi.Docs Chuvadi.Docs.Conversion" ;;
+            docs-legacy-v*) NAME="Chuvadi.Docs.Legacy" ;;
             print-v*)  NAME="Chuvadi.Print"; PACKAGES="Chuvadi.Print Chuvadi.Print.Windows Chuvadi.Print.Ipp Chuvadi.Print.Remote" ;;
             zip-v*)    NAME="Chuvadi.Zip" ;;
+            zip-sevenzip-v*) NAME="Chuvadi.Zip.SevenZip" ;;
+            zip-rar-v*)      NAME="Chuvadi.Zip.Rar" ;;
             markup-v*) NAME="Chuvadi.Markup" ;;
+            mail-mapi-v*) NAME="Chuvadi.Mail.Mapi" ;;
             fonts-v*)  NAME="Chuvadi.Fonts" ;;
             fonts-liberation-v*) NAME="Chuvadi.Fonts.Liberation" ;;
             opentype-v*)     NAME="Chuvadi.OpenType" ;;
             text-shaping-v*) NAME="Chuvadi.Text.Shaping" ;;
+            structured-v*)   NAME="Chuvadi.Structured" ;;
+            pim-v*)          NAME="Chuvadi.Pim" ;;
             layout-pdf-v*)    NAME="Chuvadi.Layout.Pdf"; DIRBASE="staging/src"; STAGED=true; TESTS="staging/tests/Chuvadi.Layout.Pdf.Tests" ;;
             print-pdf-raster-v*) NAME="Chuvadi.Print.Pdf.Raster"; DIRBASE="staging"; STAGED=true; TESTS="staging/Chuvadi.Print.Pdf.Raster.Tests" ;;
+            print-pdf-vector-v*) NAME="Chuvadi.Print.Pdf.Vector"; DIRBASE="staging"; STAGED=true; TESTS="staging/Chuvadi.Print.Pdf.Vector.Tests" ;;
             layout-documents-v*) NAME="Chuvadi.Layout.Documents" ;;
             layout-docs-v*)   NAME="Chuvadi.Layout.Docs" ;;
             layout-sheets-v*) NAME="Chuvadi.Layout.Sheets" ;;
@@ -68,12 +66,17 @@ jobs:
             *) echo "::error::Unrecognized tag prefix: $TAG"; exit 1 ;;
           esac
           PACKAGES="${PACKAGES:-$NAME}"
+          # The version is what follows the LAST "-v" that starts a number: a prefix may itself contain "-v"
+          # (print-pdf-vector-v0.1.0), so "${TAG#*-v}" would cut it in the wrong place.
+          VERSION=$(printf '%s' "$TAG" | sed -E 's/^[a-z-]+-v([0-9].*)$/\1/')
+          if [ "$VERSION" = "$TAG" ]; then echo "::error::Cannot read a version from tag $TAG"; exit 1; fi
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "dirbase=${DIRBASE:-src}" >> "$GITHUB_OUTPUT"
           echo "staged=${STAGED:-false}" >> "$GITHUB_OUTPUT"
           echo "tests=${TESTS:-}" >> "$GITHUB_OUTPUT"
           echo "packages=$PACKAGES" >> "$GITHUB_OUTPUT"
-          echo "Releasing $PACKAGES from tag $TAG"
+          echo "Releasing $PACKAGES $VERSION from tag $TAG"
 
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v5
@@ -86,10 +89,16 @@ jobs:
         run: |
           dotnet build -c Release
           dotnet test tests/Chuvadi.Sheets.Tests -c Release --no-build
+          dotnet test tests/Chuvadi.Sheets.Legacy.Tests -c Release --no-build
+          dotnet test tests/Chuvadi.Slides.Tests -c Release --no-build
+          dotnet test tests/Chuvadi.Slides.Legacy.Tests -c Release --no-build
           dotnet test tests/Chuvadi.Docs.Tests -c Release --no-build
           dotnet test tests/Chuvadi.Docs.Conversion.Tests -c Release --no-build
+          dotnet test tests/Chuvadi.Docs.Legacy.Tests -c Release --no-build
           dotnet test tests/Chuvadi.Print.Tests -c Release --no-build
           dotnet test tests/Chuvadi.Zip.Tests -c Release --no-build
+          dotnet test tests/Chuvadi.Zip.SevenZip.Tests -c Release --no-build
+          dotnet test tests/Chuvadi.Zip.Rar.Tests -c Release --no-build
           dotnet test tests/Chuvadi.Markup.Tests -c Release --no-build
           dotnet test tests/Chuvadi.Fonts.Tests -c Release --no-build
           dotnet test tests/Chuvadi.Fonts.Liberation.Tests -c Release --no-build
@@ -100,16 +109,26 @@ jobs:
           dotnet test tests/Chuvadi.Layout.Markup.Tests -c Release --no-build
           dotnet test tests/Chuvadi.OpenType.Tests -c Release --no-build
           dotnet test tests/Chuvadi.Text.Shaping.Tests -c Release --no-build
+          dotnet test tests/Chuvadi.Internal.Tests -c Release --no-build
+          dotnet test tests/Chuvadi.Structured.Tests -c Release --no-build
+          dotnet test tests/Chuvadi.Pim.Tests -c Release --no-build
+          dotnet test tests/Chuvadi.Mail.Mapi.Tests -c Release --no-build
           dotnet run -c Release --no-build --project samples/Chuvadi.Sheets.ManualTests
+          dotnet run -c Release --no-build --project samples/Chuvadi.Slides.ManualTests
           dotnet run -c Release --no-build --project samples/Chuvadi.Docs.ManualTests
           dotnet run -c Release --no-build --project samples/Chuvadi.Docs.Conversion.ManualTests
           dotnet run -c Release --no-build --project samples/Chuvadi.Print.ManualTests
           dotnet run -c Release --no-build --project samples/Chuvadi.Zip.ManualTests
+          dotnet run -c Release --no-build --project samples/Chuvadi.Zip.SevenZip.ManualTests
+          dotnet run -c Release --no-build --project samples/Chuvadi.Zip.Rar.ManualTests
           dotnet run -c Release --no-build --project samples/Chuvadi.Markup.ManualTests
           dotnet run -c Release --no-build --project samples/Chuvadi.Fonts.ManualTests
           dotnet run -c Release --no-build --project samples/Chuvadi.Layout.ManualTests
+          dotnet run -c Release --no-build --project samples/Chuvadi.Structured.ManualTests
+          dotnet run -c Release --no-build --project samples/Chuvadi.Pim.ManualTests
+          dotnet run -c Release --no-build --project samples/Chuvadi.Mail.Mapi.ManualTests
 
-      # Staged projects (layout-pdf-v*, print-pdf-raster-v*) are not in the solution. They restore Chuvadi.Pdf from the
+      # Staged projects (layout-pdf-v*, print-pdf-raster-v*, print-pdf-vector-v*) are not in the solution. They restore Chuvadi.Pdf from the
       # chuvadi-pdf release, downloaded and hash-checked by tools/chuvadi-pdf/fetch.sh, and are built and tested here.
       - name: Fetch the Chuvadi.Pdf packages (staged projects)
         id: pdf
@@ -128,11 +147,11 @@ jobs:
         if: ${{ steps.pkg.outputs.staged == 'true' }}
         run: dotnet test "${{ steps.pkg.outputs.tests }}" -c Release -p:RestoreConfigFile="${{ steps.pdf.outputs.config }}"
 
-      - name: Check the package versions match the tag (docs, print, layout, fonts-liberation, opentype, text-shaping, staged)
-        if: ${{ startsWith(github.ref_name, 'docs-v') || startsWith(github.ref_name, 'print-v') || startsWith(github.ref_name, 'layout-v') || startsWith(github.ref_name, 'layout-docs-v') || startsWith(github.ref_name, 'layout-sheets-v') || startsWith(github.ref_name, 'layout-documents-v') || startsWith(github.ref_name, 'layout-fonts-v') || startsWith(github.ref_name, 'layout-markup-v') || startsWith(github.ref_name, 'fonts-liberation-v') || startsWith(github.ref_name, 'opentype-v') || startsWith(github.ref_name, 'text-shaping-v') || steps.pkg.outputs.staged == 'true' }}
+      # Every prefix is checked (IQ8, D-429): each released package's <Version> must equal the tag version.
+      - name: Check the package versions match the tag
         shell: bash
         run: |
-          TAGV="${GITHUB_REF_NAME#*-v}"
+          TAGV="${{ steps.pkg.outputs.version }}"
           for p in ${{ steps.pkg.outputs.packages }}; do
             V=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "${{ steps.pkg.outputs.dirbase }}/$p/$p.csproj" | head -n 1)
             echo "$p version $V (tag version $TAGV)"
@@ -180,7 +199,7 @@ jobs:
         id: notes
         shell: bash
         run: |
-          TAGV="${GITHUB_REF_NAME#*-v}"
+          TAGV="${{ steps.pkg.outputs.version }}"
           # A version with a hyphen (1.0.0-rc.1, 2.0.0-preview.1) is a pre-release, so GitHub does not mark it "Latest".
           # The test is on the VERSION only: every tag prefix (print-v, layout-docs-v ...) contains a hyphen.
           case "$TAGV" in *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;; *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;; esac

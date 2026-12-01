@@ -273,12 +273,12 @@ Short names used below:
 
 ## R-OT-0050
 - Rule: Single positioning format 1 applies one ValueRecord to every covered glyph, format 2 one per coverage index. Pair positioning format 1 finds the second glyph by binary search in the PairSet of the first glyph's coverage index; format 2 uses ClassDef1 of the first glyph and ClassDef2 of the second, and the first glyph must be covered.
-- Source: spec. OpenType 1.9.1 GPOS "Lookup Type 1: Single Adjustment", "Lookup Type 2: Pair Adjustment" (PairValueRecords "ordered by secondGlyph", class 0 for glyphs not in ClassDef2).
+- Source: spec. OpenType 1.9.1 GPOS "Lookup type 1 subtable: single adjustment positioning", "Lookup type 2 subtable: pair adjustment positioning" (PairSet: "Array of PairValue records, ordered by glyph ID of the second glyph"); chapter2 "Class definition table" ("Any glyph not covered by a ClassRange record is assigned to Class 0").
 - Code: src/Chuvadi.OpenType/Layout/Positioning.cs
 
 ## R-OT-0051
 - Rule: Cursive attachment gives the entry and exit anchors of a covered glyph from its EntryExitRecord; a null anchor offset means no anchor.
-- Source: spec. OpenType 1.9.1 GPOS "Lookup Type 3: Cursive Attachment".
+- Source: spec. OpenType 1.9.1 GPOS "Lookup type 3 subtable: cursive attachment positioning", "Cursive attachment positioning format 1".
 - Code: src/Chuvadi.OpenType/Layout/Positioning.cs
 
 ## R-OT-0052

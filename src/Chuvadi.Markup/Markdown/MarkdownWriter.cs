@@ -47,8 +47,8 @@ namespace Chuvadi.Markup.Markdown
         /// <summary>Write link reference definitions (from <see cref="MarkdownDocument.LinkDefinitions"/>) for reference-style links and keep the reference style. Default false: all links become inline links.</summary>
         public bool PreserveReferenceLinks { get; set; }
 
-        /// <summary>Output limits. Default <c>new MarkupLimits()</c>.</summary>
-        public MarkupLimits Limits { get; set; } = new MarkupLimits();
+        /// <summary>Output limits. Default <see cref="MarkupLimits.Strict"/> (D-431); set <c>new MarkupLimits()</c> for the larger trusted-input limits.</summary>
+        public MarkupLimits Limits { get; set; } = MarkupLimits.Strict();
     }
 
     /// <summary>
@@ -468,13 +468,18 @@ namespace Chuvadi.Markup.Markdown
                             WriteLink(link, sb, ref atLineStart);
                             break;
                         case Image img:
+                        {
+                            bool imgBareSafe = BareSafeHere(sb, atLineStart);
                             sb.Append("![");
                             bool a2 = false;
-                            InlineList(img.Children, sb, ref a2);
+                            var alt = new StringBuilder();
+                            InlineList(img.Children, alt, ref a2);
+                            sb.Append(alt);
                             sb.Append(']');
-                            WriteTarget(img, sb);
+                            WriteTarget(img, sb, imgBareSafe && !LastRunStartsUrl(alt));
                             atLineStart = false;
                             break;
+                        }
                         default:
                             InlineList(n.Children, sb, ref atLineStart);
                             break;
@@ -561,17 +566,62 @@ namespace Chuvadi.Markup.Markdown
                         return;
                     }
                 }
+                bool bareSafe = BareSafeHere(sb, atLineStart);
                 sb.Append('[');
                 bool a = false;
                 var inner = new StringBuilder();
                 InlineList(link.Children, inner, ref a);
                 sb.Append(inner);
                 sb.Append(']');
-                WriteTarget(link, sb);
+                WriteTarget(link, sb, bareSafe && !LastRunStartsUrl(inner));
                 atLineStart = false;
             }
 
-            private void WriteTarget(LinkBase link, StringBuilder sb)
+            /// <summary>
+            /// A bare destination has no '&lt;' to end an extended autolink (GFM) that starts in the text just before the
+            /// link, so the bare form is used only when the text before the link on this line is known and its last run
+            /// without whitespace has no ':', '@' or "www." (Audit B M-04, D-431). Inside an emphasis or a link the text
+            /// before is not known here, so the pointy-bracket form is kept.
+            /// </summary>
+            private const int MaxRunLookBack = 256;
+
+            private static bool BareSafeHere(StringBuilder sb, bool atLineStart)
+            {
+                if (atLineStart) return true;
+                int end = sb.Length;
+                if (end == 0) return false;
+                int start = end;
+                // Bounded look-back keeps the writer linear: a run longer than this keeps the pointy-bracket form.
+                int stop = Math.Max(0, end - MaxRunLookBack);
+                while (start > stop && sb[start - 1] != ' ' && sb[start - 1] != '\t' && sb[start - 1] != '\n') start--;
+                if (start == 0 || start == stop) return false; // the run may continue before this builder, or is too long to check
+                for (int i = start; i < end; i++)
+                {
+                    char c = sb[i];
+                    if (c == ':' || c == '@') return false;
+                    if ((c == 'w' || c == 'W') && i + 3 < end && (sb[i + 1] | 0x20) == 'w' && (sb[i + 2] | 0x20) == 'w' && sb[i + 3] == '.') return false;
+                }
+                return true;
+            }
+
+            /// <summary>True when the link text's last run without whitespace could start a GFM extended URL autolink.</summary>
+            private static bool LastRunStartsUrl(StringBuilder label)
+            {
+                int end = label.Length;
+                int start = end;
+                int stop = Math.Max(0, end - MaxRunLookBack);
+                while (start > stop && label[start - 1] != ' ' && label[start - 1] != '\t' && label[start - 1] != '\n') start--;
+                if (start == stop && stop > 0) return true; // too long to check: keep the pointy-bracket form
+                for (int i = start; i < end; i++)
+                {
+                    char c = label[i];
+                    if (c == ':' && i + 2 < end && label[i + 1] == '/' && label[i + 2] == '/') return true;
+                    if ((c == 'w' || c == 'W') && i + 3 < end && (label[i + 1] | 0x20) == 'w' && (label[i + 2] | 0x20) == 'w' && label[i + 3] == '.') return true;
+                }
+                return false;
+            }
+
+            private void WriteTarget(LinkBase link, StringBuilder sb, bool bareSafe)
             {
                 if (_o.PreserveReferenceLinks && link.Label is not null && _doc is not null
                     && _doc.LinkDefinitions.TryGetValue(LinkReferenceDefinition.NormalizeLabel(link.Label), out var def)
@@ -581,7 +631,7 @@ namespace Chuvadi.Markup.Markdown
                     sb.Append('[').Append(EscapeLabel(link.Label)).Append(']');
                     return;
                 }
-                sb.Append('(').Append(Destination(link.Destination));
+                sb.Append('(').Append(Destination(link.Destination, bareSafe));
                 if (link.Title is not null) sb.Append(' ').Append(Title(link.Title));
                 sb.Append(')');
             }
@@ -600,18 +650,67 @@ namespace Chuvadi.Markup.Markdown
                 return sb.ToString();
             }
 
-            private static string Destination(string dest)
+            // Audit B M-04 (D-431): the bare form when the destination allows it (not empty, no '<' or '>', no space or
+            // ASCII control character, parentheses balanced and nested at most three deep); the pointy-bracket form
+            // otherwise. '&' is escaped only where it would start a character reference; '\\' always is.
+            private static string Destination(string dest, bool bareSafe = true)
             {
-                var sb = new StringBuilder("<");
-                foreach (char c in dest)
+                bool bare = bareSafe && CanBeBare(dest);
+                var sb = new StringBuilder(dest.Length + 2);
+                if (!bare) sb.Append('<');
+                for (int i = 0; i < dest.Length; i++)
                 {
-                    if (c == '<' || c == '>' || c == '\\') sb.Append('\\').Append(c);
+                    char c = dest[i];
+                    if (c == '\\') sb.Append("\\\\");
+                    else if (!bare && (c == '<' || c == '>')) sb.Append('\\').Append(c);
                     else if (c == '\n') sb.Append("%0A");
                     else if (c == '\r') sb.Append("%0D");
-                    else if (c == '&') sb.Append("\\&");
+                    else if (c == '&' && StartsCharacterReference(dest, i)) sb.Append("\\&");
                     else sb.Append(c);
                 }
-                return sb.Append('>').ToString();
+                if (!bare) sb.Append('>');
+                return sb.ToString();
+            }
+
+            private static bool CanBeBare(string dest)
+            {
+                if (dest.Length == 0) return false;
+                int depth = 0;
+                foreach (char c in dest)
+                {
+                    if (c <= ' ' || c == '\u007F' || c == '<' || c == '>') return false;
+                    if (c == '(')
+                    {
+                        if (++depth > 3) return false;
+                    }
+                    else if (c == ')')
+                    {
+                        if (--depth < 0) return false;
+                    }
+                }
+                return depth == 0;
+            }
+
+            /// <summary>True when the '&amp;' at <paramref name="i"/> begins something shaped like an entity or numeric
+            /// character reference (<c>&amp;name;</c>, <c>&amp;#123;</c>, <c>&amp;#x1F;</c>), so it must be escaped to stay literal.</summary>
+            private static bool StartsCharacterReference(string s, int i)
+            {
+                int j = i + 1;
+                if (j >= s.Length) return false;
+                if (s[j] == '#')
+                {
+                    j++;
+                    bool hex = j < s.Length && (s[j] == 'x' || s[j] == 'X');
+                    if (hex) j++;
+                    int start = j;
+                    while (j < s.Length && (hex ? char.IsAsciiHexDigit(s[j]) : char.IsAsciiDigit(s[j]))) j++;
+                    int n = j - start;
+                    return n >= 1 && n <= (hex ? 6 : 7) && j < s.Length && s[j] == ';';
+                }
+                if (!char.IsAsciiLetter(s[j])) return false;
+                int k = j;
+                while (k < s.Length && char.IsAsciiLetterOrDigit(s[k]) && k - j < 32) k++;
+                return k < s.Length && s[k] == ';';
             }
 
             private static string Title(string title)

@@ -8,7 +8,9 @@ Connects [Chuvadi.Print](../Chuvadi.Print/README.md) to the Chuvadi PDF library
   applied. It prints the **crop box**, the page as a viewer shows it, as ISO 32000 says; `PageBox` picks another
   box. Annotations and form fields print when asked: they are flattened into a copy of the document first, and
   fields or comments without a stored appearance get one generated.
-  Exposes the renderer's options: supersampling, gamma, hinting, flatness, layers, password, a render-DPI cap.
+  Exposes the renderer's options: supersampling, gamma, hinting, flatness, layers, password, a render-DPI cap, and a
+  per-page pixel budget (`MaxPagePixels`, 300 million by default, 0.2.2): a page that would need more is refused before
+  anything is allocated, so a PDF with a huge page box can't fill memory. Trimming and NativeAOT safe (0.2.2).
 - **`PdfFontInspector`** (`IPdfFontInspector`): tells a `PrintRouter` whether a PDF can go to the printer as it is.
   Every font must be embedded, and no field or comment may need its appearance generated. `LastReport` lists any
   font that is not embedded, with its page.
@@ -80,6 +82,9 @@ above.
 
 - `GetPageSize` reports the printed box (the crop box by default), clipped to the media box and turned by `/Rotate`.
   A crop box that does not overlap the media box is ignored, as viewers do.
+- `MaxPagePixels` counts the buffer the renderer draws (the whole media box at the render resolution, times
+  `SuperSample` squared) and the page handed on. A3 at 1,200 dpi needs 278 million pixels, so it fits the default;
+  raise it (up to 536,870,911) only for larger sheets at high resolution.
 - Annotation flattening skips hidden and no-view annotations. The annotation Print flag is not consulted.
 - Saving a document as PDF is not this package's job: use the Chuvadi.Pdf writer or Chuvadi.Layout's PDF output.
 

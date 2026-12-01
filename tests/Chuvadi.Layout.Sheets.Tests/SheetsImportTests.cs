@@ -298,10 +298,11 @@ public class SheetsImportTests
     }
 
     [Fact]
-    public void A_part_larger_than_MaxSourceBytes_is_a_format_error_as_before()
+    public void A_part_larger_than_MaxSourceBytes_is_a_limit()
     {
-        // A small file whose sheet decompresses to more than LayoutLimits.MaxSourceBytes: Chuvadi.Sheets' MaxPartBytes
-        // (a bare InvalidDataException). Reported as in 1.x, a LayoutFormatException with that exception inside.
+        // A small file whose sheet decompresses to more than LayoutLimits.MaxSourceBytes: Chuvadi.Sheets' MaxPartBytes.
+        // Since 0.3.2 (D-436, Audit B NEW-B) a LayoutLimitExceededException naming the limit; before, a
+        // LayoutFormatException ("could not be read"), which read as a damaged file.
         Workbook wb = new Workbook();
         Sheet s = wb.AddSheet("Big");
         for (int r = 1; r <= 2_000; r++)
@@ -311,9 +312,9 @@ public class SheetsImportTests
         byte[] bytes = Save(wb);
         LayoutOptions o = Options();
         o.Limits = new LayoutLimits { MaxSourceBytes = bytes.Length + 16 };
-        LayoutFormatException ex = Assert.Throws<LayoutFormatException>(() => SheetsLayout.Open(new MemoryStream(bytes), null, o));
-        Assert.StartsWith("The workbook could not be read: Decompressed size limit of ", ex.Message, StringComparison.Ordinal);
-        Assert.IsType<InvalidDataException>(ex.InnerException);
+        LayoutLimitExceededException ex = Assert.Throws<LayoutLimitExceededException>(() => SheetsLayout.Open(new MemoryStream(bytes), null, o));
+        Assert.Equal("MaxPartBytes", ex.LimitName);
+        Assert.Equal(bytes.Length + 16, ex.Limit);
 
         // The same file within the limit lays out.
         using LaidOutDocument doc = SheetsLayout.Open(new MemoryStream(bytes), null, Options());

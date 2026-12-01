@@ -38,13 +38,15 @@ internal sealed class GuardedXmlReader : XmlReader, IXmlLineInfo, IXmlNamespaceR
 
     /// <summary>
     /// Creates a hardened reader over <paramref name="input"/>: DTDs prohibited, no external
-    /// resolution, depth-limited, element-counted (when <paramref name="budget"/> is not null), cancellable.
-    /// The input stream is not closed by the reader.
+    /// resolution, depth-limited, element-counted (when <paramref name="budget"/> is not null), cancellable,
+    /// and with the attributes of each start tag counted on the raw bytes before the XML reader parses them
+    /// (<paramref name="maxAttributesPerElement"/>, <see cref="DocxReaderOptions.MaxAttributesPerElement"/>; see
+    /// <see cref="AttributeLimitStream"/>). The input stream is not closed by the reader.
     /// </summary>
-    public static XmlReader Create(Stream input, int? maxDepth, ElementBudget? budget, CancellationToken ct, string partName,
-        bool ignoreWhitespace = true, bool ignoreComments = true)
+    public static XmlReader Create(Stream input, int? maxDepth, int? maxAttributesPerElement, ElementBudget? budget, CancellationToken ct,
+        string partName, bool ignoreWhitespace = true, bool ignoreComments = true)
     {
-        var inner = XmlReader.Create(input, new XmlReaderSettings
+        var inner = XmlReader.Create(AttributeLimitStream.Wrap(input, maxAttributesPerElement, partName), new XmlReaderSettings
         {
             DtdProcessing = DtdProcessing.Prohibit,
             XmlResolver = null,
