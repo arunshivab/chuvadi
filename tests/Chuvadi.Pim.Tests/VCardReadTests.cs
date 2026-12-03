@@ -8,7 +8,7 @@ namespace Chuvadi.Pim.Tests;
 public class VCardReadTests
 {
     // Shaped after RFC 6350 §8 (names and numbers fictional).
-    internal const string V40 = """
+    internal static readonly string V40 = Helpers.Lf("""
         BEGIN:VCARD
         VERSION:4.0
         FN:Asha Menon
@@ -29,7 +29,7 @@ public class VCardReadTests
         URL;TYPE=home:https://asha.example.org
         X-CUSTOM;X-PARAM=one:Keep me\, as written
         END:VCARD
-        """;
+        """);
 
     [Fact]
     public void Reads_a_v40_card()
@@ -70,7 +70,7 @@ public class VCardReadTests
     [Fact]
     public void Reads_a_v30_card_with_apple_groups_and_google_url_escape()
     {
-        VCard c = One("""
+        VCard c = One(Helpers.Lf("""
             BEGIN:VCARD
             VERSION:3.0
             PRODID:-//Example//Contacts 1.0//EN
@@ -87,7 +87,7 @@ public class VCardReadTests
             LABEL;TYPE=HOME:7 Hill St\nChennai
             BDAY:1990-04-15
             END:VCARD
-            """);
+            """));
         VCardEmail e = c.Emails.Single();
         Assert.Equal("item1", e.Property.Group);
         Assert.Equal(new[] { "INTERNET", "pref" }, e.Types);
@@ -106,7 +106,7 @@ public class VCardReadTests
     [Fact]
     public void Reads_a_v21_phone_export_with_quoted_printable_and_photo()
     {
-        string text = """
+        string text = Helpers.Lf("""
             BEGIN:VCARD
             VERSION:2.1
             N;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:=E0=AE=95=E0=AE=AE=E0=AE=B2=E0=AF=8D;;;;
@@ -120,7 +120,7 @@ public class VCardReadTests
 
             ORG:Kovai Traders, Pvt; Accounts
             END:VCARD
-            """;
+            """);
         VCardReadResult r = VCardReader.Read(Crlf(text));
         Assert.Empty(r.Warnings);
         VCard c = r.Cards.Single();
@@ -141,7 +141,7 @@ public class VCardReadTests
     [Fact]
     public void V21_base64_without_indentation()
     {
-        VCard c = One("""
+        VCard c = One(Helpers.Lf("""
             BEGIN:VCARD
             VERSION:2.1
             FN:Mira
@@ -151,7 +151,7 @@ public class VCardReadTests
 
             TEL:1
             END:VCARD
-            """);
+            """));
         Assert.Equal(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUg=="), c.Photo!.Data!.Value.ToArray());
         Assert.Equal("1", c.Phones.Single().Number);
     }
@@ -264,7 +264,7 @@ public class VCardReadTests
     [Fact]
     public void Nested_agent_card_v21()
     {
-        VCard c = One("""
+        VCard c = One(Helpers.Lf("""
             BEGIN:VCARD
             VERSION:2.1
             FN:Boss
@@ -275,7 +275,7 @@ public class VCardReadTests
             END:VCARD
             TEL:1
             END:VCARD
-            """);
+            """));
         VCardProperty agent = c.Find("AGENT")!;
         Assert.Equal("Assistant", agent.EmbeddedCard!.FormattedName);
         Assert.Equal("1", c.Phones.Single().Number);

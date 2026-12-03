@@ -8,7 +8,7 @@ namespace Chuvadi.Pim.Tests;
 public class SchedulingTests
 {
     // A group meeting request after the example in RFC 5546 §4.2.2 (addresses and values written for this test).
-    internal const string GroupRequest = """
+    internal static readonly string GroupRequest = Helpers.Lf("""
         BEGIN:VCALENDAR
         PRODID:-//Example/ExampleCalendarClient//EN
         METHOD:REQUEST
@@ -27,9 +27,9 @@ public class SchedulingTests
         STATUS:CONFIRMED
         END:VEVENT
         END:VCALENDAR
-        """;
+        """);
 
-    private const string GroupReply = """
+    private static readonly string GroupReply = Helpers.Lf("""
         BEGIN:VCALENDAR
         PRODID:-//Example/ExampleCalendarClient//EN
         METHOD:REPLY
@@ -43,7 +43,7 @@ public class SchedulingTests
         DTSTAMP:19970612T190000Z
         END:VEVENT
         END:VCALENDAR
-        """;
+        """);
 
     private static readonly DateTimeOffset At = new(2026, 11, 28, 9, 30, 15, TimeSpan.FromHours(5.5));
     private static CalendarReplyOptions Opt(string? comment = null) => new("-//Test//Reply 1.0//EN") { Comment = comment };
@@ -206,7 +206,7 @@ public class SchedulingTests
     {
         CalendarReply r = CalendarReplyWriter.Write(Only(GroupRequest), "b@example.com", ReplyStatus.Accepted,
             new DateTimeOffset(1997, 6, 12, 19, 0, 0, TimeSpan.Zero), new CalendarReplyOptions("-//Example/ExampleCalendarClient//EN"));
-        string expected = Crlf("""
+        string expected = Crlf(Helpers.Lf("""
             BEGIN:VCALENDAR
             PRODID:-//Example/ExampleCalendarClient//EN
             VERSION:2.0
@@ -223,7 +223,7 @@ public class SchedulingTests
             END:VEVENT
             END:VCALENDAR
 
-            """);
+            """));
         Assert.Equal(expected, r.Text);
         Assert.Empty(r.Notes);
         Assert.Equal(Encoding.UTF8.GetBytes(expected), r.ToUtf8());
@@ -562,7 +562,7 @@ public class SchedulingTests
     }
 
     // The live Outlook test of 30 Nov 2026 (D-438), with example addresses: a weekly series with UNTIL, Outlook's form.
-    private const string OutlookWeekly = """
+    private static readonly string OutlookWeekly = Helpers.Lf("""
         BEGIN:VCALENDAR
         METHOD:REQUEST
         PRODID:Microsoft Exchange Server 2010
@@ -593,7 +593,7 @@ public class SchedulingTests
         SEQUENCE:1
         END:VEVENT
         END:VCALENDAR
-        """;
+        """);
 
     [Fact]
     public void The_live_outlook_decline_of_one_occurrence_has_the_times_outlook_needs()

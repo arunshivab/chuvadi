@@ -9,6 +9,13 @@ internal static class TestData
 {
     internal static byte[] Utf8(string s) => new UTF8Encoding(false).GetBytes(s);
 
+    /// <summary>
+    /// LF line ends (D-462). Every multi-line sample text in these tests goes through this once, so the tests read the
+    /// same text whether the checkout gave the source file LF or CRLF (GitHub's Windows runner gives CRLF).
+    /// SourceLineEndingTests checks that no multi-line literal skips it.
+    /// </summary>
+    internal static string Lf(string s) => s.ReplaceLineEndings("\n");
+
     internal static byte[] Gzip(byte[] data)
     {
         using var ms = new MemoryStream();
@@ -26,7 +33,7 @@ internal static class TestData
         return ms.ToArray();
     }
 
-    internal const string DmarcRfc7489 = """
+    internal static readonly string DmarcRfc7489 = TestData.Lf("""
         <?xml version="1.0" encoding="UTF-8" ?>
         <feedback>
           <version>1.0</version>
@@ -74,9 +81,9 @@ internal static class TestData
             <auth_results><spf><domain>example.com</domain><scope>mfrom</scope><result>softfail</result></spf></auth_results>
           </record>
         </feedback>
-        """;
+        """);
 
-    internal const string DmarcV2 = """
+    internal static readonly string DmarcV2 = TestData.Lf("""
         <?xml version="1.0" encoding="UTF-8"?>
         <feedback xmlns="urn:ietf:params:xml:ns:dmarc-2.0">
           <version>1.0</version>
@@ -94,9 +101,9 @@ internal static class TestData
               <spf><domain>example.com</domain><scope>mfrom</scope><result>pass</result></spf></auth_results>
           </record>
         </feedback>
-        """;
+        """);
 
-    internal const string TlsRpt = """
+    internal static readonly string TlsRpt = TestData.Lf("""
         {
           "organization-name": "Company-X",
           "date-range": { "start-datetime": "2026-11-26T00:00:00Z", "end-datetime": "2026-11-26T23:59:59Z" },
@@ -132,5 +139,5 @@ internal static class TestData
             }]
           }]
         }
-        """;
+        """);
 }

@@ -48,7 +48,7 @@ public class VCardWriteTests
     [Fact]
     public void From_v21_to_v30()
     {
-        VCard a = One("""
+        VCard a = One(Helpers.Lf("""
             BEGIN:VCARD
             VERSION:2.1
             N;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:=E0=AE=95=E0=AE=AE=E0=AE=B2=E0=AF=8D;;;;
@@ -57,7 +57,7 @@ public class VCardWriteTests
             ORG:Kovai Traders, Pvt; Accounts
             PHOTO;ENCODING=BASE64;JPEG:/9j/4AAQ
             END:VCARD
-            """);
+            """));
         var o = new VCardWriterOptions();
         string w = VCardWriter.WriteToString(new[] { a }, o);
         Assert.Contains("VERSION:3.0\r\n", w);
@@ -77,7 +77,7 @@ public class VCardWriteTests
     [Fact]
     public void From_v30_to_v40()
     {
-        VCard a = One("""
+        VCard a = One(Helpers.Lf("""
             BEGIN:VCARD
             VERSION:3.0
             N:Iyer;Ravi;;;
@@ -88,7 +88,7 @@ public class VCardWriteTests
             PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQ
             MAILER:Example Mail
             END:VCARD
-            """);
+            """));
         var o = new VCardWriterOptions { Version = VCardVersion.V40 };
         string w = VCardWriter.WriteToString(new[] { a }, o);
         Assert.Contains("EMAIL;TYPE=INTERNET;PREF=1:ravi@example.net\r\n", w);

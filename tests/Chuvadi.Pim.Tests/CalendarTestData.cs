@@ -4,7 +4,7 @@ namespace Chuvadi.Pim.Tests;
 internal static class CalendarTestData
 {
     // Outlook-style: Windows zone name, VTIMEZONE with 1601 onsets, X-MICROSOFT and X-ALT-DESC.
-    internal const string OutlookInvite = """
+    internal static readonly string OutlookInvite = Helpers.Lf("""
         BEGIN:VCALENDAR
         METHOD:REQUEST
         PRODID:Microsoft Exchange Server 2010
@@ -64,10 +64,10 @@ internal static class CalendarTestData
         END:VALARM
         END:VEVENT
         END:VCALENDAR
-        """;
+        """);
 
     // Google-style: IANA zone with a modern VTIMEZONE, conference, all-day event.
-    internal const string GoogleInvite = """
+    internal static readonly string GoogleInvite = Helpers.Lf("""
         BEGIN:VCALENDAR
         PRODID:-//Google Inc//Google Calendar 70.9054//EN
         VERSION:2.0
@@ -102,5 +102,5 @@ internal static class CalendarTestData
         RRULE:FREQ=YEARLY
         END:VEVENT
         END:VCALENDAR
-        """;
+        """);
 }

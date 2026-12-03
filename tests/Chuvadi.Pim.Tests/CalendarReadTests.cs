@@ -133,7 +133,7 @@ public class CalendarReadTests
     [Fact]
     public void Utc_rdate_and_exdate_and_count()
     {
-        CalendarObject c = Cal("""
+        CalendarObject c = Cal(Helpers.Lf("""
             BEGIN:VCALENDAR
             VERSION:2.0
             BEGIN:VEVENT
@@ -145,7 +145,7 @@ public class CalendarReadTests
             RDATE:20260120T140000Z,20260121T140000Z
             END:VEVENT
             END:VCALENDAR
-            """);
+            """));
         CalendarEvent e = c.Events.Single();
         OccurrenceResult r = e.Recurrence!.Expand(DateTimeOffset.MinValue, DateTimeOffset.MaxValue, new CalendarTimeResolver(c));
         Assert.Equal(new[] { 5, 6, 8, 9, 20, 21 }, r.Occurrences.Select(o => o.Start.Instant!.Value.Day));

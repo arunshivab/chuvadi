@@ -51,7 +51,7 @@ public class XmlTests
     [Fact]
     public void Billion_laughs_is_refused()
     {
-        string bomb = """
+        string bomb = TestData.Lf("""
             <?xml version="1.0"?>
             <!DOCTYPE lolz [
              <!ENTITY lol "lol">
@@ -59,7 +59,7 @@ public class XmlTests
              <!ENTITY lol3 "&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;">
             ]>
             <lolz>&lol3;</lolz>
-            """;
+            """);
         Assert.Throws<StructuredFormatException>(() => StructuredReader.ReadXml(Utf8(bomb)));
         Assert.Throws<StructuredFormatException>(() => StructuredReader.ReadXml(Utf8(bomb), StructuredReadLimits.ForTrustedInput()));
     }

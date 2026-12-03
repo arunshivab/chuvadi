@@ -5,6 +5,13 @@ namespace Chuvadi.Pim.Tests;
 
 internal static class Helpers
 {
+    /// <summary>
+    /// LF line ends (D-462). Every multi-line sample text in these tests goes through this once, so the tests read the
+    /// same text whether the checkout gave the source file LF or CRLF (GitHub's Windows runner gives CRLF).
+    /// SourceLineEndingTests checks that no multi-line literal skips it.
+    /// </summary>
+    internal static string Lf(string s) => s.ReplaceLineEndings("\n");
+
     /// <summary>CRLF line ends, as real files have.</summary>
     internal static string Crlf(string s) => s.Replace("\r\n", "\n").Replace("\n", "\r\n");
 
