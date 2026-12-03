@@ -348,7 +348,7 @@ namespace Chuvadi.Print
                 plan = PrintPlan.Create(document.PageCount, settings,
                     TargetMakesCopies(settings, capabilities, options.CopyHandling));
                 RasterPixelFormat outputFormat = OutputPixelFormatFor(settings, capabilities);
-                var context = new PrintJobContext(jobId, JobName(settings), settings, plan, capabilities, outputFormat);
+                var context = new PrintJobContext(jobId, JobName(settings), settings, plan, capabilities, outputFormat, cancellationToken);
 
                 target.StartJob(context);
                 jobStarted = true;

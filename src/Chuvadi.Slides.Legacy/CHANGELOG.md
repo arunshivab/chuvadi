@@ -1,6 +1,6 @@
 # Chuvadi.Slides.Legacy - Changelog
 
-## 1.0.0 (2026-12-01)
+## 1.0.0 (2026-12-04)
 
 First release, together with Chuvadi.Slides 1.0.0 under one tag (`slides-v1.0.0`). Depends on exactly Chuvadi.Slides
 1.0.0.

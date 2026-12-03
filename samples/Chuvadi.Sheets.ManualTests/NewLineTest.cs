@@ -108,6 +108,64 @@ public static class NewLineTest
                 TestGroup.True(xml.Contains(t), "unchanged: " + t.Replace("\n", "\\n"));
         });
 
+        g.Check("D-459: the parts written from fixed text (the built-in theme, docProps/core.xml) are the same bytes whatever the source checkout's line endings: the declaration, then a bare \\n", () =>
+        {
+            const string decl = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
+            var bytes = SaveModel();
+            var theme = PartText(bytes, "xl/theme/theme1.xml");
+            var core = PartText(bytes, "docProps/core.xml");
+            TestGroup.True(theme.StartsWith(decl + "<a:theme ", StringComparison.Ordinal), "theme1.xml: declaration + \\n + <a:theme");
+            TestGroup.True(core.StartsWith(decl + "<cp:coreProperties ", StringComparison.Ordinal), "core.xml: declaration + \\n + <cp:coreProperties");
+            TestGroup.Eq(1, theme.Count(c => c == '\n'), "theme1.xml has exactly one line break");
+            TestGroup.Eq(1, core.Count(c => c == '\n'), "core.xml has exactly one line break");
+        });
+
+        g.Check("D-459: no CR byte in any part from every writer path: a protected workbook with a password to modify, styles and defined names (model and streaming), encrypted and decrypted again, and every xlsx/.ods fixture loaded and saved", () =>
+        {
+            var wb = Workbook.Load(new MemoryStream(SaveModel()));
+            wb.Sheets[0].Cell("G1").Value = 1.5;
+            wb.Sheets[0].Cell("G1").Style = new CellStyleBuilder().Bold().Build();
+            wb.Sheets[0].Protect("sheet-pw");
+            wb.Protect("book-pw");
+            wb.SetWriteProtection("modify-pw", true, "Asha");
+            var ms = new MemoryStream();
+            wb.SaveTo(ms);
+            NoCarriageReturnByte(ms.ToArray());
+
+            var sms = new MemoryStream();
+            using (var w = XlsxWriter.Create(sms))
+            {
+                w.ProtectWorkbook("book-pw", true, false);
+                w.WriteProtection = WriteProtection.Create("modify-pw", true, "Asha", 1_000);
+                using (var sh = w.AddSheet("S"))
+                    sh.WriteRow("x\ry", 2.5, true);
+                w.AddDefinedName("Total", "S!$B$1");
+                w.Save();
+            }
+            NoCarriageReturnByte(sms.ToArray());
+
+            // Encrypted: decrypt with the library's own loader, save plain, and check that package.
+            var ems = new MemoryStream();
+            wb.SaveTo(ems, new EncryptionOptions { Password = "open-pw", SpinCount = 1_000 });
+            var dec = new MemoryStream();
+            Workbook.Load(new MemoryStream(ems.ToArray()), "open-pw", null).SaveTo(dec);
+            NoCarriageReturnByte(dec.ToArray());
+
+            int fixtures = 0;
+            foreach (var path in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures"), "*", SearchOption.AllDirectories))
+            {
+                var ext = Path.GetExtension(path).ToLowerInvariant();
+                if (ext is not (".xlsx" or ".ods")) continue;
+                if (Path.GetFileName(path).Contains("password", StringComparison.OrdinalIgnoreCase)) continue;
+                var src = File.ReadAllBytes(path);
+                var outMs = new MemoryStream();
+                (ext == ".ods" ? Workbook.LoadOds(path) : Workbook.Load(new MemoryStream(src))).SaveTo(outMs);
+                NoNewCarriageReturnByte(ext == ".xlsx" ? src : null, outMs.ToArray());
+                fixtures++;
+            }
+            TestGroup.True(fixtures >= 2, "fixtures checked: " + fixtures);
+        });
+
         g.Finish();
     }
 
@@ -137,16 +195,36 @@ public static class NewLineTest
         return ms.ToArray();
     }
 
-    private static void NoCarriageReturnByte(byte[] zip)
+    /// <summary>Fails naming every part that holds a CR byte (D-459: all of them, not only the first).</summary>
+    private static void NoCarriageReturnByte(byte[] zip) => NoNewCarriageReturnByte(null, zip);
+
+    /// <summary>
+    /// Fails naming every part of <paramref name="output"/> that holds a CR byte, except a part the
+    /// <paramref name="source"/> package already had with a CR (kept exactly as loaded, by design).
+    /// </summary>
+    private static void NoNewCarriageReturnByte(byte[]? source, byte[] output)
     {
+        var allowed = new HashSet<string>(StringComparer.Ordinal);
+        if (source is not null)
+            foreach (var (name, data) in Parts(source))
+                if (Array.IndexOf(data, (byte)'\r') >= 0) allowed.Add(name);
+        var bad = Parts(output).Where(p => Array.IndexOf(p.Data, (byte)'\r') >= 0 && !allowed.Contains(p.Name))
+                               .Select(p => p.Name).ToList();
+        TestGroup.True(bad.Count == 0, string.Join(", ", bad) + " hold(s) a CR byte");
+    }
+
+    private static List<(string Name, byte[] Data)> Parts(byte[] zip)
+    {
+        var list = new List<(string, byte[])>();
         using var archive = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read);
         foreach (var e in archive.Entries)
         {
             using var s = e.Open();
             var buf = new MemoryStream();
             s.CopyTo(buf);
-            TestGroup.True(Array.IndexOf(buf.ToArray(), (byte)'\r') < 0, $"{e.FullName} holds a CR byte");
+            list.Add((e.FullName, buf.ToArray()));
         }
+        return list;
     }
 
     private static string PartText(byte[] zip, string part)

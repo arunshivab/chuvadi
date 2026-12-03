@@ -1,6 +1,6 @@
 # Chuvadi.Slides - Changelog
 
-## 1.0.0 (2026-12-01)
+## 1.0.0 (2026-12-04)
 
 First release, together with Chuvadi.Slides.Legacy 1.0.0 under one tag (`slides-v1.0.0`). A read-only presentation
 reader written from the published specifications (see `docs/Chuvadi.Slides/cleanroom/SOURCES.md`), built only from

@@ -1,6 +1,6 @@
 # Chuvadi.Mail.Mapi - Changelog
 
-## 0.1.0 (2026-12-01)
+## 0.1.0 (2026-12-04)
 
 First release. A read-only reader for stored mail messages, written for this library from the published specifications ([SOURCES.md](../../docs/Chuvadi.Mail.Mapi/SOURCES.md)), pure BCL.
 

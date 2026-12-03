@@ -34,7 +34,8 @@ namespace Chuvadi.Print.ManualTests
         ///   --xps-private                    print as a private job: the spooler's document name is "Chuvadi job" (rc.5)
         ///   --autorotate-pdf ipp://...       send --autorotate-file &lt;file.pdf&gt; as it is with AutoRotate (rc.4, D-289); says which orientation was sent
         ///   --defaults-printer ipp://...     print 2 raster pages with paper, sides and colour left to the printer's defaults (rc.4, L3)
-        ///   --rc7-paper ipp://...            print the rc.7 paper check: A4 portrait and landscape with the new defaults, then A4 with the old ones (D-436)
+        ///   --rc7-paper ipp://...            print the rc.7 paper check: the printer report first, then A4 portrait and landscape with the new defaults, then A4 with the old ones (D-436, D-456)
+        ///   --ipp-info ipp://...             print the printer report only (state, reported margins, the margins Chuvadi uses); prints no page (D-456)
         ///   --list-printers [a,b]            the merged printer list: local and configured CUPS, servers a and b, and DNS-SD (rc.4, P3)
         ///   --list-seconds &lt;n&gt;            with --list-printers: how long to browse DNS-SD (default 3)
         ///   --xps-status-seconds &lt;n&gt;      how long to wait for the job status (default 120; -1 = do not wait)
@@ -126,6 +127,8 @@ namespace Chuvadi.Print.ManualTests
                 Rc4Scenarios.AutoRotatePdf(uri, Option(args, "--autorotate-file", null), Array.IndexOf(args, "--ipp-insecure") >= 0));
             failed += Scenario(args, "--defaults-printer", "Printer defaults", uri =>
                 Rc4Scenarios.PrinterDefaults(uri, Array.IndexOf(args, "--ipp-insecure") >= 0));
+            failed += Scenario(args, "--ipp-info", "IPP printer report", uri =>
+                Rc7Scenarios.PrinterReport(uri, Array.IndexOf(args, "--ipp-insecure") >= 0));
             failed += Scenario(args, "--rc7-paper", "rc.7 paper check", uri =>
                 Rc7Scenarios.DefaultsPaper(uri, Array.IndexOf(args, "--ipp-insecure") >= 0));
             if (Array.IndexOf(args, "--list-printers") >= 0)

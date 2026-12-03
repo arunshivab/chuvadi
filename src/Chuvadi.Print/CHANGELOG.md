@@ -1,6 +1,6 @@
 # Chuvadi.Print — Changelog
 
-## 1.0.0-rc.8 (2026-12-01)
+## 1.0.0-rc.8 (2026-12-04)
 
 All four packages move to 1.0.0-rc.8. Every route reports the pages, impressions and sheets it really sent, and
 reports a count it does not know as `null`, never 0 (D-451). The Windows queue (XPS, vector) route reported 0 pages for
@@ -51,6 +51,46 @@ changes are summed up under "Also in this release" at the end of these notes, an
 - The raster routes' counts (`PrintTo`), the agent's progress reports, and the audit page count of 0 for a job that
   never reached a printer (no usable route, a job the agent refused). Chuvadi.Print.Pdf.Raster 0.2.2 and
   Chuvadi.Print.Pdf.Vector 0.1.0 read no counts and keep their versions; built in this tree they depend on rc.8.
+
+### Fixed on paper (D-456: Arun's check on an HP Ink Tank over IPP)
+
+- **Rule 5: the IPP raster route lays pages out inside the printer's real edge.** `IppPrinterTarget` took the
+  smallest value of each `media-*-margin-supported` list as the printer's hard margin. A printer that can print
+  borderless lists 0 there, so with rc.7's default margins (`Margins.None`) the page was laid out to the sheet edge,
+  then printed with the printer's normal edge and cut off on all four sides. Now the margins come from the printer's
+  media for the paper (and tray and media type): `media-col-ready`, then `media-col-database` (bordered entries), then
+  `media-col-default`, then the smallest non-zero listed value, then 0. Output changes on printers that list 0; on a
+  printer that lists one non-zero value it is unchanged.
+- **Rule 5: a raster job asks for its margins.** When the printer lists the `media-*-margin` members in
+  `media-col-supported`, the job sends `media-col` (size, name, tray and type when set, and the four margins) instead
+  of `media`, so the printer prints exactly the area the layout used. Otherwise `media` as before. A document sent
+  as-is is unchanged unless it asks for borderless.
+- **Rule 5: a busy printer is waited for.** `IppPrinterTarget` and `IppDocumentTarget` threw "The printer is not
+  accepting jobs." as soon as `printer-is-accepting-jobs` was false, which some printers report while they finish
+  the previous job, so a second job straight after a first always failed. Now they wait up to the new
+  `AcceptJobsTimeout` (default 5 minutes), polling every `PollInterval`, before the job and again when the printer
+  answers it with `server-error-busy` or `server-error-not-accepting-jobs` (the job is sent again from its start).
+  The wait honours the cancellation token. A paused, shut-down or deactivated printer still fails at once, and the
+  message now names the state reasons. `TimeSpan.Zero` keeps the old behaviour.
+- **Rule 5: the IPP routes skip a printer only when waiting cannot help** (paused, shut down, deactivated, or the
+  target's `AcceptJobsTimeout` is zero); a busy printer is waited for instead of being passed over.
+- **Rule 5: `IppPrinterTarget` passes the job's cancellation token to the Print-Job** and to `WaitForCompletion`,
+  which had none, so cancelling `PrintTo` also stops a job while it is being sent.
+
+### Added (D-456)
+
+- `IppJobOptions.Borderless` (default false): borderless printing when the printer offers it for the paper and accepts
+  margins in a job; otherwise noted in `LastApproximations` (refused when `Strict`).
+- `IppPrinterCapabilities.MarginsFor(paper, source, type, borderless)`, `MediaColDatabase`, `MediaColReady`,
+  `MediaColDefault`, `MediaColMembers`, `SupportsMediaColMargins` and `RequiresOperator`; the new
+  `IppMediaColEntry`, `IppMarginChoice` and `IppMarginOrigin`; `IppJobTicket.LayoutMargins`.
+  `MinimumMargins` stays, documented as not the edge to lay out with.
+- `IppPrinterTarget.AcceptJobsTimeout` / `WithAcceptJobsTimeout` and `LastMargins`;
+  `IppDocumentTarget.AcceptJobsTimeout` / `WithAcceptJobsTimeout`.
+- `PrintJobContext.CancellationToken`: the token given to `PrintTo`, for targets that wait in `StartJob` or `EndJob`.
+- ManualTests: `--ipp-info <uri>` prints the printer's state, its reported margins and the margins Chuvadi uses,
+  without printing. `--rc7-paper` prints that report before any job and sends each sheet only when the printer has
+  accepted and finished the one before.
 
 ### Also in this release: 1.0.0-rc.7 (never released)
 

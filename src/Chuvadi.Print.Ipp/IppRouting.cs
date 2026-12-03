@@ -175,7 +175,9 @@ namespace Chuvadi.Print.Ipp
                 return PrintRouteCheck.Skip("form fields or comments need appearances generated");
             if (context.Fonts != FontEmbedding.AllEmbedded) return PrintRouteCheck.Skip("fonts not known to be embedded");
             IppPrinterCapabilities caps = Cache.Get(Target.Client, cancellationToken);
-            if (!caps.IsAcceptingJobs) return PrintRouteCheck.Skip("the printer is not accepting jobs");
+            // A printer that is only busy is waited for by the target (D-456); skip it only when waiting cannot help.
+            if (!caps.IsAcceptingJobs && (caps.RequiresOperator || Target.AcceptJobsTimeout == TimeSpan.Zero))
+                return PrintRouteCheck.Skip(IppAcceptWait.NotAccepting(caps).TrimEnd('.').Replace("The printer", "the printer"));
             if (!caps.SupportsFormat(PdfFormat)) return PrintRouteCheck.Skip("the printer does not list " + PdfFormat);
             return PrintRouteCheck.Usable;
         }
@@ -226,7 +228,9 @@ namespace Chuvadi.Print.Ipp
             if (context is null) throw new ArgumentNullException(nameof(context));
             if (context.Job.Options.Rasterizer is null) return PrintRouteCheck.Skip("no rasteriser is configured");
             IppPrinterCapabilities caps = Cache.Get(Target.Client, cancellationToken);
-            if (!caps.IsAcceptingJobs) return PrintRouteCheck.Skip("the printer is not accepting jobs");
+            // A printer that is only busy is waited for by the target (D-456); skip it only when waiting cannot help.
+            if (!caps.IsAcceptingJobs && (caps.RequiresOperator || Target.AcceptJobsTimeout == TimeSpan.Zero))
+                return PrintRouteCheck.Skip(IppAcceptWait.NotAccepting(caps).TrimEnd('.').Replace("The printer", "the printer"));
             if (!caps.SupportsFormat(IppPrinterTarget.PwgRasterFormat))
                 return PrintRouteCheck.Skip("the printer does not list " + IppPrinterTarget.PwgRasterFormat);
             return PrintRouteCheck.Usable;

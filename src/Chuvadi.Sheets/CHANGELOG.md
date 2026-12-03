@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.3.0 (2026-12-01)
+## 2.3.0 (2026-12-04)
 
 Two new formats and two fixes to what a save keeps (D-424, D-425, D-427), Audit B's re-check items and the Excel-check
 fixes (D-436), and the password to modify (D-437). Additive API; existing calls compile. The behaviour changes are listed first. Sheets folders only; the
@@ -18,6 +18,13 @@ Read this section before upgrading.
   - a line feed is written `\n` on every OS. 2.2.1 wrote `Environment.NewLine`, so a file saved on Windows had
     `\r\n`; values were the same either way.
   - Text without a carriage return writes the same bytes as 2.2.1 on Linux (21 parts of two test workbooks compared).
+  - **The fixed parts no longer depend on the source checkout** (D-459). The built-in theme (`xl/theme/theme1.xml`)
+    and `docProps/core.xml` were written from multi-line C# string literals, which take the source file's own line
+    ending: a build from a CRLF checkout (GitHub's Windows runner) wrote a CR byte into both parts. They now put an
+    explicit `\n` after the XML declaration, so every build writes the same bytes. The packages built on Linux, as
+    every released one is, are byte-identical to before; only a build from a CRLF checkout changes (its CR is gone).
+    A new test (`SourceLineEndingTests`) fails on any checkout if a multi-line string literal appears in the Sheets
+    or Sheets.Legacy source, and the `newlines` group now checks every part from every writer path.
 - **Load → save keeps every style it reads** (C1). The writer now writes the `CellStyle` properties added in 1.2.0
   for reading, which it dropped before: underline kind, strikethrough, super/subscript, font family, charset and
   scheme, pattern and gradient fills, diagonal borders, indent, text rotation, shrink-to-fit, reading order,
@@ -160,7 +167,7 @@ Read this section before upgrading.
 
 ### Tests
 
-- New manual groups (also xUnit facts): `newlines` (5), `csv` (34), `ods` (16), `styles` (4), `fixes230` (24, D-436, D-437, D-440 and D-449; its msoffcrypto-tool check runs when `CHUVADI_MSOFFCRYPTO_INPUTS` names msoffcrypto-tool's `tests` folder, as the Internal tests read it). The
+- New manual groups (also xUnit facts): `newlines` (7), `csv` (34), `ods` (16), `styles` (4), `fixes230` (24, D-436, D-437, D-440 and D-449; its msoffcrypto-tool check runs when `CHUVADI_MSOFFCRYPTO_INPUTS` names msoffcrypto-tool's `tests` folder, as the Internal tests read it). The
   D-437 checks work out Office's hash independently, keep four `<fileSharing>` shapes byte for byte through two
   load -> save rounds, and check the 16-bit hash against Excel's known value ("password" is 83AF).
 - The groups that expected `InvalidDataException` for `MaxPartBytes` (`ErrorsTest`, `ReadSafetyTest`,

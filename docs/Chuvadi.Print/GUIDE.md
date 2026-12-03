@@ -252,6 +252,32 @@ job.PrintTo(raster);                                       // PWG Raster, laid o
     `ReadFrom(stream, out trailing)` reads the whole stream, for input you trust.
 - **Job ticket mapping**: settings IPP cannot express are listed in `LastApproximations`, or fail the job
   when `IppJobOptions.Strict` is set.
+- **The printer's edge on IPP** (1.0.0-rc.8, D-456). `IppPrinterTarget` lays pages out inside the margins the printer
+  reports for the paper, and asks for exactly those margins in the job, so the printer prints the area the layout
+  used. Before, it took the smallest value the printer listed, and a printer that can print borderless lists 0:
+  the page was laid out to the sheet edge, printed with the printer's normal edge, and clipped all round (found on an
+  HP Ink Tank). The margins come from, in order:
+  1. the printer's loaded media (`media-col-ready`), then its media list (`media-col-database`), for the paper, and
+     the tray and media type when `MediaSource` / `MediaType` are set (bordered entries; the widest edge among them);
+  2. the margins of its default media (`media-col-default`);
+  3. the smallest non-zero value of each `media-*-margin-supported` list;
+  4. 0 when the printer reports none.
+
+  `target.LastMargins` says what was used and where it came from; `caps.MarginsFor(paper, source, type, borderless)`
+  works it out without printing. The job carries the margins in `media-col` when the printer lists the
+  `media-*-margin` members in `media-col-supported`; otherwise it sends `media` as before. A printer that lists only 0
+  is printed with 0, noted in `LastApproximations` (refused when `Strict`).
+- **Borderless** (`IppJobOptions.Borderless`, default false): lay pages out to the sheet edge and ask the printer for 0
+  margins. Used only when the printer offers borderless media for that paper (tray, type) and accepts margins in a job;
+  otherwise the job prints with the edge, and the reason is in `LastApproximations` (refused when `Strict`). With
+  `IppDocumentTarget` it asks the printer to lay the PDF out borderless.
+- **A busy printer** (1.0.0-rc.8, D-456). Many printers say they are not accepting jobs, or answer a job with "busy",
+  while they finish the previous one. Both IPP targets wait for them, up to `AcceptJobsTimeout` (default 5 minutes),
+  polling every `PollInterval` (2 s), then send. The wait honours the job's cancellation token. A printer whose state
+  reasons say it is paused, shut down or deactivated fails at once, as does any printer with
+  `WithAcceptJobsTimeout(TimeSpan.Zero)` (the behaviour before rc.8). `Timeout.InfiniteTimeSpan` waits until
+  cancelled. The IPP routes skip a printer only when waiting cannot help. A target of your own can wait in `StartJob`
+  or `EndJob` with `PrintJobContext.CancellationToken`.
 - **AutoRotate when the printer lays out the PDF** (`IppDocumentTarget`, and the PdfAsIs and CUPS routes, since
   1.0.0-rc.4): with `AutoRotate` set and `Orientation` portrait, the orientation is left to the printer. The ticket
   sends `orientation-requested` "none" (7) when the printer lists it, and otherwise no orientation, instead of

@@ -51,7 +51,7 @@ PowerShell 5.x: run each command line on its own (no `&&`).
    dotnet build Chuvadi.slnx -c Release
    dotnet test Chuvadi.slnx -c Release --no-build
    ```
-   Expected: 0 warnings. All Sheets, Docs and Print tests pass (Print: 516). No "Access is denied" from
+   Expected: 0 warnings. All Sheets, Docs and Print tests pass (Print: 554). No "Access is denied" from
    HttpListener: the IPP and hub tests listen on `localhost` without a URL reservation. If Windows Firewall
    asks about "dotnet", choose Cancel; the traffic is loopback only.
 6. **ManualTests.**
@@ -403,8 +403,19 @@ millimetres.
       border is just as close to all four edges.
     - **14 (the old defaults, set explicitly):** a white band about 13 mm wide all round between the sheet edge and
       the border (87.9 %), exactly as rc.6 printed with its defaults.
-11u. **On paper, the HP Ink Tank** (raster over IPP). The HP is reachable over Wi-Fi Direct from the Ubuntu laptop, as
-    in the rc.4 checks. On the laptop, in the clone at `~/chuvadi-rc4` (bash), bring it to the rc.7 branch and build:
+11u. **On paper, the HP Ink Tank** (raster over IPP; D-436, and D-456 for the printer's edge and a busy printer). The
+    HP is reachable over Wi-Fi Direct from the Ubuntu laptop. On an Ubuntu live session nothing is kept after a reboot,
+    so set up first (about 10 minutes; don't use `set -e` in this terminal, it closes the window on the first error):
+    ```bash
+    sudo apt-get update
+    ```
+    ```bash
+    sudo apt-get install -y git dotnet-sdk-10.0
+    ```
+    ```bash
+    git clone --branch feat/release-train-d428 https://github.com/arunshivab/chuvadi.git ~/chuvadi-rc4
+    ```
+    On a machine that already has the clone, bring it up to date instead:
     ```bash
     cd ~/chuvadi-rc4
     ```
@@ -417,20 +428,38 @@ millimetres.
     ```bash
     git pull
     ```
+    Then build:
+    ```bash
+    cd ~/chuvadi-rc4
+    ```
     ```bash
     dotnet build samples/Chuvadi.Print.ManualTests -c Release
     ```
-    Expected: 0 warnings, 0 errors. Then join the printer's Wi-Fi Direct network and print the three check pages:
+    Expected: 0 warnings, 0 errors. Join the printer's Wi-Fi Direct network, and first read what the printer reports,
+    without printing anything:
+    ```bash
+    dotnet run -c Release --no-build --project samples/Chuvadi.Print.ManualTests -- --ipp-info ipp://192.168.223.1/ipp/print
+    ```
+    Expected: the 62 groups pass, then `PASS  IPP printer report:` with the printer's state, the four
+    `media-*-margin-supported` lists, `media-col-default`, the A4 entries of `media-col-ready` and `media-col-database`,
+    and a line `Chuvadi lays A4 out with: left …, top …, right …, bottom … mm (…)`. **Check that line is not all 0**
+    (on this HP about 3 mm each). If it is 0, stop and send the whole output: no sheet would show the fix. Then print
+    the three check pages:
     ```bash
     dotnet run -c Release --no-build --project samples/Chuvadi.Print.ManualTests -- --rc7-paper ipp://192.168.223.1/ipp/print
     ```
-    Expected: the 62 groups pass, then a `PASS  rc.7 paper check:` line with the printer's hard margins and three
-    lines (12, 13, 14) with a job number, the scale and whether the page was turned. Three sheets come out:
-    - **12:** the border sits as close to the sheet edge as the printer can print (a few millimetres all round).
-    - **13:** the page turned onto the sheet, red square top-right, its border just as close to the edge.
+    Expected: the same report under `INFO  printer report (before any job):`, then `INFO  sending 12-…`, `13-…` and
+    `14-…`, each sent only when the printer has accepted it and finished the one before (it can sit for a minute while
+    the HP prints). Then a `PASS  rc.7 paper check:` line with `printer hard margins` (the same values as the report)
+    and three lines (12, 13, 14) with a job number, the scale and whether the page was turned. No
+    `not accepting jobs` failure. Three sheets come out:
+    - **12:** the black border visible on **all four sides**, with a white edge of about the reported margin (about
+      3 mm) outside it.
+    - **13:** the page turned onto the sheet, red square top-right, its border visible on all four sides just as in 12.
     - **14:** a clearly wider white band all round (13 mm plus the printer's edge), and the page not turned.
-    Photograph the three sheets side by side. **Your eyes decide:** if 12 or 13 is cut off at any edge, or 13 is not
-    turned, stop and send the photo and the PASS line.
+    Colours are off while the HP is low on yellow (the red marker prints magenta, the grey ramp pink); ignore colour.
+    Photograph the three sheets side by side. **Your eyes decide:** if any border is missing on any side of 12 or 13,
+    or 13 is not turned, stop and send the photo and the whole output.
 
 ## E. Sign-off and tag
 

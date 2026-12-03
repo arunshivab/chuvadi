@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (2026-12-01)
+## 0.1.0 (2026-12-04)
 
 The first version (D-424, D-427): Excel 97-2003 workbooks (.xls, BIFF8), read-only, into the Chuvadi.Sheets
 `Workbook` model. Depends on Chuvadi.Sheets 2.3.0 or later. It builds the workbook through Sheets' public API, except

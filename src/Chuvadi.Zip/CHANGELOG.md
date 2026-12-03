@@ -1,6 +1,6 @@
 # Chuvadi.Zip - Changelog
 
-## 1.1.0 (2026-12-01)
+## 1.1.0 (2026-12-04)
 
 Closes the known limit of 1.0.2 (a cumulative ratio limit), adds LZMA (zip method 14), gzip and `.tar.gz` reading, tar reading, and a shared path-safety helper. Two new opt-in packages, `Chuvadi.Zip.SevenZip` and `Chuvadi.Zip.Rar`, list 7z and RAR 5 archives on top of this release. Not in this version: Deflate64, BZip2 (so no `.tar.bz2`), forward-only zip reading and split archives.
 

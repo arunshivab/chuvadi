@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace Chuvadi.Print
 {
@@ -109,8 +110,10 @@ namespace Chuvadi.Print
     public sealed class PrintJobContext
     {
         internal PrintJobContext(Guid jobId, string? documentTitle, PrintSettings settings, PrintPlan plan,
-                                 PrintTargetCapabilities capabilities, RasterPixelFormat outputPixelFormat)
+                                 PrintTargetCapabilities capabilities, RasterPixelFormat outputPixelFormat,
+                                 CancellationToken cancellationToken = default)
         {
+            CancellationToken = cancellationToken;
             JobId = jobId;
             DocumentTitle = documentTitle;
             Settings = settings;
@@ -135,6 +138,13 @@ namespace Chuvadi.Print
 
         /// <summary>The pixel format every non-blank <see cref="PrintedPage.Raster"/> will have.</summary>
         public RasterPixelFormat OutputPixelFormat { get; }
+
+        /// <summary>
+        /// The job's cancellation token (the one given to <see cref="PrintJob.PrintTo"/>), for a target that waits or
+        /// sends in <see cref="IPrintTarget.StartJob"/> or <see cref="IPrintTarget.EndJob"/>, for example for a busy
+        /// printer (D-456). A target that does not wait can ignore it: the job checks it between pages.
+        /// </summary>
+        public CancellationToken CancellationToken { get; }
     }
 
     /// <summary>One side of one sheet, ready for the device.</summary>

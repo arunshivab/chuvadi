@@ -1,6 +1,6 @@
 # Chuvadi.Layout.Sheets — Changelog
 
-## 0.3.2 (2026-12-01)
+## 0.3.2 (2026-12-04)
 
 D-428 release train (D-436; Audit B re-check D-408). Requires **Chuvadi.Sheets 2.3.0** (was 2.2.1) and Chuvadi.Layout
 0.3.2.

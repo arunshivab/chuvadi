@@ -43,8 +43,27 @@ namespace Chuvadi.Print.Ipp
         /// </summary>
         public TimeSpan? WaitForCompletion { get; set; }
 
-        /// <summary>How often job state is polled while waiting. Default 2 seconds.</summary>
+        /// <summary>How often job state, and a busy printer's state, is polled while waiting. Default 2 seconds.</summary>
         public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(2);
+
+        private TimeSpan _acceptJobsTimeout = IppAcceptWait.DefaultTimeout;
+
+        /// <summary>
+        /// How long to wait for a printer that is not accepting jobs, for example while it finishes the previous job
+        /// (D-456): before the job, and again if the printer answers the Print-Job with "busy" or "not accepting jobs".
+        /// Each wait polls every <see cref="PollInterval"/> and honours the cancellation token. A printer whose state
+        /// reasons say it is paused, shut down or deactivated fails at once. Default 5 minutes; <see cref="TimeSpan.Zero"/>
+        /// fails at once, as before 1.0.0-rc.8; <see cref="Timeout.InfiniteTimeSpan"/> waits until cancelled.
+        /// </summary>
+        public TimeSpan AcceptJobsTimeout
+        {
+            get => _acceptJobsTimeout;
+            set
+            {
+                IppAcceptWait.Validate(value, nameof(AcceptJobsTimeout));
+                _acceptJobsTimeout = value;
+            }
+        }
 
         /// <summary>Printer job id of the most recent job (0 before the first).</summary>
         public int LastJobId { get; private set; }
@@ -62,6 +81,7 @@ namespace Chuvadi.Print.Ipp
         }
 
         public IppDocumentTarget WithWaitForCompletion(TimeSpan? timeout) { WaitForCompletion = timeout; return this; }
+        public IppDocumentTarget WithAcceptJobsTimeout(TimeSpan timeout) { AcceptJobsTimeout = timeout; return this; }
 
         /// <summary>Reads the printer's capabilities.</summary>
         public IppPrinterCapabilities QueryCapabilities(CancellationToken cancellationToken = default)
@@ -75,8 +95,8 @@ namespace Chuvadi.Print.Ipp
             _approximations.Clear();
             IppPrinterCapabilities caps = QueryCapabilities(cancellationToken);
             LastCapabilities = caps;
-
-            if (!caps.IsAcceptingJobs) throw new IppException("The printer is not accepting jobs.");
+            caps = IppAcceptWait.UntilAccepting(caps, QueryCapabilities, AcceptJobsTimeout, PollInterval, cancellationToken);
+            LastCapabilities = caps;
             string format = submission.ContentType;
             if (caps.DocumentFormats.Count > 0 && !caps.SupportsFormat(format))
             {
@@ -88,7 +108,9 @@ namespace Chuvadi.Print.Ipp
             IppAttributeGroup ticket = IppJobTicket.Build(submission.Settings, caps, JobOptions, documentMode: true,
                                                           printerMakesCopies: true, submission.PageCount, null, _approximations);
             using Stream document = AsStream(submission.Document);
-            LastJobId = _client.PrintJob(document, format, ticket, submission.DocumentTitle ?? "Chuvadi.Print job", cancellationToken);
+            LastJobId = IppAcceptWait.Send(
+                () => _client.PrintJob(document, format, ticket, submission.DocumentTitle ?? "Chuvadi.Print job", cancellationToken),
+                () => document.Position = 0, QueryCapabilities, AcceptJobsTimeout, PollInterval, cancellationToken);
             if (WaitForCompletion.HasValue) IppJobWaiter.Wait(_client, LastJobId, WaitForCompletion.Value, PollInterval, cancellationToken);
             submission.ReportPrinted(SentPages(submission, caps), null, null);
         }

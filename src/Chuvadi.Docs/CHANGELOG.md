@@ -1,6 +1,6 @@
 # Chuvadi.Docs — Changelog
 
-## 2.5.0 (2026-12-01)
+## 2.5.0 (2026-12-04)
 
 Reads OpenDocument text: `Document.LoadOdt` (.odt, .ott, .fodt), with LibreOffice's tracked changes as Docs revisions (D-429 Q11b), password-protected files included (all three kinds of ODF encryption, Q-ODT1). Text stored exactly as set, with U+000B written as Word's line break (Q16). `ExtractText` reads notes and comments when asked (D-16). Table cells say which grid slots are covered. `Paragraph.Add(Run)` appends a run you built. Strings and colours you set are checked where you set them; values read from a file are kept as they are. A new safe limit refuses an element with more than 1,000 attributes (D-S4). Everything else reads and writes as in 2.4.1.
 
