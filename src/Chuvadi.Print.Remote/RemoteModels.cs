@@ -92,9 +92,9 @@ namespace Chuvadi.Print.Remote
         public int Attempts { get; set; }
 
         public bool CancelRequested { get; set; }
-        public int PagesPrinted { get; set; }
-        public int ImpressionsPrinted { get; set; }
-        public int SheetsPrinted { get; set; }
+        public int? PagesPrinted { get; set; }
+        public int? ImpressionsPrinted { get; set; }
+        public int? SheetsPrinted { get; set; }
         public string? Error { get; set; }
         public DateTimeOffset? CompletedAt { get; set; }
 
@@ -165,9 +165,9 @@ namespace Chuvadi.Print.Remote
         /// <summary>Accepted, Printing, Printed, Failed or Cancelled.</summary>
         public HubJobState State { get; set; }
 
-        public int PagesPrinted { get; set; }
-        public int ImpressionsPrinted { get; set; }
-        public int SheetsPrinted { get; set; }
+        public int? PagesPrinted { get; set; }
+        public int? ImpressionsPrinted { get; set; }
+        public int? SheetsPrinted { get; set; }
         public string? Error { get; set; }
 
         /// <summary>The job's audit event, with the final state.</summary>
@@ -191,7 +191,7 @@ namespace Chuvadi.Print.Remote
     {
         public Guid JobId { get; set; }
         public string? DocumentTitle { get; set; }
-        public int PageCount { get; set; }
+        public int? PageCount { get; set; }
         public int Copies { get; set; } = 1;
         public string PrinterName { get; set; } = string.Empty;
         public string MachineName { get; set; } = string.Empty;
@@ -211,6 +211,9 @@ namespace Chuvadi.Print.Remote
         /// </summary>
         public string? PrinterDefaults { get; set; }
 
+        /// <summary>See <see cref="PrintAuditEvent.Warnings"/>. Null when there are none, and from agents older than 1.0.0-rc.7 (not written when null).</summary>
+        public string[]? Warnings { get; set; }
+
         public static AuditRecord From(PrintAuditEvent e) => new()
         {
             JobId = e.JobId,
@@ -226,7 +229,8 @@ namespace Chuvadi.Print.Remote
             TenantId = e.TenantId,
             Error = e.Error,
             Route = e.Route,
-            PrinterDefaults = e.PrinterDefaults
+            PrinterDefaults = e.PrinterDefaults,
+            Warnings = e.Warnings.Count == 0 ? null : new List<string>(e.Warnings).ToArray()
         };
 
         public PrintAuditEvent ToEvent() => new()
@@ -244,7 +248,8 @@ namespace Chuvadi.Print.Remote
             TenantId = TenantId,
             Error = Error,
             Route = Route,
-            PrinterDefaults = PrinterDefaults
+            PrinterDefaults = PrinterDefaults,
+            Warnings = Warnings is null ? Array.Empty<string>() : (string[])Warnings.Clone()
         };
     }
 

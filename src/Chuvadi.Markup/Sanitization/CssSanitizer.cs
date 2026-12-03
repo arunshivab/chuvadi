@@ -516,7 +516,11 @@ namespace Chuvadi.Markup.Sanitization
             for (int i = 0; i < prelude.Count; i++)
             {
                 if (prelude[i] is CssToken { Type: CssTokenType.Hash, IsIdHash: true } h && !h.Value.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    // Audit B M-03 (D-431): an id selector in a style sheet is prefixed like an id attribute, and reported.
+                    _engine.Record(SanitizerActionKind.RewroteAttribute, "style", null, "#" + h.Value);
                     prelude[i] = new CssToken(CssTokenType.Hash, prefix + h.Value) { IsIdHash = true };
+                }
                 else if (prelude[i] is CssFunction f) PrefixIdSelectors(f.Arguments);
             }
         }

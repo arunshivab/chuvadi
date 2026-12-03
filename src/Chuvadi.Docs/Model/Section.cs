@@ -156,14 +156,17 @@ public sealed class TextWatermark
         Text = text;
     }
 
+    private string _textV = null!;
     /// <summary>The watermark text.</summary>
-    public string Text { get; set; }
+    public string Text { get => _textV; set => _textV = Internal.ValueChecks.TextRequired(value, nameof(Text)); }
 
+    private string _fontV = "Calibri";
     /// <summary>Font family. Default Calibri.</summary>
-    public string Font { get; set; } = "Calibri";
+    public string Font { get => _fontV; set => _fontV = Internal.ValueChecks.TextRequired(value, nameof(Font)); }
 
+    private string _colorHexV = "C0C0C0";
     /// <summary>Fill colour (RRGGBB). Default C0C0C0 (silver).</summary>
-    public string ColorHex { get; set; } = "C0C0C0";
+    public string ColorHex { get => _colorHexV; set => _colorHexV = Internal.ValueChecks.RgbColor(value ?? throw new ArgumentNullException(nameof(value)), nameof(ColorHex))!; }
 
     /// <summary>Opacity 0–1. Default 0.5 (Word's "semitransparent"); 1 = solid.</summary>
     public double Opacity { get; set; } = 0.5;

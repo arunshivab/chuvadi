@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
+using Chuvadi.Internal.Cfb;
 
 namespace Chuvadi.Internal.Crypto;
 
@@ -15,6 +16,23 @@ internal sealed class PackagePasswordException : Exception
 {
     public PackagePasswordException(string message) : base(message) { }
     public PackagePasswordException(string message, Exception innerException) : base(message, innerException) { }
+}
+
+/// <summary>
+/// "Encrypted in a way the shared decryptor does not read": Standard or extensible encryption, a declared cipher or
+/// hash outside the supported set, or a key encrypted only for a certificate. These are thrown as
+/// <see cref="InvalidDataException"/> (sealed, so it has no subtype), as every damaged header is, so a library that maps
+/// InvalidDataException to its format exception keeps doing so; the inner exception is a
+/// <see cref="NotSupportedException"/>, which <see cref="IsNotSupported"/> tests, so a library can report
+/// "encryption not supported" instead (Docs maps it to DocxPasswordRequiredException, as Chuvadi.Docs.Legacy does for .doc).
+/// </summary>
+internal static class PackageEncryption
+{
+    /// <summary>An InvalidDataException that says the encryption is not supported.</summary>
+    public static InvalidDataException NotSupported(string message) => new(message, new NotSupportedException(message));
+
+    /// <summary>True when <paramref name="ex"/> was made by <see cref="NotSupported"/>.</summary>
+    public static bool IsNotSupported(InvalidDataException ex) => ex.InnerException is NotSupportedException;
 }
 
 /// <summary>Which decryption limit a <see cref="PackageLimitException"/> reports.</summary>
@@ -125,8 +143,20 @@ internal static class EncryptedPackageReader
     /// cancellation. When <paramref name="maxSpinCount"/> is set and the file declares more,
     /// <see cref="PackageLimitException"/> is thrown after EncryptionInfo is parsed and before
     /// any key derivation (a hostile spin count is otherwise an uninterruptible CPU stall).
-    /// <paramref name="cancellationToken"/> is observed inside the key-derivation loop;
-    /// cancellation throws <see cref="OperationCanceledException"/>.
+    /// <paramref name="cancellationToken"/> is observed while the container is read and inside the
+    /// key-derivation loop; cancellation throws <see cref="OperationCanceledException"/>.
+    /// <para>
+    /// The container is read with the hardened <see cref="CfbReader"/> (S1): its DIFAT, FAT and directory walks are
+    /// bounded and cycle-checked, and the total bytes it reads are capped at
+    /// <see cref="CfbLimits.MaxTotalBytesReadPerInputByte"/> times the input size, so a hostile container is refused
+    /// quickly instead of looping or allocating without bound. The size limits stay with the callers, which cap the
+    /// input before this point (a stream can't be larger than the file).
+    /// </para>
+    /// <para>Errors, as before: no password or a wrong one is <see cref="PackagePasswordException"/> ("Incorrect
+    /// password." for a wrong one); a damaged container, or a missing EncryptionInfo or EncryptedPackage stream, is
+    /// <see cref="PackagePasswordException"/> with another message, which the callers report as a format error; a
+    /// damaged or unsupported EncryptionInfo is <see cref="InvalidDataException"/> (S3). Cancellation, out-of-memory
+    /// and stack exhaustion are never wrapped.</para>
     /// </summary>
     public static byte[] DecryptToPlaintextPackage(Stream cfbInput, string? password, int? maxSpinCount,
         CancellationToken cancellationToken)
@@ -136,32 +166,45 @@ internal static class EncryptedPackageReader
             throw new PackagePasswordException(
                 "This file is encrypted; supply a password to read it.");
 
-        // 1. Read the CFB container.
-        Dictionary<string, byte[]> streams;
+        // 1. Read the two streams from the container, through the hardened reader.
+        byte[] encInfoBytes, encPackageBytes;
         try
         {
-            streams = CfbContainer.Read(cfbInput);
+            Stream source = cfbInput;
+            if (!source.CanSeek)
+            {
+                // CfbReader reads in place and needs to seek; the callers cap the input size before this point.
+                var buffered = new MemoryStream();
+                source.CopyTo(buffered);
+                buffered.Position = 0;
+                source = buffered;
+            }
+            using var cfb = CfbReader.Open(source, ContainerLimits, leaveOpen: ReferenceEquals(source, cfbInput), cancellationToken);
+            var info = cfb.Find("EncryptionInfo");
+            if (info is null || !info.IsStream)
+                throw new PackagePasswordException("Encrypted file is missing the EncryptionInfo stream.");
+            var package = cfb.Find("EncryptedPackage");
+            if (package is null || !package.IsStream)
+                throw new PackagePasswordException("Encrypted file is missing the EncryptedPackage stream.");
+            if (info.Size > EncryptionInfoXml.MaxStreamBytes)
+                throw new InvalidDataException(
+                    $"The EncryptionInfo stream is larger than {EncryptionInfoXml.MaxStreamBytes:N0} bytes ({info.Size:N0}); it is not a valid encryption header.");
+            encInfoBytes = cfb.ReadAll(info, EncryptionInfoXml.MaxStreamBytes, cancellationToken);
+            encPackageBytes = cfb.ReadAll(package, null, cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not (PackagePasswordException or InvalidDataException or OperationCanceledException
+                                       or OutOfMemoryException or InsufficientExecutionStackException))
         {
+            // CfbFormatException (a limit included), and any read error of the caller's stream: a damaged container.
             throw new PackagePasswordException(
-                "File appears encrypted but the CFB container could not be parsed.", ex);
+                "File appears encrypted but the CFB container could not be parsed: " + ex.Message, ex);
         }
 
-        if (!streams.TryGetValue("EncryptionInfo", out var encInfoBytes))
-            throw new PackagePasswordException("Encrypted file is missing the EncryptionInfo stream.");
-        if (!streams.TryGetValue("EncryptedPackage", out var encPackageBytes))
-            throw new PackagePasswordException("Encrypted file is missing the EncryptedPackage stream.");
-
-        // 2. Parse EncryptionInfo.
-        AgileEncryption.Params encParams;
-        using (var ms = new MemoryStream(encInfoBytes))
-        {
-            encParams = EncryptionInfoXml.Read(ms);
-        }
+        // 2. Parse EncryptionInfo: bounded, checked, and the password key encryptor only (S3).
+        var encParams = EncryptionInfoXml.Read(encInfoBytes, cancellationToken);
 
         // 2b. Caller's cap on the declared spin count — checked before any derivation.
-        if (maxSpinCount is int maxSpin && (encParams.SpinCount > maxSpin || encParams.SpinCount < 0))
+        if (maxSpinCount is int maxSpin && encParams.SpinCount > maxSpin)
             throw new PackageLimitException(PackageLimit.SpinCount, encParams.SpinCount, maxSpin);
 
         // 3. Decrypt.
@@ -175,4 +218,14 @@ internal static class EncryptedPackageReader
             throw new PackagePasswordException("Incorrect password.");
         }
     }
+
+    /// <summary>
+    /// The container limits (S1). Sizes are the callers' (they cap the input first); the walk bounds are
+    /// <see cref="CfbReader"/>'s defaults. A real encrypted package has about six directory entries.
+    /// </summary>
+    private static readonly CfbLimits ContainerLimits = new()
+    {
+        MaxInputBytes = null,
+        MaxStreamBytes = null,
+    };
 }

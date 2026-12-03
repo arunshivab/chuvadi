@@ -24,8 +24,9 @@ public sealed class ImageSpec
     /// <summary>Raw image bytes (empty for a picture that is only linked, see <see cref="LinkUrl"/>). Loaded documents share one array per media part.</summary>
     public required byte[] Bytes { get; init; }
 
+    private string _contentTypeV = null!;
     /// <summary>MIME type, e.g. "image/png". Detected automatically by the factory methods.</summary>
-    public required string ContentType { get; init; }
+    public required string ContentType { get => _contentTypeV; init => _contentTypeV = Internal.ValueChecks.TextRequired(value, nameof(ContentType)); }
 
     /// <summary>Display width in points.</summary>
     public required double WidthPt { get; set; }
@@ -33,9 +34,10 @@ public sealed class ImageSpec
     /// <summary>Display height in points.</summary>
     public required double HeightPt { get; set; }
 
+    private string? _altTextV;
     /// <summary>Optional alt text / accessibility description. Also used as the match key for
     /// floating-image template replacement.</summary>
-    public string? AltText { get; set; }
+    public string? AltText { get => _altTextV; set => _altTextV = Internal.ValueChecks.Text(value, nameof(AltText)); }
 
     /// <summary>Inline (default) or floating.</summary>
     public ImagePlacement Placement { get; set; } = ImagePlacement.Inline;
@@ -43,11 +45,13 @@ public sealed class ImageSpec
     /// <summary>Position for floating images; required when <see cref="Placement"/> is Floating.</summary>
     public FloatingPosition? Position { get; set; }
 
+    private string? _nameV;
     /// <summary>Shape name (wp:docPr/@name). Null = "Picture N".</summary>
-    public string? Name { get; set; }
+    public string? Name { get => _nameV; set => _nameV = Internal.ValueChecks.Text(value, nameof(Name)); }
 
+    private string? _titleV;
     /// <summary>Accessibility title (wp:docPr/@title).</summary>
-    public string? Title { get; set; }
+    public string? Title { get => _titleV; set => _titleV = Internal.ValueChecks.Text(value, nameof(Title)); }
 
     /// <summary>Hidden (wp:docPr/@hidden): kept in the file but not shown.</summary>
     public bool Hidden { get; set; }
@@ -76,11 +80,12 @@ public sealed class ImageSpec
     /// <summary>Height as a percentage of a page frame (wp14:sizeRelV); <see cref="HeightPt"/> stays the fallback size.</summary>
     public RelativeSize? RelativeHeight { get; set; }
 
+    private string? _linkUrlV;
     /// <summary>
     /// A linked picture (a:blip/@r:link): the external file or URL Word shows. With empty
     /// <see cref="Bytes"/> only the link is written ("link to file"); with bytes too, both ("link and save").
     /// </summary>
-    public string? LinkUrl { get; set; }
+    public string? LinkUrl { get => _linkUrlV; set => _linkUrlV = Internal.ValueChecks.Text(value, nameof(LinkUrl)); }
 
     /// <summary>Space between an INLINE picture and the text, in points (wp:inline/@distT…). Floating pictures use <see cref="FloatingPosition"/>.</summary>
     public ImageEffectExtent? InlineDistance { get; set; }

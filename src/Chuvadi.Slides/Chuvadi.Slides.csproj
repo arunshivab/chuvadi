@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Chuvadi.Slides</RootNamespace>
+    <AssemblyName>Chuvadi.Slides</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Trim and NativeAOT safe (D-217): the analyzers run on every build, and with
+         TreatWarningsAsErrors a trim or AOT warning fails it. -->
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+
+    <!-- Package metadata -->
+    <Product>Chuvadi.Slides</Product>
+    <Description>Pure-BCL read-only presentation library for .NET: reads pptx (also ppsx, potx and macro-enabled files, whose macros are reported and never run) and OpenDocument odp into one render-ready slide model: slides, text with resolved formatting, bullets and numbering, tables, pictures, preset and custom shape outlines as paths, fills, lines, groups, notes and comments. Hardened for untrusted input: limits on by default with ForTrustedInput() to opt out, password-protected pptx, cancellation, no network and no disk unless asked. No NuGet dependencies.</Description>
+    <Authors>Arun</Authors>
+    <Company>Chuvadi</Company>
+    <Version>1.0.0</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
+    <PackageTags>pptx;odp;presentation;slides;viewer;opendocument</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Chuvadi.Slides.Legacy" />
+    <InternalsVisibleTo Include="Chuvadi.Slides.Tests" />
+    <InternalsVisibleTo Include="Chuvadi.Slides.Legacy.Tests" />
+    <InternalsVisibleTo Include="Chuvadi.Slides.ManualTests" />
+  </ItemGroup>
+
+  <!-- Shared pure-BCL internals are SOURCE-LINKED, so the shipped DLL stays a single zero-dependency assembly. Only
+       the files Slides uses are compiled ("any other package adds the folders it needs"): Crypto/ (MS-OFFCRYPTO
+       decryption), Cfb/ (the hardened compound-file reader), Crypto/Binary/ (RC4) and OfficeArt/ (pictures), which
+       Chuvadi.Slides.Legacy also uses through InternalsVisibleTo, and the hardened package reading files (not
+       TempFiles or LimitedReadStream). -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\Crypto\*.cs" Link="Shared\Crypto\%(Filename)%(Extension)" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\Cfb\*.cs" Link="Shared\Cfb\%(Filename)%(Extension)" />
+    <!-- Owned by the Docs chat (shared layer 1d). Compiled here and used by Chuvadi.Slides.Legacy through
+         InternalsVisibleTo (password-protected .ppt and its pictures), so the code exists once per app. -->
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\Crypto\Binary\*.cs" Link="Shared\Crypto\Binary\%(Filename)%(Extension)" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\OfficeArt\*.cs" Link="Shared\OfficeArt\%(Filename)%(Extension)" />
+    <!-- The hardened package reading (D-431): the bounded zip, the bounded XML reader and the OOXML package layer. -->
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\PackageReadLimits.cs;$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\BoundedZip.cs;$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\BoundedXml.cs;$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\OoxmlPackage.cs;$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\PackagePart.cs;$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\PackageRelationship.cs" Link="Shared\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

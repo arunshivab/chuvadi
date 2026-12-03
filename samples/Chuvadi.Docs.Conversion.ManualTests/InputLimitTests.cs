@@ -63,7 +63,11 @@ public static class InputLimitTests
         });
         Check("HTML: the work budget and the node limit are DocxLimitExceededException too", () =>
         {
-            Limit(() => HtmlConversion.Import(string.Concat(Enumerable.Repeat("<div><b>", 20000)) + "x"), "work budget", null, null, inner: true);
+            // The parser's work budget: HTML trees are built in linear time since Chuvadi.Markup 2.0.0, so the Markdown
+            // inline parser is the one with a budget a document can reach (Markup's own case, with a budget of 1 per char).
+            var mo = new MarkdownImportOptions();
+            mo.Parser.Limits.MaxParserWorkPerChar = 1;
+            Limit(() => MarkdownConversion.Import(string.Concat(Enumerable.Repeat("*a_ ", 500_000)), mo), "work budget", "MaxParserWorkPerChar", null, inner: true);
             var o = new HtmlImportOptions();
             o.Policy.Limits.MaxNodes = 20;
             Limit(() => HtmlConversion.Import(string.Concat(Enumerable.Repeat("<p>a</p>", 100)), o), "nodes", "MaxNodes", 20, inner: true);

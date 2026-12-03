@@ -111,6 +111,9 @@ namespace Chuvadi.Print.Windows
         {
             if (submission is null) throw new ArgumentNullException(nameof(submission));
             Send(submission.Document, submission.DocumentTitle, cancellationToken);
+            // The bytes go as they are, page selection and copies not applied: the whole document when its page count is
+            // known; how the printer lays it out is not known (D-451).
+            submission.ReportPrinted(submission.PageCount, null, null);
         }
 
         private void Write(IntPtr printer, ReadOnlyMemory<byte> data, CancellationToken cancellationToken)

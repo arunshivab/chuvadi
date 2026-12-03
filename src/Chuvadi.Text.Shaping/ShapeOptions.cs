@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace Chuvadi.Text.Shaping;
 
@@ -15,11 +16,17 @@ namespace Chuvadi.Text.Shaping;
 /// </remarks>
 public sealed class ShapeOptions
 {
-    /// <summary>Gets a shared instance: Latin, default language system, left to right, default features.</summary>
+    /// <summary>
+    /// Gets a shared instance: the script taken from the text (<see cref="Script.Detect"/>), default language system,
+    /// left to right, default features.
+    /// </summary>
     public static ShapeOptions Default { get; } = new ShapeOptions();
 
-    /// <summary>Gets or inits the script. Default: <see cref="Script.Latin"/>.</summary>
-    public Script Script { get; init; } = Script.Latin;
+    /// <summary>
+    /// Gets or inits the script. Default: <see cref="Script.Detect"/>, the script of the run's first character that has
+    /// one (not Common, Inherited or Unknown), or Latin when it has none.
+    /// </summary>
+    public Script Script { get; init; } = Script.Detect;
 
     /// <summary>Gets or inits the language system. Default: <see cref="Language.Default"/>.</summary>
     public Language Language { get; init; } = Language.Default;
@@ -42,4 +49,40 @@ public sealed class ShapeOptions
     }
 
     private readonly ShapingLimits _limits = ShapingLimits.Default;
+
+    // Copies of these options with a detected script, made once per script (R-TS-0061); copy-on-write, so readers never lock.
+    private (Script Script, ShapeOptions Options)[] _detected = Array.Empty<(Script, ShapeOptions)>();
+
+    /// <summary>These options with <see cref="Script"/> set to a detected script; cached, so a call allocates only once per script.</summary>
+    internal ShapeOptions WithDetectedScript(Script script)
+    {
+        while (true)
+        {
+            (Script Script, ShapeOptions Options)[] current = Volatile.Read(ref _detected);
+            foreach ((Script s, ShapeOptions o) in current)
+            {
+                if (s == script)
+                {
+                    return o;
+                }
+            }
+
+            ShapeOptions copy = new ShapeOptions
+            {
+                Script = script,
+                Language = Language,
+                Direction = Direction,
+                Features = Features,
+                UseDefaultFeatures = UseDefaultFeatures,
+                Limits = Limits,
+            };
+            (Script Script, ShapeOptions Options)[] next = new (Script, ShapeOptions)[current.Length + 1];
+            current.CopyTo(next, 0);
+            next[current.Length] = (script, copy);
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _detected, next, current), current))
+            {
+                return copy;
+            }
+        }
+    }
 }

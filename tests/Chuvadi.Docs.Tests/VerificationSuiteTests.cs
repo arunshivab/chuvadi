@@ -58,6 +58,13 @@ public class VerificationSuiteTests
     [Fact] public void Suite_FormattedParagraphs() => FormattedParagraphsTests.Run(FreshOutDir());
     [Fact] public void Suite_FormattedParagraphsMore() => FormattedParagraphsMoreTests.Run(FreshOutDir());
     [Fact] public void Suite_SecurityDefaults() => SecurityDefaultsTests.Run(FreshOutDir());
+    [Fact] public void Suite_SmallItems250() => SmallItems250Tests.Run(FreshOutDir());
+    [Fact] public void Suite_AttributeLimit() => AttributeLimitTests.Run(FreshOutDir());
+    [Fact] public void Suite_SmallItems250b() => SmallItems250bTests.Run(FreshOutDir());
+    [Fact] public void Suite_OdtImport() => OdtImportTests.Run(FreshOutDir());
+    [Fact] public void Suite_OdtEncryption() => OdtEncryptionTests.Run(FreshOutDir());
+    [Fact] public void Suite_WriteProtection() => WriteProtectionTests.Run(FreshOutDir());
+    [Fact] public void Suite_DocumentProtection() => DocumentProtectionTests.Run(FreshOutDir());
 
     // ---- Focused tests ---------------------------------------------------------------
 

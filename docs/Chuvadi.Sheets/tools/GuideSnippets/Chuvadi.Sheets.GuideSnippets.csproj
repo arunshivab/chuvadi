@@ -27,6 +27,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Chuvadi.Sheets\Chuvadi.Sheets.csproj" />
+    <!-- 2.3.0: chapter 36 uses the opt-in .xls package. -->
+    <ProjectReference Include="..\..\..\..\src\Chuvadi.Sheets.Legacy\Chuvadi.Sheets.Legacy.csproj" />
   </ItemGroup>
 
 </Project>

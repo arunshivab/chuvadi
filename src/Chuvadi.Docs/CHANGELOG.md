@@ -1,5 +1,164 @@
 # Chuvadi.Docs — Changelog
 
+## 2.5.0 (2026-12-04)
+
+Reads OpenDocument text: `Document.LoadOdt` (.odt, .ott, .fodt), with LibreOffice's tracked changes as Docs revisions (D-429 Q11b), password-protected files included (all three kinds of ODF encryption, Q-ODT1). Text stored exactly as set, with U+000B written as Word's line break (Q16). `ExtractText` reads notes and comments when asked (D-16). Table cells say which grid slots are covered. `Paragraph.Add(Run)` appends a run you built. Strings and colours you set are checked where you set them; values read from a file are kept as they are. A new safe limit refuses an element with more than 1,000 attributes (D-S4). Everything else reads and writes as in 2.4.1.
+
+### New
+
+- **`Document.LoadOdt(Stream, DocxReaderOptions?, CancellationToken)` and `LoadOdt(string path, …)`**: an OpenDocument text file as an editable `Document` (read-only support; .odt is not written). See the README, "Read OpenDocument text".
+  - **Read:** named and automatic styles with inheritance; lists and outline numbering; tables with spans, covered cells, widths, heights, shading, borders and padding; pictures and text boxes, as characters or floating; master pages as sections with page setup, headers and footers (left and first page); footnotes and endnotes; comments; bookmarks; links (kept exactly, never followed); fields' shown text, with page number and count as fields; document properties.
+  - **Tracked changes:** insertions, deletions (the ODF 1.2 deletion point with its content, and LibreOffice 7.6's deletion range), paragraph breaks, table rows, and format changes become `RevisionMark`s with author and date; `TrackRevisions` follows the file. A deletion of several paragraphs inside a paragraph splits it as Word holds it: the first deleted paragraph's mark is deleted, the middle ones follow whole, the last one's text starts the rest. ODF does not record the formatting before a format change, so a format change's old format is the current one: rejecting it changes nothing.
+  - **Defaults where the file says nothing:** LibreOffice's (Liberation Serif 12 pt; its "Heading" and "Text body" styles when a style names them as parent without defining them; a heading without a style uses its level's heading style; a link without a style looks like LibreOffice's "Internet Link").
+  - **Limits:** every `DocxReaderOptions` limit applies as to .docx (package, parts, entries, ratio, XML depth, elements, nesting depth) plus cancellation. Repeated rows and cells count as elements, so a "repeat 100,000,000 rows" table is refused at `MaxElements`, in well under a second. Text boxes count four nesting levels, as in `Load`.
+  - **Refused, with `DocxFormatException` naming why:** not OpenDocument; another kind of OpenDocument (spreadsheet, presentation…); malformed XML or a DTD.
+  - **Not read:** shapes without text, embedded objects without a replacement picture, SVG pictures without a raster alternative, linked pictures, forms. Missing or unreadable pictures and optional parts are listed in `SkippedParts`.
+- **Word's "password to modify" and "read-only recommended"** (`w:writeProtection`, D-437, with the names aligned with Chuvadi.Sheets by D-440):
+  - **Kept:** a loaded document now carries the element exactly as the file has it, every attribute and its order, so a document that passes through Docs still asks for its modify password. Before 2.5.0 it was dropped on save; found on a real Word file with both a password to open and a password to modify.
+  - **New API:**
+    - `Document.WriteProtection`: `HasPassword`, `ReadOnlyRecommended`, `AlgorithmName` and `SpinCount`;
+    - `SetWriteProtection(string? password, bool readOnlyRecommended = false)`, which writes Word's own form: iterated SHA-512, 100,000 rounds and a random 16-byte salt;
+    - `RemoveWriteProtection()`;
+    - `CheckWriteProtection(string password, int? maxSpinCount = 500,000)`.
+  - **Same names in Chuvadi.Sheets** (D-440), which adds Excel's `userName`.
+  - **Checking** works for both the legacy (`cryptAlgorithmSid`, `hash`, `salt`) and the newer (`algorithmName`, `hashValue`, `saltValue`) attributes, with SHA-512, SHA-384, SHA-256, SHA-1 and MD5.
+  - **Verified against Word:** the hash Microsoft Word stored for "test123" checks out, and a wrong password does not. Word hashes the password to modify as the password itself (UTF-16LE), not through its legacy key.
+  - **Rule 5:** a saved document now keeps the password to modify that it used to lose.
+- **Word's "restrict editing"** (`w:documentProtection`, D-441):
+  - **Kept:** a loaded document now carries the element exactly as the file has it, so a protected document stays protected after passing through Docs. Before 2.5.0 it was dropped on save.
+  - **New API:**
+    - `Document.DocumentProtection`: `Mode`, `Enforced`, `HasPassword`, `AlgorithmName` and `SpinCount`;
+    - `CheckDocumentProtection(string password, int? maxSpinCount = 500,000)`;
+    - `RemoveDocumentProtection()`.
+  - **Fixed: `Protect()` hashes the password as Word does,** through Word's legacy 32-bit password key, bytes reversed, as hex (ECMA-376 Part 1, §17.15.1.29). Before 2.5.0 it hashed the plain password, which Word does not accept: Word refused the right password on a document Docs had protected. The element's attributes and their order are unchanged.
+  - **The check also accepts what Docs 2.4 and earlier wrote,** so those documents' owners are not locked out.
+  - **The legacy key was verified three ways:**
+    - against the standard's worked example ("Example" gives 0x64CEED7E);
+    - against the shift-register rule that every row of Word's matrix follows;
+    - against LibreOffice's own table (`GetWordHashAsUINT32`). Its high word agrees on every entry except one (row 7, entry 2: LibreOffice has 0x8FA6, the rule gives 0x0F6D): a LibreOffice typo, and the rule shows ours is right. LibreOffice's low word is the older .doc method, so it was not used as an oracle there.
+  - **Full-hash vectors** come from a second, separate implementation.
+  - **Rule 5:** a protected document keeps its protection on save, and `Protect()` output now opens in Word with its password. Not yet confirmed against a file Word itself protected; Arun will supply one.
+- **Password-protected .odt** (Q-ODT1, D-436): `LoadOdt(Stream, string? password)`, `LoadOdt(Stream, string? password, DocxReaderOptions?, CancellationToken)` and the same for a path. All three kinds of OpenDocument encryption are read:
+  - **AES-CBC with PBKDF2** (ODF 1.2 and later; LibreOffice's default since 3.5). AES-256 is what LibreOffice writes; AES-128 and AES-192 are read too.
+  - **Blowfish CFB with PBKDF2** (ODF 1.0 and 1.1; OpenOffice.org, and LibreOffice saving as ODF 1.1).
+  - **"Wholesome" AES-256-GCM with Argon2id** (LibreOffice 24.2 and later, experimental): the whole package in one entry. AES-GCM on single entries is read too.
+  - **Older passwords, as LibreOffice tries them:** the Windows-1252 encoding StarOffice used; the faulty SHA-1 of LibreOffice before 6.1 (tdf#114939, 52- to 55-byte passwords), which was reproduced exactly and checked against LibreOffice's own digest; and the unnamed SHA-256 start key of LibreOffice 3.6 and earlier.
+  - **Written here, as the BCL has none:** Blowfish, BLAKE2b and Argon2id (version 0x13), plus that faulty SHA-1, all pure C#. Each was checked against independent implementations: the RFC 9106 and RFC 7693 vectors; Python's hashlib; the reference libargon2; LibreOffice's own Blowfish and SHA-1; and Schneier's published Blowfish vectors. AES-CBC, AES-GCM, PBKDF2 and the SHA family are the BCL's.
+  - **Errors:**
+    - no password: `DocxPasswordRequiredException` "This file is encrypted; supply a password to read it.";
+    - a wrong one: "Incorrect password.";
+    - encryption outside these kinds: "The document's encryption is not supported: …", naming it;
+    - damage after the password checked out: `DocxFormatException`.
+  - **New limits:**
+    - `DocxReaderOptions.MaxArgon2MemoryKib`: default 262,144 KiB (256 MiB); `ForUntrustedInput()` 131,072, `ForTrustedInput()` 2,097,152, `CreateUnrestricted()` none.
+    - `DocxReaderOptions.MaxArgon2Iterations`: default 10; 4, 32 and none.
+    - Both come with new `DocxLimit` values, `Argon2Memory` and `Argon2Iterations`.
+    - PBKDF2's iteration count is bounded by `MaxSpinCount`.
+    - All of them are checked before any key is derived.
+    - Every decrypted part is inflated within `MaxPartBytes`, `MaxCompressionRatio`, `MaxTotalUncompressedBytes` and its declared size. The decrypted package of a wholesome file goes through the full package guard again.
+  - **Measured:** LibreOffice 24.2's own files of each kind open with their password, with the text, a Tamil line and a picture byte for byte. LibreOffice's AES and Blowfish files take about 0.1 to 0.3 s; a wholesome file (Argon2id over 64 MiB, 3 passes, 4 lanes) about 0.4 s. LibreOffice's own tdf#114939 test files, `sha1_correct.odt` and `sha1_wrong.odt`, both open; the second needs the faulty SHA-1.
+  - **Rule 5:** an encrypted .odt that was refused with `DocxFormatException` now opens with its password. Without one, it is `DocxPasswordRequiredException`, the type used for .docx.
+- **Values you set are checked at the setter (D-408: D-02b and D-03).**
+  - **D-02b:** every model string written into the document's XML now refuses a character XML 1.0 can't hold (C0 controls other than tab, LF and CR; an unpaired surrogate; U+FFFE, U+FFFF) with `ArgumentException` at the setter, naming the property, the character and its index. Before, these failed only at `SaveTo`. This covers style ids and names, fonts and font slots, languages, comment and revision authors, document properties, numbering text and links, picture and text-box names and alt text, table style, caption and description, the watermark text and font, bookmark names, and compatibility settings. U+000B is allowed only in run text (where it is Word's line break), not in names.
+  - **D-03:** colours a caller sets must be six hex digits, with or without a leading `#`, or `auto` (`ColorHex`, `UnderlineColorHex`, `ShadingHex`, `Shading.FillHex` and `ColorHex`, `BorderSpec.ColorHex`, `TableCell.ShadeHex`). Text-box `FillHex` and `LineHex`, and the watermark colour, must be six hex digits (`auto` has no meaning in DrawingML or VML). `TextFormat.Highlight` must be one of Word's 17 highlight names, in Word's spelling (`yellow`, `darkYellow`, `none`, …). Anything else throws `ArgumentException` at the setter. Before, `ColorHex = "red"` was written into the file as `w:val="red"`.
+  - **Values read from a file are never checked this way.** A file's own colour, highlight or text is kept exactly as written, through `Load`, `LoadOdt`, `DocxReader` and `SaveTo`. Checked on 1,097 .docx and .odt files, plus 490 copies in which every colour, fill and highlight was replaced by `zzz`: every file loads, saves and reads back exactly as before.
+  - **Rule 5:** code that set an invalid colour, highlight or string now fails at the setter instead of writing a file Word can't read, or failing at `SaveTo`. No file that saved before changes.
+- **`Paragraph.Add(Run)`** (D-434 Q-L1): appends a run you built, exactly as built: its character style, its revision and the insertion under a deletion (a `RevisionMark` made with its constructor and no date stays undated), its format change, links, text box and picture. The `TrackedInsert`/`TrackedDelete` helpers still date an undated revision now, as before. Returns the paragraph; a null run throws `ArgumentNullException`.
+- **`TableRow.GetVisibleCells()`** and the record struct **`VisibleTableCell(Cell, GridColumn, ColumnSpan)`**: the cells a row shows, with the grid column each starts in. **`TableCell.IsCovered`**: true when the cell's grid slot is covered by an earlier cell's `ColumnSpan` or a legacy `HorizontalMerge.Continue` (plan item 80).
+
+### Behaviour change (security)
+
+- **New limit `DocxReaderOptions.MaxAttributesPerElement`** (D-S4, from the Slides review): at most **1,000** attributes on one XML element by default (`DefaultMaxAttributesPerElement`), 256 in `ForUntrustedInput()`, 10,000 in `ForTrustedInput()`, none in `CreateUnrestricted()`. More throws `DocxSecurityLimitException` with the new `DocxLimit.AttributesPerElement`, naming the part and `ForTrustedInput()`.
+  - **Why:** the XML reader parses every attribute of an element before any check can run. A 7 MB file with 3,000,000 attributes on one paragraph took 1,020 MB and 5.7 s to load under every preset, though it passed every other limit. Now it is refused in 75 ms at 70 MB.
+  - **How:** the attributes of each start tag are counted on the raw bytes of the part, before the XML reader sees them. UTF-8, UTF-16 and UTF-32 are all handled. Namespace declarations count, as the XML reader counts them. `=` inside quoted values, comments, CDATA and processing instructions does not. On 4,575 real parts, plus UTF-16 and UTF-32 copies, the count equals expat's exactly.
+  - **Where:** every part read by `Document.Load`, `DocxReader`, `DocxTemplate` (`Fill`, `GetPlaceholders`, `CheckTemplate`) and `Document.LoadOdt`. The theme part, which is kept verbatim and parsed later, is checked when the document is loaded or first read.
+  - **Real files:** the most on one element in 674 real .docx, .docm, .dotx, .odt, .ott and .fodt files (LibreOffice's and Apache POI's test files, LibreOffice's templates) was 43, or 36 in .docx. None of them is refused, under the defaults or under `ForUntrustedInput()`.
+  - **Rule 5:** a file with more than 1,000 attributes on one element, which no real file in the corpus comes near, is now refused. Before, it loaded at a cost of about 340 bytes of memory per attribute. `ForTrustedInput()` reads up to 10,000, and `MaxAttributesPerElement = null` turns the limit off.
+
+- **Encrypted files Docs reads (S3, D-436).** Decryption follows the algorithms the file declares: AES-128, AES-192 or AES-256; SHA-1, SHA-256, SHA-384, SHA-512 or MD5; CBC or CFB chaining. Before, every file was decrypted as AES-256 with SHA-512.
+  - **Office 2010 files open:** Office 2010 writes AES-128 with SHA-1. The real AES-128/SHA-1 and AES-256/SHA-1 files tried (msoffcrypto-tool's and Apache POI's test files) now open with their password. Before, they said "Incorrect password".
+  - **Files encrypted some other way are reported as that:** Standard encryption as Office 2007 writes it, extensible encryption, another cipher or hash, or a key encrypted only for a certificate. These throw `DocxPasswordRequiredException` with "The document's encryption is not supported: …" and the reason. That is the same type and wording as Chuvadi.Docs.Legacy, and before 2.5.0 these said "Incorrect password", or gave a raw XML error.
+  - **What Docs writes is unchanged:** AES-256 with SHA-512, byte for byte as before.
+  - **Rule 5:** every file that opened before still opens. The files above now open, or say why they can't.
+
+### Behaviour change
+
+- **Run text is stored exactly as set, and characters XML cannot hold are refused at once** (D-02, Q16 as decided by Arun).
+  - U+000B (Word's manual line break, as pasted from Word) is kept in the run and written as `w:br`. Before, the save failed at the end with no location.
+  - Any other C0 control, an unpaired surrogate, U+FFFE or U+FFFF throws `ArgumentException` naming the character and its index, at the setter. Nothing is dropped or replaced.
+  - Applies to run text (every `Paragraph` text method), hyperlink URL, anchor and tooltip, and field instructions and results. U+000B is refused in those attributes and instructions, which have no line-break form.
+  - The other model strings (style names, comment authors, document properties and the rest) are checked at their setters too, by D-02b (under "New").
+- **`TextFormat.Font` sets the font for Tamil and other complex-script text too** (D-01 (b), D-436).
+  - **When:** a run you build has `Font`, no `ComplexScriptFont` or `ComplexScriptThemeFont`, and text in the complex-script blocks (Tamil, Devanagari, Malayalam, Arabic, …).
+  - **What changes:** the font is also written to the complex-script slot (`w:rFonts/@w:cs`), and the run is marked `<w:cs/>` (unless `ComplexScript = false`). That is what Word does when you choose a font with Tamil text selected. Before, `Font = "Latha"` on Tamil text wrote only the Latin slots, so Word showed the Tamil in the theme's complex-script font.
+  - **What doesn't change:**
+    - the model: `ComplexScriptFont` still reads null;
+    - East Asian text;
+    - Latin-only runs;
+    - runs that name their own complex-script font;
+    - loaded documents, which save as they were;
+    - a template run that states its own complex-script font, which keeps it.
+  - **Rule 5:** output changes only for built runs that mix `Font` with complex-script text. Arun's Word check is still to come.
+- **`ExtractText()` and `Paragraphs()` set text-box text apart from its anchor** (D-17b). Each text-box paragraph starts on its own line, and the anchor's text after the box starts on another. So "Body" with a box holding "BOXTEXT" reads `Body` and `BOXTEXT`; before, it read `BodyBOXTEXT`, which broke search indexing. Paragraphs without text boxes read exactly as before.
+- **`Document.ThemeXml` checks what you set** (D-13). The bytes must be well-formed XML whose root is `a:theme` in the DrawingML namespace. Anything else throws `ArgumentException` at the setter, so no file Word refuses is written. Null is still allowed, and a loaded file's theme is kept exactly as the file has it.
+- **`DocxReader.ExtractText()` honours `IncludeNotes` and `IncludeComments`** (D-16; both still off by default, so the output is unchanged unless set). The order is body, headers, footers, footnotes, endnotes, comments; Word's separator notes are skipped.
+
+### Documentation
+
+- **`TextFormat.Font`** says which slots it sets, and that since 2.5.0 it reaches Tamil and other complex-script text in runs you build (D-01). The README's Indic example uses `Font`.
+- **README, "Which call returns what"** (D-06, D-17): a table of what `ExtractText`, `Paragraphs`, `Tables`, `FormattedParagraphs` and `Document.Load` return, which `Include*` option each follows, and their relative cost. Each `Include*` option's doc comment says which calls follow it.
+- **README, "Which encrypted files open".**
+- **README:** "Read OpenDocument text (.odt)".
+- **The 2.4.1 entry below** said Conversion had "no change and no new release"; it was released at 2.4.1 with no code change (CF1).
+
+### Tests
+
+- **New group `OdtImport`** (20 checks, with an xUnit fact): styles, text properties, white space, lists and numbering, outline numbering, tables, frames, notes, comments, bookmarks, links and fields, tracked changes (accept and reject all included), page setup and sections, flat XML and templates, errors, limits, a fuzz check (mutated documents through the zip and flat paths give only `DocxFormatException` or `DocxSecurityLimitException`, and every loaded one saves and loads back), a save round trip, and a corpus check run when `CHUVADI_ODT_CORPUS` names a folder.
+- **Measured on LibreOffice's own test files** (sw/qa/extras odfimport and odfexport, 269 .odt/.fodt/.ott): 266 load and save; the 3 refused are two encrypted files and one malformed XML. Against LibreOffice's text export, 211 of 263 are identical and 235 within 5%; the rest are shapes' text (LibreOffice leaves it out), fields LibreOffice recalculates, and list labels in symbol fonts. Against LibreOffice's own .docx export, the effective formatting of 1,421 matched paragraphs (2,256 run positions) agrees on bold, italic, underline, strike, caps, position, hidden text and revisions everywhere, on colour, font and size in all but 13, and on paragraph alignment everywhere.
+- **New group `SmallItems250`** (18 checks, with an xUnit fact): Q16, D-16, the visible cells, `Paragraph.Add(Run)`, and the setter checks (D-02b, D-03).
+- **New group `SmallItems250b`** (16 checks, with an xUnit fact):
+  - D-01 (b): three checks, covering Latin text, an explicit font, `ComplexScript = false`, a theme font, loaded files and templates;
+  - D-17b: two checks;
+  - D-13: two checks;
+  - D-11: one check through a saved and reloaded file for each of the members the audit found unused (`Paragraph.NoteMark`, `ImageSpec.AsFloating`, `CommentCollection.RepliesTo`, `NumberingCollection.TryGetDefinition`, `StyleDefinition.RemoveConditional`, `TableBorders.NoBorders`, and `DocxExternalReference.SourcePart` and `.RelationshipType`); all are kept;
+  - S3: Standard encryption reported as not supported, and an AES-128/SHA-1 file opening.
+- **`SettingsTheme`:** the malformed-theme check now sets the bytes the way a loaded file does, since the setter refuses them (D-13).
+- **New group `DocumentProtection`** (8 checks, with an xUnit fact), for D-441. It covers:
+  - the legacy key: the standard's example, the matrix rule, truncation, empty and the byte rule;
+  - three full-hash vectors from a separate implementation, among them a Tamil password;
+  - the exact round trip, with `Mode` and `Enforced` for every value;
+  - protection without a password;
+  - `Protect()`'s hash being of Word's input and not the plain password;
+  - the Docs 2.4 form still checking;
+  - removal, replacement, the limits and the argument checks;
+  - all three passwords together.
+- **New group `WriteProtection`** (7 checks, with an xUnit fact), for D-437. It covers:
+  - Word's own hash for "test123", as a known-answer vector: only the element, from Arun's file;
+  - the exact round trip, including an attribute Docs doesn't know, kept first in settings.xml;
+  - `SetWriteProtection`, read-only recommended alone, removal and the argument checks;
+  - the newer attributes with SHA-1, SHA-256 and SHA-512;
+  - the spin-count bound, unknown hashes and bad base64;
+  - both passwords together.
+- **New group `OdtEncryption`** (15 checks, with an xUnit fact), for Q-ODT1:
+  - three files made with LibreOffice 24.2 from fictional text, one per kind, embedded as resources. Each holds a Tamil line and a picture, and each is checked with its password, a wrong password, no password and an empty one, and saved as .docx and read back;
+  - with a test-side encryptor written from the specification:
+    - AES-128, AES-192 and AES-256, both CBC and GCM;
+    - SHA-1 and SHA-256 start keys, and both checksums;
+    - wholesome with PBKDF2, and Argon2id at three settings;
+    - partly encrypted packages, and an encrypted picture;
+    - a Windows-1252 password, the faulty SHA-1 at every affected length, and the unnamed SHA-256 start key;
+  - every limit, before any work;
+  - "not supported" for four kinds of unknown name, and format errors for four kinds of damaged data;
+  - damage after the password, a disagreeing GCM IV, a changed GCM body, and a package encrypted twice.
+- **New xUnit class `OdfCryptoTests`** (94 tests): BLAKE2b, Argon2id, Blowfish (ECB and CFB-64, both ways) and the faulty SHA-1, against the independent implementations named above.
+- **`OdtImport`:** the encrypted-file check now expects `DocxPasswordRequiredException` without a password, and a format error naming the damage with one. The corpus pass counts encrypted files as refused, since it gives no password.
+- **New group `AttributeLimit`** (8 checks, with an xUnit fact), for D-S4:
+  - the presets and the exact boundary (1,000 loads, 1,001 is refused), with namespace declarations counted;
+  - the option both ways;
+  - every entry point: `DocxReader`'s three reads, `GetPlaceholders`, `Fill`, a header, the theme at `Load` and at `FormattedParagraphs`, and `LoadOdt`;
+  - a refusal of 1,000,000 attributes allocating under 64 MB;
+  - the counting rules (quoted `=`, comments and CDATA) and a UTF-16 part.
+
 ## 2.4.1 (2026-11-25)
 
 Security patch (D-406, D-410; Audit B's SEC-02). Files from anywhere are now safe to open with the default options: memory bombs are refused, deep nesting can no longer crash the process, and out of memory is no longer reported as a bad file. Very large documents from a trusted source open with the new `DocxReaderOptions.ForTrustedInput()`, which gives exactly the 2.4.0 limits.
@@ -38,7 +197,7 @@ Security patch (D-406, D-410; Audit B's SEC-02). Files from anywhere are now saf
 
 ### Effect on other packages
 
-- **Chuvadi.Docs.Conversion:** no change and no new release; it takes a loaded `Document`. Its own tests now check that every document the defaults admit converts on a 256 KB thread.
+- **Chuvadi.Docs.Conversion:** versioned with Docs at 2.4.1 (one `docs-v*` tag) with no Conversion code change; it takes a loaded `Document`. Its own tests now check that every document the defaults admit converts on a 256 KB thread. (This line said "no change and no new release" until 2.5.0; corrected, CF1.)
 - **Chuvadi.Layout.Docs:** it sets its own package, part, total, depth and element limits, so of the new defaults only the ratio (200:1) and `MaxNestingDepth` (64, or 32 from Layout's untrusted preset) reach it. Layout's tests are unchanged and pass.
 
 ### Tests

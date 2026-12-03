@@ -273,7 +273,6 @@ public sealed partial class ZipWriter : IDisposable, IAsyncDisposable
         _recs.Add(rec);
     }
 
-    internal bool CanSeekOutput => _canSeek;
 
     // ---- Finish -------------------------------------------------------------------
 

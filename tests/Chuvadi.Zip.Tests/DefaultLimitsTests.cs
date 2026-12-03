@@ -147,7 +147,7 @@ namespace Chuvadi.Zip.Tests
             try
             {
                 File.WriteAllText(Path.Combine(dir, "a.txt"), "old");
-                var ex = Assert.Throws<IOException>(() => data.ExtractTo(dir));
+                var ex = Assert.ThrowsAny<IOException>(() => data.ExtractTo(dir));
                 Assert.Contains("already exists", ex.Message);
                 Assert.Equal("old", File.ReadAllText(Path.Combine(dir, "a.txt")));
             }

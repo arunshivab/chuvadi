@@ -108,6 +108,12 @@ public sealed class DocTable
     }
 }
 
+/// <summary>One cell as Word shows it: the <see cref="TableCell"/>, the grid column it starts at, and the grid columns it covers.</summary>
+/// <param name="Cell">The cell (its content and formatting).</param>
+/// <param name="GridColumn">The 0-based grid column it starts at: its index in <see cref="TableRow.Cells"/>.</param>
+/// <param name="ColumnSpan">The grid columns it covers, merges included (at least 1).</param>
+public readonly record struct VisibleTableCell(TableCell Cell, int GridColumn, int ColumnSpan);
+
 /// <summary>One table row.</summary>
 public sealed class TableRow
 {
@@ -177,6 +183,7 @@ public sealed class TableRow
     {
         IsHeader = isHeader;
         _cells = cells;
+        for (int i = 0; i < cells.Length; i++) cells[i]?.Attach(this, i);
         _view = new LazyCells(this);
     }
 
@@ -184,7 +191,7 @@ public sealed class TableRow
     {
         IsHeader = isHeader;
         _cells = new TableCell?[columns];
-        for (int i = 0; i < columns; i++) _cells[i] = new TableCell();
+        for (int i = 0; i < columns; i++) (_cells[i] = new TableCell()).Attach(this, i);
         _view = new LazyCells(this);
     }
 
@@ -208,7 +215,59 @@ public sealed class TableRow
     internal TableCell CellAt(int i)
     {
         if (i < 0 || i >= _cells.Length) throw new ArgumentOutOfRangeException(nameof(i));
-        return _cells[i] ??= new TableCell();
+        if (_cells[i] is { } c) return c;
+        var created = new TableCell();
+        created.Attach(this, i);
+        return _cells[i] = created;
+    }
+
+    /// <summary>
+    /// The cells Word shows in this row, left to right, with the grid column each starts at and how many grid columns
+    /// it covers (D-429, plan item 80, VW01). <see cref="Cells"/> is indexed by grid column, so it also holds the
+    /// placeholder slots a merge covers; draw these instead and nothing appears twice.
+    /// <list type="bullet">
+    /// <item>Grid columns before <see cref="GridBefore"/> and after <see cref="GridAfter"/> hold no cell and are not listed
+    /// (nor are the missing trailing cells of a loaded ragged row, which are not written back either).</item>
+    /// <item>A cell's span is its <see cref="TableCell.ColumnSpan"/>, kept within the row.</item>
+    /// <item>A legacy <see cref="HorizontalMerge.Restart"/> cell also takes the <see cref="HorizontalMerge.Continue"/>
+    /// cells that follow it (each with its own span); a Continue cell with no Restart before it is listed as itself.</item>
+    /// <item>Vertical merges are not resolved here: a <see cref="VerticalMerge.Continue"/> cell is listed, and draws as part
+    /// of the Restart cell above it (its <see cref="TableCell.VerticalMerge"/> says so).</item>
+    /// </list>
+    /// The writer writes these cells (and each legacy Continue cell as its own <c>w:tc</c>, as the file had it), so a
+    /// saved and reloaded row gives the same list. Nothing is created or changed.
+    /// </summary>
+    public IReadOnlyList<VisibleTableCell> GetVisibleCells()
+    {
+        int columns = _cells.Length;
+        int col = Math.Clamp(GridBefore, 0, columns);
+        int end = columns - Math.Clamp(GridAfter, 0, columns - col);
+        for (int k = 0; k < OmittedTrailingCells && end > col && (_cells[end - 1]?.IsPristine ?? true); k++) end--;
+        var list = new List<VisibleTableCell>();
+        while (col < end)
+        {
+            var cell = CellAt(col);
+            int span = Math.Clamp(cell.ColumnSpan, 1, end - col);
+            if (cell.HorizontalMerge == Model.HorizontalMerge.Restart)
+            {
+                while (col + span < end && _cells[col + span]?.HorizontalMerge == Model.HorizontalMerge.Continue)
+                    span += Math.Clamp(_cells[col + span]!.ColumnSpan, 1, end - col - span);
+            }
+            list.Add(new VisibleTableCell(cell, col, span));
+            col += span;
+        }
+        return list;
+    }
+
+    /// <summary>True when grid column <paramref name="index"/> lies inside a visible cell that starts further left.</summary>
+    internal bool IsCoveredAt(int index)
+    {
+        foreach (var v in GetVisibleCells())
+        {
+            if (index < v.GridColumn) return false;
+            if (index < v.GridColumn + v.ColumnSpan) return index > v.GridColumn;
+        }
+        return false;
     }
 
     /// <summary>Applies a background shade (6-digit hex, no '#') to every cell in the row.</summary>
@@ -233,13 +292,33 @@ public sealed class TableCell
 
     public List<Paragraph> Paragraphs { get; } = new();
 
+    private TableRow? _row;
+    private int _gridColumn;
+
+    internal void Attach(TableRow row, int gridColumn)
+    {
+        _row = row;
+        _gridColumn = gridColumn;
+    }
+
+    /// <summary>
+    /// True when this grid slot is covered by a cell further left in its row: by that cell's <see cref="ColumnSpan"/>, or
+    /// as a legacy <see cref="HorizontalMerge.Continue"/> that joins a Restart cell (D-429, plan item 80). Word draws
+    /// nothing of its own here, and the writer does not write it. Computed from the row as it is now, so it follows any
+    /// change to the spans. False for a cell that is drawn, for the GridBefore/GridAfter slots (no cell at all: see
+    /// <see cref="TableRow.GetVisibleCells"/>), and for a cell that belongs to no row. A vertically merged Continue cell
+    /// is not "covered" here; its <see cref="VerticalMerge"/> says it draws as part of the cell above.
+    /// </summary>
+    public bool IsCovered => _row is not null && _row.IsCoveredAt(_gridColumn);
+
     internal bool RemoveTableInternal(DocTable t) => _nested.RemoveAll(e => ReferenceEquals(e.Table, t)) > 0;
 
     /// <summary>How many grid columns this cell spans (default 1).</summary>
     public int ColumnSpan { get; set; } = 1;
 
+    private string? _shadeHexV;
     /// <summary>Background fill as 6-digit hex without '#' — shortcut for a plain <see cref="Shading"/>. Null = none.</summary>
-    public string? ShadeHex { get; set; }
+    public string? ShadeHex { get => _shadeHexV; set => _shadeHexV = Internal.ValueChecks.WordColor(value, nameof(ShadeHex)); }
 
     /// <summary>Full cell shading (pattern, colors). Takes precedence over <see cref="ShadeHex"/>.</summary>
     public Shading? Shading { get; set; }

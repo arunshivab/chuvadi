@@ -8,7 +8,10 @@ Pure-BCL zip library for .NET 10. No NuGet dependencies, no temporary files, no 
 - **WinZip AES** encryption: AES-128/192/256, AE-1 and AE-2, read and write
 - Legacy **ZipCrypto** read (writing it is deliberately refused: it is broken)
 - **Zip-slip protection**, symlink policy, link-escape checks on extraction
-- **Zip-bomb limits** (entry count, entry/total size, compression ratio, depth, name length, central-directory size) enforced on the bytes actually produced, with documented exceptions
+- **Zip-bomb limits** (entry count, entry/total size, compression ratio per entry and in total, depth, name length, central-directory size) enforced on the bytes actually produced, with documented exceptions
+- **LZMA** (zip method 14) read, and a public `LzmaDecoderStream` for raw LZMA (since 1.1.0)
+- **Gzip** (`GzipReader`, `GzipDecoderStream`) and **`.tar.gz`**: our own reader; every member's CRC-32 and size checked, truncation reported, header fields, member count and output capped, with the `Untrusted` limits by default (since 1.1.0)
+- **Tar** (`TarArchiveReader`): forward-only list, read and extract of V7, ustar, GNU and pax, with checksums verified and the same path protection; `.tar.gz` and `.tgz` open the same way (since 1.1.0)
 - Lying-header, overlapping-entry and local/central name-mismatch detection
 - CRC-32 and AES authentication verified on every read
 - `CancellationToken` on every long-running path
@@ -42,5 +45,7 @@ reader.ExtractTo(@"C:\out");
 @"C:\work".ZipDirectory("work.zip");
 "work.zip".ExtractTo(@"C:\restore");
 ```
+
+7z and RAR 5 archives can be listed (not extracted) with the separate packages `Chuvadi.Zip.SevenZip` and `Chuvadi.Zip.Rar`.
 
 See `docs/Chuvadi.Zip` in the repository for the full guide, the security model and interoperability results.

@@ -45,7 +45,7 @@ public sealed class ZipEntryInfo
     public uint Crc32 { get; internal set; }
     /// <summary>Raw compression method code actually applied to the data (AES wrapper resolved).</summary>
     public ushort RawMethod { get; internal set; }
-    /// <summary>Compression method; may be an undefined value for unsupported methods - see <see cref="IsSupported"/>.</summary>
+    /// <summary>Compression method; may be an undefined value for unsupported methods and for LZMA (method 14, read-only: see <see cref="RawMethod"/>) - see <see cref="IsSupported"/>.</summary>
     public ZipCompressionMethod CompressionMethod => (ZipCompressionMethod)RawMethod;
     /// <summary>Encryption of this entry.</summary>
     public ZipEncryption Encryption { get; internal set; }
@@ -56,7 +56,7 @@ public sealed class ZipEntryInfo
     /// <summary>True when the entry uses Zip64 fields.</summary>
     public bool IsZip64 { get; internal set; }
     /// <summary>True when this library can read the entry's compression and encryption scheme.</summary>
-    public bool IsSupported => (RawMethod == 0 || RawMethod == 8) && (Flags & ZipFormat.FlagStrongEncryption) == 0;
+    public bool IsSupported => (RawMethod == 0 || RawMethod == 8 || RawMethod == ZipFormat.MethodLzma) && (Flags & ZipFormat.FlagStrongEncryption) == 0;
     /// <summary>True for directory entries.</summary>
     public bool IsDirectory { get; internal set; }
     /// <summary>Last modification time (zone from the extended timestamp when present, else DOS local time).</summary>

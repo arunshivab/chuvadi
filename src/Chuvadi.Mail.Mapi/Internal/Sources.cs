@@ -1,0 +1,100 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+
+namespace Chuvadi.Mail.Mapi.Internal;
+
+/// <summary>State shared by a message and every message nested in it.</summary>
+internal sealed class ReadContext
+{
+    public MapiReaderOptions Options { get; }
+    public object Gate { get; } = new();
+    private int _totalAttachments;
+
+    public ReadContext(MapiReaderOptions options) => Options = options;
+
+    /// <summary>Counts attachments across the whole tree against <see cref="MapiReaderOptions.MaxTotalAttachments"/>.</summary>
+    public void CountAttachments(int count, string? storagePath)
+    {
+        lock (Gate)
+        {
+            _totalAttachments += count;
+            if (Options.MaxTotalAttachments is int max && _totalAttachments > max)
+                throw new MapiLimitExceededException(MapiLimit.TotalAttachments, max, _totalAttachments,
+                    $"The message and the messages nested in it have {_totalAttachments} attachments, over the limit of {max}.", storagePath);
+        }
+    }
+
+    public void CheckNesting(int depth, string? storagePath)
+    {
+        if (Options.MaxNestingDepth is int max && depth > max)
+            throw new MapiLimitExceededException(MapiLimit.NestingDepth, max, depth,
+                $"An embedded message is nested {depth} levels deep, over the limit of {max}.", storagePath);
+    }
+}
+
+/// <summary>Values a container holds outside its property lists (TNEF legacy attributes), used only when the
+/// properties lack them (approved T2 and T3). Null members mean "not stored".</summary>
+internal sealed class LegacyMessageValues
+{
+    public string? Subject { get; init; }
+    public string? MessageClass { get; init; }
+    public MapiAddress? From { get; init; }
+    public DateTimeOffset? SentTime { get; init; }
+    public DateTimeOffset? ReceivedTime { get; init; }
+    public DateTimeOffset? LastModificationTime { get; init; }
+    public MapiImportance? Importance { get; init; }
+    public MapiMessageFlags? Flags { get; init; }
+    public Func<CancellationToken, string?>? TextBody { get; init; }
+}
+
+internal sealed class LegacyAttachmentValues
+{
+    public string? FileName { get; init; }
+    public DateTimeOffset? CreationTime { get; init; }
+    public DateTimeOffset? LastModificationTime { get; init; }
+    public int? RenderingPosition { get; init; }
+    /// <summary>attAttachRendData AttachType: 1 file, 2 OLE.</summary>
+    public int? RendAttachType { get; init; }
+    public bool HasData { get; init; }
+}
+
+/// <summary>A container's view of one message.</summary>
+internal abstract class MessageSource
+{
+    public abstract MapiFileFormat Format { get; }
+    public abstract MapiPropertyBag Properties { get; }
+    public abstract IReadOnlyList<MapiPropertyBag> RecipientBags { get; }
+    public abstract IReadOnlyList<AttachmentSource> Attachments { get; }
+    public virtual LegacyMessageValues? Legacy => null;
+    public virtual IReadOnlyList<MapiTnefAttribute>? TnefAttributes => null;
+    public virtual ushort? TnefKey => null;
+    public virtual bool HasTrailingData => false;
+    /// <summary>The storage path of this message inside the file ("/" for the top message).</summary>
+    public abstract string Path { get; }
+}
+
+/// <summary>A container's view of one attachment.</summary>
+internal abstract class AttachmentSource
+{
+    public abstract MapiPropertyBag Properties { get; }
+    public virtual LegacyAttachmentValues? Legacy => null;
+    public virtual IReadOnlyList<MapiTnefAttribute>? TnefAttributes => null;
+    public abstract string Path { get; }
+
+    /// <summary>The length of the stored data, without reading it; null if there is none.</summary>
+    public abstract long? DataLength { get; }
+
+    /// <summary>The attachment's data bytes (by-value data, or the stored bytes of an OLE object), bounded by
+    /// <see cref="MapiReaderOptions.MaxAttachmentBytes"/>.</summary>
+    public abstract byte[] ReadData(CancellationToken cancellationToken);
+
+    /// <summary>True when the stored data holds an attached message.</summary>
+    public abstract bool HasEmbeddedMessage { get; }
+
+    /// <summary>Opens the attached message, one level deeper.</summary>
+    public abstract MessageSource OpenEmbedded(ReadContext context, int depth, CancellationToken cancellationToken);
+
+    /// <summary>For an OLE storage object, its entries; null when the attachment holds no storage.</summary>
+    public virtual IReadOnlyList<MapiStorageEntry>? OleStorageEntries(CancellationToken cancellationToken) => null;
+}

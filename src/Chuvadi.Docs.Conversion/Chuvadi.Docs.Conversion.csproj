@@ -18,7 +18,7 @@
     <Description>Conversions for Chuvadi.Docs documents: plain text, Markdown (CommonMark with GFM tables, task lists and strikethrough) and HTML, both ways, plus a self-contained HTML preview. Markdown and HTML are parsed with Chuvadi.Markup; HTML input is sanitized with its allowlist sanitizer before it is mapped to the document model. Pure BCL; depends only on Chuvadi.Docs and Chuvadi.Markup.</Description>
     <Authors>Arun</Authors>
     <Company>Chuvadi</Company>
-    <Version>2.4.1</Version>
+    <Version>2.5.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -37,6 +37,13 @@
   <ItemGroup>
     <ProjectReference Include="..\Chuvadi.Docs\Chuvadi.Docs.csproj" />
     <ProjectReference Include="..\Chuvadi.Markup\Chuvadi.Markup.csproj" />
+  </ItemGroup>
+
+  <!-- The shared RTF tokenizer (Docs chat, D-429), source-linked as Chuvadi.Docs links shared/: one lexer for
+       Docs.Conversion's RTF import and Chuvadi.Mail. Internal; the DLL stays a single zero-dependency assembly. -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\Rtf\*.cs"
+             Link="Shared\Rtf\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

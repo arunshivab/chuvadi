@@ -353,11 +353,11 @@ internal static class FormulaPrintTest
             using var r2 = XlsxReader.Open(pPath, new XlsxReaderOptions { CancellationToken = cts.Token });
             cts.Cancel();
             Throws<OperationCanceledException>(() => r2.Sheet(1).ReadLayout(), "token cancelled after open");
-            Throws<InvalidDataException>(() =>
+            Throws<XlsxLimitExceededException>(() =>
             {
                 using var r3 = XlsxReader.Open(pPath, new XlsxReaderOptions { MaxPartBytes = 100 });
                 r3.Sheet(1).ReadLayout();
-            }, "part limit");
+            }, "part limit (XlsxLimitExceededException since 2.3.0, NEW-B)");
         });
 
         Check("model: Sheet.GetEffectiveStyle (cell, row, column) without creating cells", () =>

@@ -29,6 +29,7 @@ internal sealed class WorkbookWriteState
         // the IDs are stable for the lifetime of the workbook.
         DefaultDateStyleId      = styles.GetCellXfId(new CellStyleBuilder().Format(options.DefaultDateFormat).Build());
         DefaultDateTimeStyleId  = styles.GetCellXfId(new CellStyleBuilder().Format(options.DefaultDateTimeFormat).Build());
+        DefaultTimeStyleId      = styles.GetCellXfId(new CellStyleBuilder().Format(options.DefaultTimeFormat).Build());
         DefaultTimeSpanStyleId  = styles.GetCellXfId(new CellStyleBuilder().Format(options.DefaultTimeSpanFormat).Build());
 
         // Hyperlink default style — blue underlined text. Matches Excel's "Hyperlink" cellStyle.
@@ -47,6 +48,9 @@ internal sealed class WorkbookWriteState
 
     /// <summary>cellXf id for the "date + time" default style ("yyyy-mm-dd hh:mm:ss" by default).</summary>
     public int DefaultDateTimeStyleId { get; }
+
+    /// <summary>cellXf id for time-only values ("hh:mm:ss" by default): TimeOnly, and dates on 30 Dec 1899.</summary>
+    public int DefaultTimeStyleId { get; }
 
     /// <summary>cellXf id for the "timespan" default style ("[h]:mm:ss" by default).</summary>
     public int DefaultTimeSpanStyleId { get; }

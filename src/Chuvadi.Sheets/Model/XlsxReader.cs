@@ -77,9 +77,9 @@ public sealed class XlsxReader : IDisposable
     internal ChartSheet ReadChartSheetCore(SheetInfo info, bool eager, bool loadImages)
     {
         _options.CancellationToken.ThrowIfCancellationRequested();
-        var collector = new SheetLayoutCollector(StyleTable);
+        var collector = new SheetLayoutCollector(StyleTable, TreeBudget);
         using (var stream = OpenPartLimited(info.PartUri))
-        using (var xml = XmlReader.Create(stream, new XmlReaderSettings { IgnoreWhitespace = false, IgnoreComments = true, CloseInput = false, DtdProcessing = DtdProcessing.Prohibit }))
+        using (var xml = XmlTreeBudget.Open(stream, new XmlReaderSettings { IgnoreWhitespace = false, IgnoreComments = true, CloseInput = false, DtdProcessing = DtdProcessing.Prohibit }, info.PartUri, TreeBudget))
         {
             while (xml.Read())
             {
@@ -122,6 +122,13 @@ public sealed class XlsxReader : IDisposable
     /// of the sheet Excel opens on (&lt;workbookView activeTab&gt;); 0 when not stated.
     /// </summary>
     public int ActiveTab { get; }
+
+    /// <summary>
+    /// 2.3.0 (D-437): the workbook's password to modify and "read-only recommended" setting (&lt;fileSharing&gt;), as
+    /// the file has it; null when the file has none. Reading never needs the password: check one with
+    /// <see cref="WriteProtection.Matches"/>.
+    /// </summary>
+    public WriteProtection? WriteProtection { get; }
 
     /// <summary>
     /// True when the workbook is ISO/IEC 29500 Strict (its workbook part uses the
@@ -184,6 +191,7 @@ public sealed class XlsxReader : IDisposable
         DefinedNames = wb.DefinedNames;
         HasMacros = hasMacros;
         ActiveTab = wb.ActiveTab ?? 0;
+        WriteProtection = wb.WriteProtection;
         IsStrict = wb.Strict;
         ChartSheets = wb.ChartSheets;
     }
@@ -286,6 +294,19 @@ public sealed class XlsxReader : IDisposable
                     throw new XlsxLimitExceededException("MaxSpinCount", ex.Allowed, ex.Actual,
                         "the encrypted file's key-derivation spin count is higher than allowed.");
                 }
+                catch (InvalidDataException ex) when (Chuvadi.Internal.Crypto.PackageEncryption.IsNotSupported(ex))
+                {
+                    // 2.3.0 (F1, D-436; shared S3 in train-base 5): a clear "not supported", not a wrong password.
+                    throw new XlsxFormatException(
+                        "The workbook is password-protected with encryption Chuvadi.Sheets doesn't read: " + ex.Message
+                        + " Agile encryption (Excel 2010 and later, AES with SHA-1 to SHA-512) is read; open the file in Excel"
+                        + " and save it again with a password, or without one.", ex);
+                }
+                catch (InvalidDataException ex)
+                {
+                    // 2.3.0: a damaged EncryptionInfo, or a declared size the data can't hold (shared S2, S3).
+                    throw new XlsxFormatException("The file is not a valid xlsx workbook: its encryption header is damaged: " + ex.Message, ex);
+                }
                 catch (Chuvadi.Internal.Crypto.PackagePasswordException) when (ct.IsCancellationRequested)
                 {
                     // The container reader wraps read errors; a cancel is not a password problem.
@@ -308,7 +329,7 @@ public sealed class XlsxReader : IDisposable
                 ct.ThrowIfCancellationRequested();
             }
 
-            var budget = new ReadBudget(options.MaxTotalUncompressedBytes);
+            var budget = new ReadBudget(options.MaxTotalUncompressedBytes) { Xml = new XmlTreeBudget(options) };
             if (options.HasPackageLimits)
             {
                 var checkedStream = PackageGuard.Check(source, options, budget);
@@ -409,6 +430,15 @@ public sealed class XlsxReader : IDisposable
     internal Stream OpenSheetPart(SheetInfo info)
         => Limit(OpenRequiredPart(_package, info.PartUri), info.PartUri, _options, _budget);
 
+    /// <summary>The decompressed size the zip declares for a sheet part (-1 when it isn't in the zip). .NET's zip
+    /// reader never returns more bytes than an entry declares, so this bounds what reading the part can give.</summary>
+    internal long SheetPartDeclaredLength(SheetInfo info) => _package.EntryLength(info.PartUri);
+
+    /// <summary>Opens the sheet part again for the SEC-01 pre-count, against its own budget (so the count does not use up
+    /// the load's <see cref="XlsxReaderOptions.MaxTotalUncompressedBytes"/>), still within MaxPartBytes.</summary>
+    internal Stream OpenSheetPartForCount(SheetInfo info, ReadBudget budget)
+        => Limit(OpenRequiredPart(_package, info.PartUri), info.PartUri, _options, budget);
+
     /// <summary>
     /// Opens a part the workbook cannot do without (the workbook part, a worksheet part). A part
     /// that is neither in the zip nor declared is a malformed file (2.0.2, G2): XlsxFormatException
@@ -421,6 +451,9 @@ public sealed class XlsxReader : IDisposable
     }
 
     /// <summary>Opens any part, counted against the configured limits. Caller disposes.</summary>
+    /// <summary>2.3.0 (F2): the load's element and attribute budget for parts built into trees.</summary>
+    internal XmlTreeBudget? TreeBudget => _budget.Xml;
+
     internal Stream OpenPartLimited(string partUri) => Limit(_package.OpenPart(partUri), partUri, _options, _budget);
 
     /// <summary>The relationships of a part (targets as stored, relative to the part).</summary>
@@ -447,7 +480,7 @@ public sealed class XlsxReader : IDisposable
                 if (part.Uri.EndsWith("/sharedStrings.xml", StringComparison.OrdinalIgnoreCase)) { uri = part.Uri; break; }
         if (uri is null) return Array.Empty<string>();
         using var s = Limit(pkg.OpenPart(uri), uri, options, budget);
-        return SharedStringReader.Read(s, options.CancellationToken, out rich);
+        return SharedStringReader.Read(s, options.CancellationToken, out rich, budget.Xml, uri);
     }
 
     /// <summary>
@@ -475,7 +508,7 @@ public sealed class XlsxReader : IDisposable
         else
         {
             using var s = Limit(pkg.OpenPart(stylesUri), stylesUri, options, budget);
-            table = StyleTableParser.ParseStyles(s);
+            table = StyleTableParser.ParseStyles(s, budget.Xml);
         }
 
         var themeUri = FindWorkbookRelatedPart(pkg, workbookUri, "/theme");
@@ -484,7 +517,7 @@ public sealed class XlsxReader : IDisposable
             try
             {
                 using var s = Limit(pkg.OpenPart(themeUri), themeUri, options, budget);
-                table.Theme = StyleTableParser.ParseTheme(s);
+                table.Theme = StyleTableParser.ParseTheme(s, budget.Xml);
             }
             catch (Exception ex) when (!options.StrictXml && ex is XmlException or XlsxFormatException)
             {
@@ -526,6 +559,7 @@ public sealed class XlsxReader : IDisposable
         public readonly List<DefinedNameInfo> DefinedNames = new();
         public bool Date1904;
         public int? ActiveTab;
+        public WriteProtection? WriteProtection;
         public bool Strict;
     }
 
@@ -545,7 +579,7 @@ public sealed class XlsxReader : IDisposable
         var info = new WorkbookPartInfo();
         int sheetPosition = 0;   // position among ALL <sheet> elements (localSheetId refers to this)
         using (var s = Limit(OpenRequiredPart(pkg, workbookUri), workbookUri, options, budget))
-        using (var r = XmlReader.Create(s, new XmlReaderSettings { IgnoreWhitespace = true, IgnoreComments = true, CloseInput = false, DtdProcessing = DtdProcessing.Prohibit }))
+        using (var r = XmlTreeBudget.Open(s, new XmlReaderSettings { IgnoreWhitespace = true, IgnoreComments = true, CloseInput = false, DtdProcessing = DtdProcessing.Prohibit }, workbookUri, budget.Xml))
         {
             bool rootSeen = false;
             while (r.Read())
@@ -572,6 +606,26 @@ public sealed class XlsxReader : IDisposable
                     case "workbookPr":
                         info.Date1904 = r.GetAttribute("date1904") is "1" or "true";
                         break;
+                    case "fileSharing" when info.WriteProtection is null:
+                    {
+                        // 2.3.0 (D-437): kept exactly as written; the typed values are read leniently.
+                        var ro = r.GetAttribute("readOnlyRecommended");
+                        var spin = r.GetAttribute("spinCount");
+                        info.WriteProtection = new WriteProtection
+                        {
+                            RawReadOnlyRecommended = ro,
+                            ReadOnlyRecommended = ro is "1" or "true",
+                            UserName = r.GetAttribute("userName"),
+                            ReservationPassword = r.GetAttribute("reservationPassword"),
+                            AlgorithmName = r.GetAttribute("algorithmName"),
+                            HashValue = r.GetAttribute("hashValue"),
+                            SaltValue = r.GetAttribute("saltValue"),
+                            RawSpinCount = spin,
+                            SpinCount = int.TryParse(spin, System.Globalization.NumberStyles.None,
+                                System.Globalization.CultureInfo.InvariantCulture, out var sc) ? sc : null,
+                        };
+                        break;
+                    }
                     case "sheet":
                     {
                         int position = sheetPosition++;
@@ -761,11 +815,11 @@ public sealed class SheetReader
 
     private SheetLayoutInfo ReadLayoutCore()
     {
-        var collector = new SheetLayoutCollector(_book.StyleTable);
+        var collector = new SheetLayoutCollector(_book.StyleTable, _book.TreeBudget);
         var ct = _book.Options.CancellationToken;
         ct.ThrowIfCancellationRequested();
         using (var stream = _book.OpenSheetPart(_info))
-        using (var xml = XmlReader.Create(stream, new XmlReaderSettings { IgnoreWhitespace = false, IgnoreComments = true, CloseInput = false, DtdProcessing = DtdProcessing.Prohibit }))
+        using (var xml = XmlTreeBudget.Open(stream, new XmlReaderSettings { IgnoreWhitespace = false, IgnoreComments = true, CloseInput = false, DtdProcessing = DtdProcessing.Prohibit }, _info.PartUri, _book.TreeBudget))
         {
             int n = 0;
             while (xml.Read())
@@ -981,12 +1035,12 @@ internal sealed class RowEnumerator : IEnumerator<RowReader>
         _layout = layout;
         _book = sheet.Book;
         _stream = _book.OpenSheetPart(sheet.Info);
-        _xml = XmlReader.Create(_stream, new XmlReaderSettings
+        _xml = XmlTreeBudget.Open(_stream, new XmlReaderSettings
         {
             IgnoreWhitespace = false,
             IgnoreComments = true,
             CloseInput = false,
-        });
+        }, sheet.Info.PartUri, _book.TreeBudget);
         _autoDetectDates = _book.Options.AutoDetectDates;
         _ct = _book.Options.CancellationToken;
         _maxRows = _book.Options.MaxRowsPerSheet ?? long.MaxValue;

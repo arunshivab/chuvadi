@@ -473,9 +473,12 @@ public sealed partial class DocxReader : IDisposable
 
     /// <summary>
     /// All text — paragraphs and table cells from body, headers, and footers
-    /// (when <see cref="DocxReaderOptions.IncludeHeadersAndFooters"/> is true),
-    /// newline-separated. Observes the token given to
-    /// <see cref="Open(Stream, string?, DocxReaderOptions?, CancellationToken)"/> (since 2.1.0).
+    /// (when <see cref="DocxReaderOptions.IncludeHeadersAndFooters"/> is true), then the footnotes and endnotes
+    /// (when <see cref="DocxReaderOptions.IncludeNotes"/> is true) and the comments (when
+    /// <see cref="DocxReaderOptions.IncludeComments"/> is true; both since 2.5.0, D-16) — the order of
+    /// <see cref="FormattedParagraphs()"/> — newline-separated. Word's separator notes are left out. A notes or comments
+    /// part that is not well-formed reads as blank and is listed in <see cref="SkippedParts"/>, as a header is. Observes
+    /// the token given to <see cref="Open(Stream, string?, DocxReaderOptions?, CancellationToken)"/> (since 2.1.0).
     /// </summary>
     public string ExtractText() => ExtractText(CancellationToken.None);
 
@@ -504,12 +507,34 @@ public sealed partial class DocxReader : IDisposable
                 });
                 foreach (var text in part) sb.Append(text);
             }
+            // D-16: the footnotes, endnotes and comments when asked for, after the headers and footers.
+            foreach (var uri in StoryOrder())
+            {
+                var part = ReadOptionalPart(uri, u =>
+                {
+                    var one = new StringBuilder();
+                    AppendTextFromPart(u, one, ct, budget);
+                    return new[] { one.ToString() };
+                });
+                foreach (var text in part) sb.Append(text);
+            }
             return sb.ToString();
         }
         catch (Exception ex) when (!DocxErrors.IsContract(ex))
         {
             throw DocxErrors.Wrap(ex, DocxErrors.ReadMessage);
         }
+    }
+
+    /// <summary>The footnotes, endnotes and comments parts, as the options ask (the parts the document relates).</summary>
+    private IEnumerable<string> StoryOrder()
+    {
+        if (_options.IncludeNotes)
+        {
+            if (RelatedPart("/footnotes") is { } f) yield return f;
+            if (RelatedPart("/endnotes") is { } e) yield return e;
+        }
+        if (_options.IncludeComments && RelatedPart("/comments") is { } c) yield return c;
     }
 
     /// <summary>Body, then headers and footers when enabled.</summary>
@@ -583,6 +608,12 @@ public sealed partial class DocxReader : IDisposable
         {
             if (r.NodeType == XmlNodeType.Element && r.NamespaceURI == DocumentSerializer.W)
             {
+                // Word's separator and continuation notes hold no text of the document's.
+                if ((r.LocalName is "footnote" or "endnote") && r.GetAttribute("type", DocumentSerializer.W) is { } noteType && noteType != "normal")
+                {
+                    r.Skip();
+                    continue;
+                }
                 if (r.LocalName == "tbl")
                 {
                     string[][] grid;
@@ -613,8 +644,20 @@ public sealed partial class DocxReader : IDisposable
         var sb = new StringBuilder();
         string style = "Normal";
         if (!sub.Read()) return new ParagraphInfo(string.Empty, style);
+        int rootDepth = sub.Depth;
+        // D-17b (2.5.0): a text box's paragraphs are inside the anchor paragraph (w:txbxContent). Each one is set apart
+        // from the text around it by a line break, so "Body" and a box holding "BOXTEXT" read "Body\nBOXTEXT", not
+        // "BodyBOXTEXT". pendingBreak: a nested paragraph ended, so the next text starts on a new line.
+        bool pendingBreak = false;
+        void Separate()
+        {
+            if (sb.Length > 0 && sb[^1] != '\n') sb.Append('\n');
+            pendingBreak = false;
+        }
         while (!sub.EOF)
         {
+            if (sub.NodeType == XmlNodeType.EndElement && sub.Depth > rootDepth && sub.LocalName == "p" && sub.NamespaceURI == DocumentSerializer.W)
+                pendingBreak = true;
             if (DocumentLoader.IsAlternateRepresentation(sub) || IsRemovedContent(sub))
             {
                 sub.Skip(); // duplicate (mc:Fallback) or moved-away/deleted content
@@ -622,6 +665,12 @@ public sealed partial class DocxReader : IDisposable
             }
             if (sub.NodeType == XmlNodeType.Element && sub.NamespaceURI == DocumentSerializer.W)
             {
+                if (sub.LocalName == "p" && sub.Depth > rootDepth)
+                {
+                    Separate(); // a text-box paragraph starts on its own line
+                    if (sub.IsEmptyElement) pendingBreak = true;
+                }
+                else if (pendingBreak && sub.LocalName is "t" or "br" or "cr" or "tab" or "ptab" or "noBreakHyphen" or "softHyphen") Separate();
                 switch (sub.LocalName)
                 {
                     case "pPr":
@@ -809,7 +858,7 @@ public sealed partial class DocxReader : IDisposable
     }
 
     private XmlReader CreateXml(Stream s, string partUri, CancellationToken ct, ElementBudget? budget)
-        => GuardedXmlReader.Create(s, _options.MaxXmlDepth, budget, ct, partUri);
+        => GuardedXmlReader.Create(s, _options.MaxXmlDepth, _options.MaxAttributesPerElement, budget, ct, partUri);
 
     private void EnsureNotDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 

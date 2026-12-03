@@ -43,7 +43,8 @@ public sealed class XlsxReaderOptions
     /// <summary>
     /// Maximum DECOMPRESSED size, in bytes, permitted for any single package part
     /// (sheet XML, shared strings, styles, workbook.xml). Exceeding the limit throws
-    /// <see cref="System.IO.InvalidDataException"/> (it becomes <see cref="XlsxLimitExceededException"/> in 3.0).
+    /// <see cref="XlsxLimitExceededException"/> ("MaxPartBytes") since 2.3.0, as every other limit does (it was a bare
+    /// <see cref="System.IO.InvalidDataException"/>, which a caller could take for a damaged file).
     /// Protects against decompression bombs — a tiny xlsx can legally inflate to gigabytes.
     /// Default 256 MB (since 2.2.1; null, unlimited, before). Null = unlimited.
     /// </summary>
@@ -64,7 +65,7 @@ public sealed class XlsxReaderOptions
     /// <summary>
     /// Maximum number of &lt;row&gt; elements read from any one sheet. Reading row
     /// <c>MaxRowsPerSheet + 1</c> throws <see cref="XlsxLimitExceededException"/>
-    /// (<see cref="XlsxLimitExceededException.LimitName"/> = "MaxRowsPerSheet"). Default 1,048,576, Excel's
+    /// (<see cref="SpreadsheetLimitExceededException.LimitName"/> = "MaxRowsPerSheet"). Default 1,048,576, Excel's
     /// maximum (since 2.2.1; unlimited before). Null = unlimited.
     /// </summary>
     public int? MaxRowsPerSheet { get; set; } = DefaultMaxRowsPerSheet;
@@ -73,7 +74,9 @@ public sealed class XlsxReaderOptions
     /// 2.2.1: maximum number of cells <see cref="Workbook.Load(string, string?, XlsxReaderOptions?)"/> keeps in memory
     /// for the whole workbook, counted as it reads, so a file that would need gigabytes stops early. Reading cell
     /// <c>MaxCells + 1</c> throws <see cref="XlsxLimitExceededException"/> ("MaxCells"). Default 4,000,000 (a loaded
-    /// cell takes about 127 to 155 bytes, depending on its value, so about 500 to 620 MB of model). The streaming <see cref="XlsxReader"/> keeps constant memory, so this limit does not apply to
+    /// cell takes about 127 to 155 bytes, depending on its value, so about 500 to 620 MB of model). Since 2.3.0 a workbook
+    /// whose sheet XML could hold more cells than this is counted first, in one pass with flat memory, so one over the
+    /// limit is refused before any cell is kept (a 6-million-cell file: 2 s and 183 MB, where 2.2.1 took 4 s and 699 MB). The streaming <see cref="XlsxReader"/> keeps constant memory, so this limit does not apply to
     /// it (<see cref="MaxRowsPerSheet"/> still does). For a larger trusted workbook, stream it, or raise this limit or
     /// use <see cref="ForTrustedInput"/>. Null = unlimited.
     /// </summary>
@@ -87,6 +90,63 @@ public sealed class XlsxReaderOptions
         }
     }
     private long? _maxCells = DefaultMaxCells;
+
+    /// <summary>
+    /// 2.3.0: the most XML elements one load builds into trees: styles, the theme, drawings, charts and the sheet
+    /// extras kept as elements (views, conditional formats, data validations, extensions). One budget for the whole
+    /// load, as Chuvadi.Docs' and Chuvadi.Slides' <c>MaxElements</c>. A tree element takes about 64 bytes. Parts read in
+    /// one pass (sheet data, shared strings, comments) are not counted: <see cref="MaxCells"/> and the size limits bound
+    /// them. Exceeding it throws <see cref="XlsxLimitExceededException"/> ("MaxElements"). Default 2,000,000. Null =
+    /// unlimited.
+    /// </summary>
+    public long? MaxElements
+    {
+        get => _maxElements;
+        set
+        {
+            if (value is <= 0) throw new System.ArgumentOutOfRangeException(nameof(value), value, "MaxElements must be positive, or null for no limit.");
+            _maxElements = value;
+        }
+    }
+    private long? _maxElements = DefaultMaxElements;
+
+    /// <summary>
+    /// 2.3.0: the most XML attributes (namespace declarations included) in the parts one load builds into trees, the
+    /// same parts as <see cref="MaxElements"/>; the family's name for the total (Chuvadi.Slides' <c>MaxAttributes</c>).
+    /// An attribute takes about 80 bytes in a tree. Exceeding it throws <see cref="XlsxLimitExceededException"/>
+    /// ("MaxAttributes"). Default 4,000,000. Null = unlimited.
+    /// </summary>
+    public long? MaxAttributes
+    {
+        get => _maxAttributes;
+        set
+        {
+            if (value is <= 0) throw new System.ArgumentOutOfRangeException(nameof(value), value, "MaxAttributes must be positive, or null for no limit.");
+            _maxAttributes = value;
+        }
+    }
+    private long? _maxAttributes = DefaultMaxAttributes;
+
+    /// <summary>
+    /// 2.3.0: the most attributes (namespace declarations included) on one start tag in any XML part the reader opens
+    /// (the sheets, shared strings, styles, drawings, charts, comments, the workbook part, and .ods content). The runtime
+    /// XML reader holds every attribute of a start tag before anyone can count them (one tag with 3,000,000 attributes
+    /// costs about 1 GB), so this is counted on the part's raw text by Chuvadi's shared reader, before the tag reaches the
+    /// XML reader. With it set, a part whose XML declaration names an encoding other than UTF-8 or UTF-16 is also
+    /// refused, as the package format requires. The family's name and default (Chuvadi.Docs, Chuvadi.Slides; D-436): real
+    /// files stay under a few dozen. Exceeding it throws <see cref="XlsxLimitExceededException"/>
+    /// ("MaxAttributesPerElement"). Default 1,000. Null = not counted (and the encoding check is off).
+    /// </summary>
+    public int? MaxAttributesPerElement
+    {
+        get => _maxAttributesPerElement;
+        set
+        {
+            if (value is <= 0) throw new System.ArgumentOutOfRangeException(nameof(value), value, "MaxAttributesPerElement must be positive, or null for no limit.");
+            _maxAttributesPerElement = value;
+        }
+    }
+    private int? _maxAttributesPerElement = DefaultMaxAttributesPerElement;
 
     /// <summary>
     /// Maximum total DECOMPRESSED bytes for the whole package, checked twice: against the sizes
@@ -144,12 +204,16 @@ public sealed class XlsxReaderOptions
     internal const int DefaultMaxRowsPerSheet = 1_048_576;
     internal const int DefaultMaxSpinCount = 500_000;
     internal const long DefaultMaxCells = 4_000_000;
+    internal const long DefaultMaxElements = 2_000_000;
+    internal const long DefaultMaxAttributes = 4_000_000;
+    internal const int DefaultMaxAttributesPerElement = 1_000;
 
     /// <summary>
     /// Limits suitable for files from untrusted sources (uploads, e-mail attachments):
     /// 256 MB per part, 1 GB in total, compression ratio 500:1, 20,000 zip entries,
-    /// 1,048,576 rows per sheet (Excel's maximum), 500,000 key-derivation spins and 4,000,000 cells in a loaded
-    /// workbook. Since 2.2.1 these are also the defaults of <c>new XlsxReaderOptions()</c>, so this method returns the
+    /// 1,048,576 rows per sheet (Excel's maximum), 500,000 key-derivation spins, 4,000,000 cells in a loaded
+    /// workbook and (2.3.0) 2,000,000 elements and 4,000,000 attributes in the XML parts loaded as trees, and 1,000
+    /// attributes on one start tag. Since 2.2.1 these are also the defaults of <c>new XlsxReaderOptions()</c>, so this method returns the
     /// same values; it stays for code that wants to say so. Adjust as needed.
     /// </summary>
     public static XlsxReaderOptions ForUntrustedInput() => new();
@@ -157,7 +221,8 @@ public sealed class XlsxReaderOptions
     /// <summary>
     /// 2.2.1: no read limits at all, for files you produced yourself or otherwise trust: <see cref="MaxPartBytes"/>,
     /// <see cref="MaxTotalUncompressedBytes"/>, <see cref="MaxCompressionRatio"/>, <see cref="MaxPackageEntries"/>,
-    /// <see cref="MaxRowsPerSheet"/>, <see cref="MaxSpinCount"/> and <see cref="MaxCells"/> are all null. These are the
+    /// <see cref="MaxRowsPerSheet"/>, <see cref="MaxSpinCount"/>, <see cref="MaxCells"/> and (2.3.0) <see cref="MaxElements"/>
+    /// <see cref="MaxAttributes"/> and <see cref="MaxAttributesPerElement"/> are all null. These are the
     /// defaults of 2.2.0 and earlier (apart from <see cref="MaxSpinCount"/>, which was 500,000). A hostile file can
     /// then use as much memory and time as it asks for; do not use this for uploads or e-mail attachments.
     /// </summary>
@@ -170,6 +235,9 @@ public sealed class XlsxReaderOptions
         MaxRowsPerSheet = null,
         MaxSpinCount = null,
         MaxCells = null,
+        MaxElements = null,
+        MaxAttributes = null,
+        MaxAttributesPerElement = null,
     };
 
     /// <summary>True when any package-level limit is set (the zip is then pre-checked).</summary>
@@ -185,40 +253,25 @@ public sealed class XlsxReaderOptions
 /// Thrown when a file exceeds one of the limits added in 1.4.0 (<see cref="XlsxReaderOptions.MaxRowsPerSheet"/>,
 /// <see cref="XlsxReaderOptions.MaxTotalUncompressedBytes"/>, <see cref="XlsxReaderOptions.MaxCompressionRatio"/>,
 /// <see cref="XlsxReaderOptions.MaxPackageEntries"/>), since 1.7.0 <see cref="XlsxReaderOptions.MaxSpinCount"/> and,
-/// since 2.2.1, <see cref="XlsxReaderOptions.MaxCells"/>.
-/// <see cref="XlsxReaderOptions.MaxPartBytes"/> keeps
-/// throwing <see cref="System.IO.InvalidDataException"/>, as it always has. Derives from
-/// <see cref="System.IO.IOException"/>.
+/// since 2.2.1, <see cref="XlsxReaderOptions.MaxCells"/>, and since 2.3.0 <see cref="XlsxReaderOptions.MaxPartBytes"/>
+/// (an <see cref="System.IO.InvalidDataException"/> until 2.2.1), <see cref="XlsxReaderOptions.MaxElements"/> and
+/// <see cref="XlsxReaderOptions.MaxAttributes"/>. Since 2.3.0 the message names the option on
+/// <see cref="XlsxReaderOptions"/>, the value found, the limit, and how to raise it. Derives from
+/// <see cref="System.IO.IOException"/> (since 2.3.0 through <see cref="SpreadsheetLimitExceededException"/>).
 /// </summary>
 [System.Serializable]
-public sealed class XlsxLimitExceededException : System.IO.IOException
+public sealed class XlsxLimitExceededException : SpreadsheetLimitExceededException
 {
-    /// <summary>The option that was exceeded, e.g. "MaxRowsPerSheet".</summary>
-    public string LimitName { get; }
-
-    /// <summary>The configured limit.</summary>
-    public double Limit { get; }
-
-    /// <summary>The value that exceeded it (as far as known when the check failed).</summary>
-    public double Actual { get; }
+    // Since 2.3.0, LimitName, Limit and Actual live on SpreadsheetLimitExceededException (the base shared with the CSV
+    // and .ods readers, still an IOException); code compiled against 2.2.1 keeps working unchanged.
 
     public XlsxLimitExceededException(string limitName, double limit, double actual, string detail)
-        : base($"{limitName} exceeded ({actual} > {limit}): {detail}")
-    {
-        LimitName = limitName;
-        Limit = limit;
-        Actual = actual;
-    }
+        : base("XlsxReaderOptions", limitName, limit, actual, detail, null) { }
 
     /// <summary>
     /// As the four-argument constructor, keeping the lower-level exception that detected the limit (since 2.1.0,
     /// the same constructor as Chuvadi.Docs' <c>DocxLimitExceededException</c>).
     /// </summary>
     public XlsxLimitExceededException(string limitName, double limit, double actual, string detail, System.Exception innerException)
-        : base($"{limitName} exceeded ({actual} > {limit}): {detail}", innerException)
-    {
-        LimitName = limitName;
-        Limit = limit;
-        Actual = actual;
-    }
+        : base("XlsxReaderOptions", limitName, limit, actual, detail, innerException) { }
 }

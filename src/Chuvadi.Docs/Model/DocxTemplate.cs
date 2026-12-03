@@ -703,7 +703,7 @@ public static class DocxTemplate
         var xml = new XmlDocument { PreserveWhitespace = true };
         using var s = GuardedPartStream.Wrap(entry.Open(), lim.Options.MaxPartBytes, lim.Ct, entry.FullName);
         // Whitespace and comments are preserved: rewritten parts must keep everything else intact.
-        using var reader = GuardedXmlReader.Create(s, lim.Options.MaxXmlDepth, lim.Budget, lim.Ct, entry.FullName,
+        using var reader = GuardedXmlReader.Create(s, lim.Options.MaxXmlDepth, lim.Options.MaxAttributesPerElement, lim.Budget, lim.Ct, entry.FullName,
             ignoreWhitespace: false, ignoreComments: false);
         xml.Load(reader);
         return xml;

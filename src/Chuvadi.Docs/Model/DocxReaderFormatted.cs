@@ -189,6 +189,7 @@ public sealed partial class DocxReader
             {
                 ts.CopyTo(ms);
                 theme = ms.ToArray();
+                Chuvadi.Docs.Internal.AttributeLimitStream.Check(theme, _options.MaxAttributesPerElement, themeUri); // D-S4
             }
         }
 
@@ -196,7 +197,7 @@ public sealed partial class DocxReader
         {
             var d = new Document(DocumentPreset.Minimal); // the file's own paragraph defaults, as Load
             d.ClearCompatibilityForLoad();
-            d.ThemeXml = theme;
+            d.SetThemeXmlFromFile(theme);
             return d;
         }
 

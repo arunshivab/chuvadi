@@ -1,0 +1,3 @@
+# The fixtures must stay byte-exact: the spec RTF and its expected HTML hold CRLF line breaks, and the .msg fixtures
+# are compared byte for byte with what the test builders make.
+* -text

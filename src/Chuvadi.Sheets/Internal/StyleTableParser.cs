@@ -30,10 +30,10 @@ internal static class StyleTableParser
 
     // ---- styles.xml --------------------------------------------------------------------
 
-    public static CellStyleTable ParseStyles(Stream stream)
+    public static CellStyleTable ParseStyles(Stream stream, XmlTreeBudget? budget = null)
     {
         XDocument doc;
-        using (var r = XmlReader.Create(stream, Settings)) doc = XDocument.Load(new DepthLimitedXmlReader(r, "styles.xml"));   // 2.2.1
+        using (var r = XmlTreeBudget.Open(stream, Settings, "styles.xml", budget)) doc = XDocument.Load(new DepthLimitedXmlReader(r, "styles.xml", budget));   // 2.2.1, 2.3.0
         var root = doc.Root ?? throw new XlsxFormatException("styles.xml has no root element.");
         var ns = root.Name.Namespace;
         var table = new CellStyleTable();
@@ -330,10 +330,10 @@ internal static class StyleTableParser
 
     // ---- theme -------------------------------------------------------------------------
 
-    public static ThemeInfo ParseTheme(Stream stream)
+    public static ThemeInfo ParseTheme(Stream stream, XmlTreeBudget? budget = null)
     {
         XDocument doc;
-        using (var r = XmlReader.Create(stream, Settings)) doc = XDocument.Load(new DepthLimitedXmlReader(r, "theme"));   // 2.2.1
+        using (var r = XmlTreeBudget.Open(stream, Settings, "theme", budget)) doc = XDocument.Load(new DepthLimitedXmlReader(r, "theme", budget));   // 2.2.1, 2.3.0
         var root = doc.Root ?? throw new XlsxFormatException("Theme part has no root element.");
         XNamespace a = root.Name.NamespaceName == DrawingMlStrict ? DrawingMlStrict : DrawingMl;
 

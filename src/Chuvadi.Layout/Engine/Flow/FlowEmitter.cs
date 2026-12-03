@@ -327,8 +327,17 @@ namespace Chuvadi.Layout.Engine.Flow
             double origin = pos[a - lineStart];
             int lastCluster = -1;
             double clusterPen = 0;
-            foreach (MGlyph g in seg.Glyphs)
+            // SEC-04: start at the line's first glyph instead of scanning the whole paragraph for every line. When the
+            // clusters are not in order (never seen from Layout's shapers, kept for safety) every glyph is checked.
+            bool ascending = seg.ClustersAscending;
+            MGlyph[] all = seg.Glyphs;
+            for (int gi = ascending ? seg.FirstGlyphAtOrAfter(a) : 0; gi < all.Length; gi++)
             {
+                MGlyph g = all[gi];
+                if (g.Cluster >= b && ascending)
+                {
+                    break;
+                }
                 if (g.Cluster < a || g.Cluster >= b)
                 {
                     continue;

@@ -52,7 +52,12 @@ internal sealed class SheetLayoutCollector
     private readonly CellStyleTable _styles;
     private readonly Dictionary<string, ConditionalRule> _rulesByExtId = new(StringComparer.Ordinal);
 
-    public SheetLayoutCollector(CellStyleTable? styles = null) { _styles = styles ?? CellStyleTable.Empty; }
+    public SheetLayoutCollector(CellStyleTable? styles = null, XmlTreeBudget? treeBudget = null)
+    {
+        _styles = styles ?? CellStyleTable.Empty;
+        _treeBudget = treeBudget;
+    }
+    private readonly XmlTreeBudget? _treeBudget;   // 2.3.0 (F2): the subtrees kept as elements count against the load's budget
     private string? _capture;                 // header/footer element whose text is being collected
     private readonly StringBuilder _text = new();
     private List<PageBreak>? _breaks;         // rowBreaks / colBreaks being collected
@@ -340,10 +345,10 @@ internal sealed class SheetLayoutCollector
         };
     }
 
-    private static XElement? Subtree(XmlReader x)
+    private XElement? Subtree(XmlReader x)
     {
         using var sub = x.ReadSubtree();
-        var e = XElement.Load(new DepthLimitedXmlReader(sub, "worksheet"));   // 2.2.1: XLinq trees cost depth squared
+        var e = XElement.Load(new DepthLimitedXmlReader(sub, "worksheet", _treeBudget));   // 2.2.1: XLinq trees cost depth squared
         StrictOoxml.Normalize(e);
         return e;
     }

@@ -28,6 +28,7 @@ namespace Chuvadi.Print.ManualTests
             LayoutScaleModesComputeExpectedFactors,
             LayoutOrientationShapesSheetAndRotation,
             LayoutAutoRotateTurnsMismatchedPages,
+            LayoutDefaultsPrintLikeAViewer,
             LayoutMarginReferenceModesDiffer,
             LayoutFlagsClippingAndRejectsImpossibleMargins,
             PlanExpandsCollatedAndUncollatedCopies,
@@ -72,7 +73,7 @@ namespace Chuvadi.Print.ManualTests
             };
             foreach (var e in expect)
             {
-                var s = new PrintSettings { Scale = ScaleMode.ActualSize, Margins = Margins.None, Alignment = e.Align };
+                var s = new PrintSettings { Scale = ScaleMode.ActualSize, Margins = Margins.None, Alignment = e.Align, AutoRotate = false };
                 PagePlacement p = PageLayout.Compute(page, s, caps);
                 Require(Near(p.ContentBounds.X, e.X) && Near(p.ContentBounds.Y, e.Y), "alignment " + e.Align + " -> " + p.ContentBounds);
                 Require(Near(p.ContentBounds.Width, 200) && Near(p.ContentBounds.Height, 100), "actual size keeps dimensions");
@@ -83,12 +84,14 @@ namespace Chuvadi.Print.ManualTests
         public static void LayoutScaleModesComputeExpectedFactors()
         {
             var caps = PrintTargetCapabilities.Default;
-            double aw = PaperSize.A4.WidthPoints - 72, ah = PaperSize.A4.HeightPoints - 72; // Margins.Default = 36pt each
+            // The 0.5 inch margins (36 pt each) and no auto-rotate, set explicitly: since 1.0.0-rc.7 the defaults are the
+            // printer's own margins and auto-rotate on (D-436), checked in LayoutDefaultsPrintLikeAViewer.
+            double aw = PaperSize.A4.WidthPoints - 72, ah = PaperSize.A4.HeightPoints - 72;
             var letter = PageDimensions.FromPaper(PaperSize.Letter);
             var small = new PageDimensions(100, 50);
 
             double Scale(PageDimensions page, ScaleMode mode, double pct = 100)
-                => PageLayout.Compute(page, new PrintSettings { Scale = mode, CustomScalePercent = pct }, caps).ScaleFactor;
+                => PageLayout.Compute(page, new PrintSettings { Scale = mode, CustomScalePercent = pct, Margins = Margins.Default, AutoRotate = false }, caps).ScaleFactor;
 
             double fitLetter = Math.Min(aw / letter.WidthPoints, ah / letter.HeightPoints);
             Require(Near(Scale(letter, ScaleMode.FitToPage), fitLetter), "fit to page");
@@ -117,7 +120,7 @@ namespace Chuvadi.Print.ManualTests
             };
             foreach (var e in expected)
             {
-                PagePlacement p = PageLayout.Compute(A4Page, new PrintSettings { Orientation = e.Orientation }, caps);
+                PagePlacement p = PageLayout.Compute(A4Page, new PrintSettings { Orientation = e.Orientation, AutoRotate = false }, caps);
                 Require(p.SheetSize.IsLandscape == e.Landscape, e.Orientation + " sheet shape");
                 Require(p.Rotation == e.Rotation, e.Orientation + " rotation");
             }
@@ -130,7 +133,7 @@ namespace Chuvadi.Print.ManualTests
         {
             var caps = PrintTargetCapabilities.Default;
             var landscapePage = A4Page.Swap();
-            PagePlacement off = PageLayout.Compute(landscapePage, new PrintSettings(), caps);
+            PagePlacement off = PageLayout.Compute(landscapePage, new PrintSettings { AutoRotate = false }, caps);
             PagePlacement on = PageLayout.Compute(landscapePage, new PrintSettings { AutoRotate = true }, caps);
             Require(off.Rotation == PageRotation.None, "auto-rotate off leaves page");
             Require(on.Rotation == PageRotation.Clockwise90, "auto-rotate turns landscape page on portrait sheet");
@@ -144,6 +147,37 @@ namespace Chuvadi.Print.ManualTests
 
             PagePlacement matching = PageLayout.Compute(A4Page, new PrintSettings { AutoRotate = true }, caps);
             Require(matching.Rotation == PageRotation.None, "matching orientation not rotated");
+        }
+
+        /// <summary>
+        /// D-436 (Audit B P-01, P-02): with default settings an A4 page fills an A4 sheet up to the printer's own edge,
+        /// and a landscape page on a portrait sheet is turned and does the same.
+        /// </summary>
+        public static void LayoutDefaultsPrintLikeAViewer()
+        {
+            var defaults = new PrintSettings();
+            Require(defaults.Margins == Margins.None && defaults.AutoRotate, "defaults: printer margins, auto-rotate on");
+
+            var noEdge = PrintTargetCapabilities.Default;
+            PagePlacement a4 = PageLayout.Compute(A4Page, defaults, noEdge);
+            Require(Near(a4.ScaleFactor, 1.0), "A4 on A4 at 100 % on a target with no unprintable edge: " + a4.ScaleFactor);
+            PagePlacement landscape = PageLayout.Compute(A4Page.Swap(), defaults, noEdge);
+            Require(landscape.Rotation == PageRotation.Clockwise90 && Near(landscape.ScaleFactor, 1.0),
+                    "landscape A4 on portrait A4 turned, 100 %: " + landscape.ScaleFactor);
+
+            // A printer with a 12 pt (about 4.2 mm) edge: the page shrinks just enough to clear it.
+            var edge = new PrintTargetCapabilities { HardMargins = Margins.Uniform(12) };
+            PagePlacement onPrinter = PageLayout.Compute(A4Page, defaults, edge);
+            double expected = Math.Min((A4Page.WidthPoints - 24) / A4Page.WidthPoints, (A4Page.HeightPoints - 24) / A4Page.HeightPoints);
+            Require(Near(onPrinter.ScaleFactor, expected), "A4 on A4 clears only the printer's edge: " + onPrinter.ScaleFactor);
+            Require(onPrinter.EffectiveMargins == Margins.Uniform(12), "effective margins are the printer's");
+
+            // The old defaults, set explicitly, still print exactly as before 1.0.0-rc.7 (Audit B's figures).
+            var old = new PrintSettings { Margins = Margins.Default, AutoRotate = false };
+            Require(Math.Abs(PageLayout.Compute(A4Page, old, noEdge).ScaleFactor - 0.8790) < 0.0001, "old defaults: 87.9 %");
+            PagePlacement oldLandscape = PageLayout.Compute(A4Page.Swap(), old, noEdge);
+            Require(oldLandscape.Rotation == PageRotation.None && Math.Abs(oldLandscape.ScaleFactor - 0.6215) < 0.0001,
+                    "old defaults: landscape unturned at 62.2 %");
         }
 
         public static void LayoutMarginReferenceModesDiffer()
@@ -244,7 +278,7 @@ namespace Chuvadi.Print.ManualTests
             var rasterizer = new FakeRasterizer();
             var target = new RecordingTarget { Capabilities = new PrintTargetCapabilities { DpiX = 150, DpiY = 100 } };
             FakeJob(FakeDocument.Create(new PageDimensions(300, 200)), rasterizer)
-                .WithScale(ScaleMode.ActualSize).WithMargins(Margins.None)
+                .WithScale(ScaleMode.ActualSize).WithMargins(Margins.None).WithAutoRotate(false)
                 .PrintTo(target);
             var record = target.Pages[0];
             Require(record.PixelWidth == (int)Math.Round(300 / 72.0 * 150), "width at device dpi: " + record.PixelWidth);
@@ -252,7 +286,7 @@ namespace Chuvadi.Print.ManualTests
 
             var scaled = new RecordingTarget { Capabilities = new PrintTargetCapabilities { DpiX = 72, DpiY = 72 } };
             var r2 = new FakeRasterizer();
-            FakeJob(FakeDocument.Create(new PageDimensions(300, 200)), r2).WithCustomScale(50).WithRenderDpi(144).PrintTo(scaled);
+            FakeJob(FakeDocument.Create(new PageDimensions(300, 200)), r2).WithCustomScale(50).WithRenderDpi(144).WithAutoRotate(false).PrintTo(scaled);
             Require(Near(r2.Renders[0].Request.DpiX, 72), "render dpi = override x scale");
             Require(scaled.Pages[0].PixelWidth == 300, "raster covers content bounds at render dpi");
 

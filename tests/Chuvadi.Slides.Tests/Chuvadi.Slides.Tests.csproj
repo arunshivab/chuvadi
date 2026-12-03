@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <!-- NOTE: the SHIPPED LIBRARY remains strictly pure-BCL (no PackageReference).
+       Test tooling above is dev-time only and never ships. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Chuvadi.Slides\Chuvadi.Slides.csproj" />
+  </ItemGroup>
+
+  <!-- The preset generator's encoder and file writer, compiled in so the tests check exactly the code that writes
+       PresetShapes.g.cs (tools/Chuvadi.Slides.PresetGen; dev-time only). -->
+  <ItemGroup>
+    <Compile Include="..\..\tools\Chuvadi.Slides.PresetGen\PresetEncoder.cs" Link="PresetGen\PresetEncoder.cs" />
+    <Compile Include="..\..\tools\Chuvadi.Slides.PresetGen\PresetFile.cs" Link="PresetGen\PresetFile.cs" />
+  </ItemGroup>
+
+  <!-- The pinned input and the committed table, copied next to the tests so the up-to-date test can regenerate the
+       table and compare (PresetTests). -->
+  <ItemGroup>
+    <None Include="..\..\tools\Chuvadi.Slides.PresetGen\data\presetShapeDefinitions.xml" Link="PresetData\presetShapeDefinitions.xml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\Chuvadi.Slides\Internal\Geometry\PresetShapes.g.cs" Link="PresetData\PresetShapes.g.cs.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -36,6 +36,8 @@ namespace Chuvadi.Print.ManualTests
                 ("10-mono-error-diffusion", new PrintJob(FakeDocument.Create(a4)).WithColor(ColorMode.Monochrome).WithMonochrome(MonochromeConversion.ErrorDiffusion)),
                 ("11-duplex-3pages-2copies", new PrintJob(FakeDocument.Uniform(3, a4)).WithDuplex(Duplex.Vertical).WithCopies(2, collate: true))
             };
+            // rc.7 (D-436): the new defaults against the old ones, set explicitly.
+            jobs.AddRange(Rc7Scenarios.DefaultsJobs());
 
             int printed = 0;
             foreach ((string name, PrintJob job) in jobs)

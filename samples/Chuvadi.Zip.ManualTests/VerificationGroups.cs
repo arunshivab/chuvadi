@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Chuvadi.Zip.Compression;
 using Chuvadi.Zip.Internal;
 
 namespace Chuvadi.Zip.ManualTests
@@ -45,6 +46,12 @@ namespace Chuvadi.Zip.ManualTests
             Streaming_Memory_Is_Bounded,
             Writer_Argument_Validation,
             Unsupported_Method_Reported,
+            Total_Ratio_Limit_Stops_Many_Small_Entries,
+            CaseFold_Collision_Refused_Or_Skipped,
+            Tar_RoundTrip_Hostile_Header_And_Extract,
+            Lzma_Truncation_And_Bad_Properties,
+            Gzip_Read_Checks_And_Limits,
+            TarGz_Reads_And_Verifies_Trailer,
         };
 
         // ---- helpers ----------------------------------------------------------------
@@ -810,6 +817,135 @@ namespace Chuvadi.Zip.ManualTests
             e2.Flags = 0x41;                                 // encrypted + strong encryption
             using var r2 = ZipReader.Open(RawZip.Build(new[] { e2 }));
             Throws<ZipUnsupportedException>(() => r2.OpenRead(r2.Entries[0], "x"));
+        }
+
+        // ---- 1.1.0 groups ----------------------------------------------------------------
+
+        public static void Total_Ratio_Limit_Stops_Many_Small_Entries()
+        {
+            // 400 entries of 900 KB zeros (each under the 1 MiB per-entry exemption): about 360 MB declared, a few hundred KB compressed
+            var bytes = ZipWriter.ToBytes(w =>
+            {
+                var zeros = new byte[900 * 1024];
+                for (int i = 0; i < 400; i++) w.AddBytes("z" + i + ".bin", zeros);
+            });
+            var limited = new ZipReaderOptions { Limits = new ZipExtractionLimits { MaxTotalCompressionRatio = 200 } };
+            using var r = ZipReader.Open(bytes, limited);
+            var ex = Throws<ZipLimitExceededException>(() =>
+            {
+                foreach (var e in r.Entries) r.ReadAllBytes(e);
+            });
+            Check(ex.Limit == ZipLimit.TotalCompressionRatio, "total ratio limit named");
+            using var open = ZipReader.Open(bytes, new ZipReaderOptions { Limits = ZipExtractionLimits.None });
+            Check(open.ReadAllBytes(open.Entries[0]).Length == 900 * 1024, "None still reads");
+        }
+
+        public static void CaseFold_Collision_Refused_Or_Skipped()
+        {
+            var bytes = ZipWriter.ToBytes(w => { w.AddText("a.txt", "1"); w.AddText("A.TXT", "2"); });
+            string dir = Path.Combine(Path.GetTempPath(), "chuvadi-fold-" + Guid.NewGuid().ToString("N"));
+            bool saved = PathSafety.CaseInsensitiveTarget;
+            try
+            {
+                PathSafety.CaseInsensitiveTarget = true;
+                using var r = ZipReader.Open(bytes);
+                Throws<ZipUnsafePathException>(() => r.ExtractTo(dir));
+                var res = r.ExtractTo(dir + "-skip", new ZipExtractOptions { UnsafePaths = ZipUnsafePathPolicy.Skip, Overwrite = ZipOverwritePolicy.Overwrite });
+                Check(res.SkippedUnsafe.Count == 1, "second name skipped");
+            }
+            finally
+            {
+                PathSafety.CaseInsensitiveTarget = saved;
+                try { Directory.Delete(dir, true); } catch { }
+                try { Directory.Delete(dir + "-skip", true); } catch { }
+            }
+        }
+
+        private static byte[] TarHeader(string name, char type, long size, string? link = null)
+        {
+            var h = new byte[512];
+            void Put(int off, string v) { var b = Encoding.ASCII.GetBytes(v); Array.Copy(b, 0, h, off, Math.Min(b.Length, 100)); }
+            Put(0, name); Put(100, "0000644\0"); Put(108, "0000000\0"); Put(116, "0000000\0");
+            Put(124, Convert.ToString(size, 8).PadLeft(11, '0') + "\0"); Put(136, "00000000000\0");
+            h[156] = (byte)type; if (link != null) Put(157, link);
+            Put(257, "ustar\0"); Put(263, "00");
+            for (int i = 148; i < 156; i++) h[i] = (byte)' ';
+            long sum = 0; foreach (var b in h) sum += b;
+            Put(148, Convert.ToString(sum, 8).PadLeft(6, '0') + "\0 ");
+            return h;
+        }
+
+        public static void Tar_RoundTrip_Hostile_Header_And_Extract()
+        {
+            var ms = new MemoryStream();
+            void Add(string n, string text)
+            {
+                var d = Encoding.UTF8.GetBytes(text);
+                ms.Write(TarHeader(n, '0', d.Length)); ms.Write(d); ms.Write(new byte[(512 - d.Length % 512) % 512]);
+            }
+            Add("dir/hello.txt", "hello");
+            ms.Write(TarHeader("link", '2', 0, "hello.txt"));
+            Add("../escape.txt", "no");
+            ms.Write(new byte[1024]);
+            var tar = ms.ToArray();
+
+            using (var t = new TarArchiveReader(new MemoryStream(tar)))
+            {
+                var e = t.GetNextEntry()!;
+                Check(e.Name == "dir/hello.txt" && Encoding.UTF8.GetString(t.ReadCurrentBytes()) == "hello", "first entry read");
+                Check(t.GetNextEntry()!.IsSymlink, "symlink listed");
+                Check(t.GetNextEntry()!.UnsafeReason != null, "traversal flagged");
+                Check(t.GetNextEntry() == null, "end");
+            }
+            string dir = Path.Combine(Path.GetTempPath(), "chuvadi-tar-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                using var t = new TarArchiveReader(new MemoryStream(tar));
+                Throws<ZipUnsafePathException>(() => t.ExtractTo(dir));
+                using var t2 = new TarArchiveReader(new MemoryStream(tar));
+                var res = t2.ExtractTo(dir + "2", new TarExtractOptions { UnsafePaths = ZipUnsafePathPolicy.Skip });
+                Check(res.FilesExtracted == 1 && res.SkippedUnsafe.Count == 1 && res.SkippedSymlinks.Count == 1, "skip policies");
+                Check(!File.Exists(Path.Combine(Path.GetTempPath(), "escape.txt")), "nothing escaped");
+            }
+            finally { try { Directory.Delete(dir, true); } catch { } try { Directory.Delete(dir + "2", true); } catch { } }
+
+            var bad = (byte[])tar.Clone(); bad[10] ^= 1;                         // damage a header byte: checksum must fail
+            Throws<ZipFormatException>(() => { using var t = new TarArchiveReader(new MemoryStream(bad)); t.GetNextEntry(); });
+            Throws<ZipIntegrityException>(() => { using var t = new TarArchiveReader(new MemoryStream(tar, 0, 512 + 3)); t.GetNextEntry(); t.ReadCurrentBytes(); });
+        }
+
+        public static void Lzma_Truncation_And_Bad_Properties()
+        {
+            Throws<ZipFormatException>(() => new LzmaDecoderStream(new MemoryStream(new byte[10]), new byte[] { 225, 0, 0, 1, 0 }, 10).ReadExactly(new byte[10], 0, 10));
+            // valid properties (lc3 lp0 pb2, 64 KiB dictionary) but no data at all
+            Throws<ZipIntegrityException>(() => new LzmaDecoderStream(new MemoryStream(Array.Empty<byte>()), new byte[] { 93, 0, 0, 1, 0 }, 10).ReadExactly(new byte[10], 0, 10));
+        }
+
+        private static byte[] GzOf(byte[] d) { var ms = new MemoryStream(); using (var g = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionLevel.Optimal, true)) g.Write(d, 0, d.Length); return ms.ToArray(); }
+
+        public static void Gzip_Read_Checks_And_Limits()
+        {
+            var data = Encoding.ASCII.GetBytes(new string('g', 5000));
+            var gz = GzOf(data);
+            Check(GzipReader.ReadAllBytes(gz).AsSpan().SequenceEqual(data), "round trip");
+            Check(GzipReader.ReadAllBytes(gz.Concat(GzOf(data)).ToArray()).Length == 10000, "two members read as one");
+            Check(GzipReader.ReadAllBytes(gz.Concat(new byte[100]).ToArray()).Length == 5000, "zero padding allowed");
+            Throws<ZipFormatException>(() => GzipReader.ReadAllBytes(gz.Concat(new byte[] { 1, 2, 3 }).ToArray()));
+            Throws<ZipIntegrityException>(() => GzipReader.ReadAllBytes(gz.AsSpan(0, gz.Length - 5).ToArray()));
+            var bad = (byte[])gz.Clone(); bad[bad.Length - 6] ^= 1;
+            Throws<ZipFormatException>(() => GzipReader.ReadAllBytes(bad));
+        }
+
+        public static void TarGz_Reads_And_Verifies_Trailer()
+        {
+            var ms = new MemoryStream();
+            ms.Write(TarHeader("a.txt", '0', 3, ""));
+            ms.Write(new byte[512]); var t = ms.ToArray(); t[512] = (byte)'a'; t[513] = (byte)'b'; t[514] = (byte)'c';
+            var tar = t.Concat(new byte[1024]).ToArray();
+            var gz = GzOf(tar);
+            using (var r = new TarArchiveReader(new MemoryStream(gz))) { Check(r.GetNextEntry()!.Name == "a.txt" && Encoding.ASCII.GetString(r.ReadCurrentBytes()) == "abc", "tar.gz read"); Check(r.GetNextEntry() == null, "end"); }
+            var bad = (byte[])gz.Clone(); bad[bad.Length - 8] ^= 1;
+            Throws<ZipIntegrityException>(() => { using var r = new TarArchiveReader(new MemoryStream(bad)); while (r.GetNextEntry() != null) { } });
         }
     }
 }

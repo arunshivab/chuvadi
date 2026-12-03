@@ -52,6 +52,15 @@ internal static class DefaultShaper
             applier.ApplyGsub(gsub, plan.Gsub, font.GsubDigest!);
         }
 
+        Finish(font, plan, applier, run, output);
+    }
+
+    /// <summary>The steps after GSUB, shared with the Indic engine: ignorables, advances, GPOS or legacy kern, the
+    /// fallback marks, attachments and output.</summary>
+    internal static void Finish(ShapingFont font, ShapePlan plan, LookupApplier applier, GlyphRun run, GlyphBuffer output)
+    {
+        OpenTypeFont f = font.Font;
+
         // TRACE R-TS-0029
         // E8 a: default ignorables become invisible, zero-advance glyphs after GSUB: the space glyph, else glyph 0.
         int space = f.CharacterMap.GetGlyph(0x20);
@@ -93,7 +102,7 @@ internal static class DefaultShaper
         for (int i = 0; i < run.Count; i++)
         {
             ref GlyphInfo g = ref run[i];
-            output.Add(g.Glyph, g.Cluster, g.XAdvance, g.XOffset, g.YOffset);
+            output.Add(g.Glyph, run.FindCluster(g.Cluster), g.XAdvance, g.XOffset, g.YOffset);
         }
 
         if (applier.LimitHit is string limit && !output.HasDiagnostic(ShapingDiagnosticKind.LimitReached))
@@ -104,8 +113,9 @@ internal static class DefaultShaper
     }
 
     // TRACE R-TS-0031
-    private static void Prepare(OpenTypeFont font, ReadOnlySpan<char> text, int start, int end, ShapePlan plan, GlyphRun run, GlyphBuffer output)
+    internal static void Prepare(OpenTypeFont font, ReadOnlySpan<char> text, int start, int end, ShapePlan plan, GlyphRun run, GlyphBuffer output)
     {
+        run.ResetClusters(start, end - start + 1);
         CharacterMap cmap = font.CharacterMap;
         GdefTable? gdef = font.Gdef;
 

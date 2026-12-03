@@ -2,6 +2,25 @@
 
 ## Unreleased (0.1.0)
 
+Phase 2 (D-386, D-393, D-395):
+
+- The Indic engine for Devanagari, Gujarati, Gurmukhi, Bengali and Odia (R-TS-0043 to R-TS-0078): syllables, base and
+  reph, consonant forms read from the font, initial reordering, the spec's GSUB stages with final reordering, old
+  (deva-style) and new (dev2-style) script tags, two-part matras, init for Bengali, ZWJ and ZWNJ, NBSP, digits and
+  U+25CC as bases, the avagraha and Bengali U+09FC as bases, a dotted circle for marks with no base, and the Unicode
+  "Do Not Use" vowel spellings. Tamil, Telugu, Kannada and Malayalam keep the phase 0 mapping until phase 3.
+- Clusters merge only where glyphs form a ligature or move (a union over source clusters); this leaves the default
+  path's results unchanged.
+- Mark-to-mark attaches a mark to a mark glyph that a ligature substitution produced.
+- Substitution looks past a ZWJ that a rule doesn't name, so f + ZWJ + i forms the fi ligature; ZWNJ still blocks it
+  (R-TS-0062). In Indic text no ligature reaches across halant + ZWJ, and the consonant after it is the base
+  (R-TS-0065).
+- `ShapeOptions.Script` defaults to the new `Script.Detect` (R6-1, D-410): the script of the run's first character
+  that is not Common, Inherited or Unknown, or Latin when there is none. Before, the default was Latin, so Indic text
+  shaped without setting the script went down the Latin path. An explicit script is unchanged.
+- `Language.FromBcp47`: the OpenType language system for a BCP 47 tag, from a generated table (about 9 KB); a language
+  the registry lists under several tags gives the default language system.
+
 Phase 1 (D-205, D-246, D-295, D-319, D-332, D-345, D-354):
 
 - The default engine for Latin and every non-Indic script: GSUB lookup types 1 to 8 and GPOS 1 to 9, lookup flags

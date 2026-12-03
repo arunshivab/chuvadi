@@ -1,5 +1,22 @@
 # Chuvadi.Layout.Sheets — Changelog
 
+## 0.3.2 (2026-12-04)
+
+D-428 release train (D-436; Audit B re-check D-408). Requires **Chuvadi.Sheets 2.3.0** (was 2.2.1) and Chuvadi.Layout
+0.3.2.
+
+- **NEW-A: a conditional format that joins long text no longer runs for minutes.** A 10 KB workbook whose rule joins a
+  30,000-character cell to itself 2,000 times took 36 s and 1.3 GB in `SheetsLayout.Open` with Sheets 2.2.1, and could
+  be scaled until it ran out of memory. Chuvadi.Sheets 2.3.0 caps a text value at 32,767 characters (Excel's limit;
+  longer gives `#VALUE!`) and charges text length to the evaluation budget; this package requires it, so
+  `SheetsLayout` and `AutoDetectLayout` are safe by default. No code change here for NEW-A.
+- **NEW-B: a part over the size limit is reported as a limit, not as a damaged file.** A workbook part larger than
+  `LayoutLimits.MaxSourceBytes` once decompressed (Chuvadi.Sheets' `MaxPartBytes`) now throws
+  `LayoutLimitExceededException` ("MaxPartBytes", the limit, and "required at least" the limit plus one). Before, it
+  was `LayoutFormatException` "The workbook could not be read: Decompressed size limit … exceeded", which read as a
+  damaged file. A damaged zip is still `LayoutFormatException`. A large workbook you made yourself may need
+  `LayoutLimits.ForTrustedInput()`.
+
 ## 0.3.1 (2026-11-26)
 
 Security patch (D-406, D-413). Requires **Chuvadi.Sheets 2.2.1** (was 2.1.0) and Chuvadi.Layout 0.3.1.

@@ -23,8 +23,8 @@ namespace Chuvadi.Markup.Markdown
 
         internal Dictionary<string, LinkReferenceDefinition> MutableDefinitions => _definitions;
 
-        /// <summary>Adds or replaces a definition (the first definition of a label wins when parsing).</summary>
-        public void SetLinkDefinition(LinkReferenceDefinition definition)
+        /// <summary>Adds or replaces a definition (the first definition of a label wins when parsing). Internal since 2.0.0 (Audit B M-06, D-431).</summary>
+        internal void SetLinkDefinition(LinkReferenceDefinition definition)
         {
             ArgumentNullException.ThrowIfNull(definition);
             _definitions[LinkReferenceDefinition.NormalizeLabel(definition.Label)] = definition;

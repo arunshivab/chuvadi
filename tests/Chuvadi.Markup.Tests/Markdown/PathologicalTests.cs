@@ -20,7 +20,9 @@ namespace Chuvadi.Markup.Tests.Markdown
         {
             GC.Collect(); // keep earlier tests' garbage out of this test's time budget
             var sw = Stopwatch.StartNew();
-            string html = MarkdownConverter.ToHtml(input, MarkdownOptions.Gfm(), new MarkdownHtmlOptions { RawHtml = RawHtmlMode.Passthrough, UnsafeUrls = UnsafeUrlPolicy.Keep });
+            // These cases pin the algorithms at the trusted-input limits (the 1.2 defaults); the Strict defaults of 2.0.0
+            // are pinned in StrictDefaultsTests.
+            string html = MarkdownConverter.ToHtml(input, new MarkdownOptions { Limits = new MarkupLimits() }, new MarkdownHtmlOptions { RawHtml = RawHtmlMode.Passthrough, UnsafeUrls = UnsafeUrlPolicy.Keep, Limits = new MarkupLimits() });
             sw.Stop();
             Assert.True(sw.Elapsed.TotalSeconds < BudgetSeconds, "took " + sw.Elapsed.TotalSeconds.ToString("F2") + " s");
             return html;

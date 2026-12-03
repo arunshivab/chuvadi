@@ -40,13 +40,19 @@ the server or app hang or run out of memory. The sanitizer's output is placed in
    are removed. By default no web fonts are kept at all; `AllowEmbeddedFonts` turns `@font-face` on
    (still namespaced, and still only from `data:` URIs or the resolver).
 5. **Ids.** `id`, `for`, `headers`, `aria-*` id references, `usemap` and fragment links are prefixed
-   (`user-content-`) so content cannot clobber host ids or globals.
+   (`user-content-`) so content cannot clobber host ids or globals. Every prefixed value, and every link
+   `target` or `rel` the policy forces, is reported as `SanitizerActionKind.RewroteAttribute` (2.0.0).
 6. **Fixed point.** The output is serialized, re-parsed as a fragment in body context and sanitized
-   again until it no longer changes (`MaxStabilityPasses`, default 3). This closes mutation-XSS
+   again until it no longer changes (`MaxStabilityPasses`, default 3, at least 1). This closes mutation-XSS
    (namespace confusion, `<noscript>`, `<template>`, `<select>` and comment edge cases). If it never
-   stabilises, the escaped plain text is returned (`UnstableOutputHandling.PlainText`).
+   stabilises, the escaped plain text is returned (`UnstableOutputHandling.PlainText`, the only value since
+   2.0.0): output that could not be verified is never returned as HTML.
 7. **Limits.** All parsing runs under `MarkupLimits` (`Strict()` by default) and the caller's
-   `CancellationToken`.
+   `CancellationToken`. Since 2.0.0 `Strict()` is the default of every options class in the package
+   (Markdown, HTML parsing and serializing, the writer and plain text), not only of the sanitizer.
+
+Markdown from anyone else is shown through `MarkdownConverter.ToSafeHtml`, which runs this sanitizer after
+rendering; `MarkdownConverter.ToHtml` alone keeps `http(s)` links and remote images, for content you trust.
 
 The test suite runs ~170 XSS, mutation-XSS and exfiltration vectors, seeded structural fuzzing and
 time-boxed random-byte fuzzing through the default policy and a configuration with every switch on, and checks every output with an independent

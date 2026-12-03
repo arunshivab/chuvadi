@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Chuvadi.Pim</RootNamespace>
+    <AssemblyName>Chuvadi.Pim</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <!-- D-217, D-227: trim and NativeAOT analyzers on every build; marks the package trim- and AOT-compatible. -->
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+
+    <!-- Package metadata -->
+    <Product>Chuvadi.Pim</Product>
+    <Description>Pure-BCL vCard (2.1, 3.0, 4.0) reader and writer, iCalendar reader and iTIP reply writer for .NET: contacts from Outlook, Google, Apple and phones, invites with time zones and recurrence (bounded expansion, plain-text summary), REQUEST/CANCEL/REPLY described and Accept/Tentative/Decline replies written with an exact echo of the invite. Every property kept as written; untrusted-input limits on by default; cancellation; no network, no disk. No NuGet dependencies.</Description>
+    <Authors>Arun</Authors>
+    <Company>Chuvadi</Company>
+    <Version>0.1.0</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
+    <PackageTags>vcard;vcf;contacts;icalendar;ics;calendar;recurrence;rrule;timezone;itip;imip;invitation</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Chuvadi.Pim.ManualTests" />
+    <InternalsVisibleTo Include="Chuvadi.Pim.Tests" />
+  </ItemGroup>
+
+  <!-- The shared encoding detector (owner: the Markup chat, D-429), compiled in as internal code. -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\Text\*.cs" Link="Shared\Text\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

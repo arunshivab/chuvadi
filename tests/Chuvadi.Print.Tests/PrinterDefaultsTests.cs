@@ -332,7 +332,8 @@ public class PrinterDefaultsTests
     [Fact]
     public void Ipp_ticket_leaves_out_each_flagged_setting()
     {
-        var settings = new PrintSettings { Copies = 3, Duplex = Duplex.Vertical, Color = ColorMode.Monochrome, Paper = PaperSize.Letter };
+        // AutoRotate off, so the ticket names an orientation to check below (with it on, the printer chooses).
+        var settings = new PrintSettings { Copies = 3, Duplex = Duplex.Vertical, Color = ColorMode.Monochrome, Paper = PaperSize.Letter, AutoRotate = false };
         IppAttributeGroup full = Ticket(settings);
         Assert.NotNull(full["copies"]);
         Assert.NotNull(full["multiple-document-handling"]);

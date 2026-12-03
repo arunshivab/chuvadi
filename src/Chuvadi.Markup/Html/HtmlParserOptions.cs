@@ -24,8 +24,8 @@ namespace Chuvadi.Markup.Html
         /// <summary>For byte input: the encoding when nothing else decides. Default windows-1252 (the browser default for most locales).</summary>
         public Encoding? FallbackEncoding { get; set; }
 
-        /// <summary>Resource limits. Default <c>new MarkupLimits()</c>.</summary>
-        public MarkupLimits Limits { get; set; } = new MarkupLimits();
+        /// <summary>Resource limits. Default <see cref="MarkupLimits.Strict"/>, safe for untrusted input (D-429); set <c>new MarkupLimits()</c> for the larger trusted-input limits.</summary>
+        public MarkupLimits Limits { get; set; } = MarkupLimits.Strict();
 
         /// <summary>Returns a copy.</summary>
         public HtmlParserOptions Clone()

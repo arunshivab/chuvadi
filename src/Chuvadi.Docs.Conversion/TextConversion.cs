@@ -60,87 +60,121 @@ public static class TextConversion
         if (text.Length > o.MaxInputChars) throw new DocxLimitExceededException(nameof(TextImportOptions.MaxInputChars), o.MaxInputChars, text.Length, "the text input is longer than allowed.");
         if (text.Length > 0 && text[0] == '\ufeff') text = text.Substring(1);
 
-        var lines = SplitLines(text);
-        // A final line break ends the last line; it does not start an empty paragraph.
-        if (lines.Count > 1 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
+        if (o.MaxParagraphs < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxParagraphs cannot be negative.");
+        if (o.MaxRuns < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxRuns cannot be negative.");
 
-        if (o.ParagraphMode == TextParagraphMode.LinePerParagraph)
-        {
-            int k = 0;
-            foreach (var line in lines)
-            {
-                if ((++k & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
-                AddLines(target, new[] { line }, o, reflow: false);
-            }
-            return;
-        }
-        var group = new List<string>();
+        var lines = SplitLines(text);
+
+        // Paragraphs are built first and added to the target only when the whole input fits the limits, so a refused
+        // import leaves the target as it was. Lines are appended one at a time, so the limits stop a huge input early.
+        var built = new List<Paragraph>();
+        var count = new Counts(o);
+        bool reflow = o.ParagraphMode == TextParagraphMode.BlankLineSeparatedReflow;
+        Paragraph? open = null;
         int step = 0;
         foreach (var line in lines)
         {
             if ((++step & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
-            if (line.Trim().Length == 0)
+            if (o.ParagraphMode == TextParagraphMode.LinePerParagraph)
             {
-                if (group.Count > 0) { AddLines(target, group, o, o.ParagraphMode == TextParagraphMode.BlankLineSeparatedReflow); group.Clear(); }
+                var p = StartParagraph(o, count);
+                AppendLine(p, line, o, count);
+                built.Add(p);
                 continue;
             }
-            group.Add(line);
+            if (line.Trim().Length == 0)
+            {
+                open = null; // a blank line ends the paragraph
+                continue;
+            }
+            if (open is null)
+            {
+                open = StartParagraph(o, count);
+                built.Add(open);
+            }
+            else
+            {
+                count.Run();
+                if (reflow) open.Text(" ", o.Format ?? TextFormat.None);
+                else open.Break(BreakType.Line, o.Format ?? TextFormat.None);
+            }
+            AppendLine(open, reflow ? line.Trim() : line, o, count);
         }
-        if (group.Count > 0) AddLines(target, group, o, o.ParagraphMode == TextParagraphMode.BlankLineSeparatedReflow);
+        foreach (var p in built) target.AddParagraph(p);
     }
 
-    private static List<string> SplitLines(string text)
+    /// <summary>The import's running totals against <see cref="TextImportOptions.MaxParagraphs"/> and <see cref="TextImportOptions.MaxRuns"/>.</summary>
+    private sealed class Counts
     {
-        var list = new List<string>();
+        private readonly TextImportOptions _o;
+        private long _paragraphs, _runs;
+        public Counts(TextImportOptions o) => _o = o;
+
+        public void Paragraph()
+        {
+            if (++_paragraphs > _o.MaxParagraphs)
+                throw new DocxLimitExceededException(nameof(TextImportOptions.MaxParagraphs), _o.MaxParagraphs.Value, _paragraphs, "the text makes more paragraphs than allowed.");
+        }
+
+        public void Run()
+        {
+            if (++_runs > _o.MaxRuns)
+                throw new DocxLimitExceededException(nameof(TextImportOptions.MaxRuns), _o.MaxRuns.Value, _runs, "the text makes more runs (text, tabs and breaks) than allowed.");
+        }
+    }
+
+    /// <summary>
+    /// The lines of <paramref name="text"/>, one at a time (so the limits stop a huge input before all its lines exist).
+    /// A final line break ends the last line; it does not start an empty one.
+    /// </summary>
+    private static IEnumerable<string> SplitLines(string text)
+    {
         int start = 0;
+        bool any = false;
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
             if (c is '\r' or '\n' or '\u2028' or '\u2029' or '\u0085')
             {
-                list.Add(text.Substring(start, i - start));
+                yield return text.Substring(start, i - start);
+                any = true;
                 if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
                 start = i + 1;
             }
         }
-        list.Add(text.Substring(start));
-        return list;
+        if (start < text.Length || !any) yield return text.Substring(start);
     }
 
-    private static void AddLines(Document doc, IReadOnlyList<string> lines, TextImportOptions o, bool reflow)
+    private static Paragraph StartParagraph(TextImportOptions o, Counts count)
     {
-        var p = new Paragraph { StyleId = string.IsNullOrEmpty(o.StyleId) ? "Normal" : o.StyleId };
-        var fmt = o.Format ?? TextFormat.None;
-        for (int li = 0; li < lines.Count; li++)
-        {
-            if (li > 0)
-            {
-                if (reflow) p.Text(" ", fmt);
-                else p.Break(BreakType.Line, fmt);
-            }
-            var line = reflow ? lines[li].Trim() : lines[li];
-            var sb = new StringBuilder();
-            foreach (char c in line)
-            {
-                if (c == '\t' && o.TabsAsTabRuns) { Flush(); p.Tab(fmt); continue; }
-                if (c == '\f' && o.FormFeedAsPageBreak) { Flush(); p.Break(BreakType.Page, fmt); continue; }
-                if (c != '\t' && (c < 0x20 || c is '￾' or '￿' || (c >= 0x7F && c <= 0x9F)))
-                {
-                    if (!o.RemoveControlCharacters) sb.Append('�');
-                    continue;
-                }
-                sb.Append(c);
-            }
-            Flush();
+        count.Paragraph();
+        return new Paragraph { StyleId = string.IsNullOrEmpty(o.StyleId) ? "Normal" : o.StyleId };
+    }
 
-            void Flush()
+    private static void AppendLine(Paragraph p, string line, TextImportOptions o, Counts count)
+    {
+        var fmt = o.Format ?? TextFormat.None;
+        var sb = new StringBuilder();
+        foreach (char c in line)
+        {
+            if (c == '\t' && o.TabsAsTabRuns) { Flush(); count.Run(); p.Tab(fmt); continue; }
+            if (c == '\f' && o.FormFeedAsPageBreak) { Flush(); count.Run(); p.Break(BreakType.Page, fmt); continue; }
+            if (c != '\t' && (c < 0x20 || c is '\uFFFE' or '\uFFFF' || (c >= 0x7F && c <= 0x9F)))
             {
-                if (sb.Length == 0) return;
-                p.Text(TextSanitize.ValidXml(sb.ToString()), fmt);
-                sb.Clear();
+                if (!o.RemoveControlCharacters) sb.Append('\uFFFD');
+                continue;
             }
+            sb.Append(c);
         }
-        doc.AddParagraph(p);
+        Flush();
+
+        void Flush()
+        {
+            if (sb.Length == 0) return;
+            count.Run();
+            p.Text(TextSanitize.ValidXml(sb.ToString()), fmt);
+            sb.Clear();
+        }
     }
 
     /// <summary>The document as plain text.</summary>

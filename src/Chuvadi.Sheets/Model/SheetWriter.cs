@@ -110,6 +110,9 @@ public sealed class SheetWriter : IDisposable, IAsyncDisposable, IRowSink
         {
             Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
             Indent = false,
+            // 2.3.0: a \r in a text node is written as &#xD; (kept on read) and \n as \n on every OS.
+            NewLineHandling = NewLineHandling.Entitize,
+            NewLineChars = "\n",
             CloseOutput = false,
             // Allow Async = true is what gates the *Async XmlWriter methods.
             Async = true,
@@ -582,8 +585,7 @@ public sealed class SheetWriter : IDisposable, IAsyncDisposable, IRowSink
         if (value is bool b)           { WriteCellOpen(column, styleId, "b"); WriteValue(b ? "1" : "0"); _xml.WriteEndElement(); return; }
         if (value is DateTime dt)
         {
-            var hasTime = dt.TimeOfDay != TimeSpan.Zero;
-            var sid = styleId ?? (hasTime ? _state.DefaultDateTimeStyleId : _state.DefaultDateStyleId);
+            var sid = styleId ?? DefaultStyleFor(dt);
             WriteCellOpen(column, sid, null);
             WriteValue(SerialDate.FromDateTime(dt).ToString("R", CultureInfo.InvariantCulture));
             _xml.WriteEndElement();
@@ -597,10 +599,17 @@ public sealed class SheetWriter : IDisposable, IAsyncDisposable, IRowSink
             _xml.WriteEndElement();
             return;
         }
+        if (value is TimeOnly to)
+        {
+            var sid = styleId ?? _state.DefaultTimeStyleId;
+            WriteCellOpen(column, sid, null);
+            WriteValue(to.ToTimeSpan().TotalDays.ToString("R", CultureInfo.InvariantCulture));
+            _xml.WriteEndElement();
+            return;
+        }
         if (value is DateTimeOffset dto)
         {
-            var hasTime = dto.TimeOfDay != TimeSpan.Zero;
-            var sid = styleId ?? (hasTime ? _state.DefaultDateTimeStyleId : _state.DefaultDateStyleId);
+            var sid = styleId ?? DefaultStyleFor(dto.DateTime);
             WriteCellOpen(column, sid, null);
             WriteValue(SerialDate.FromDateTime(dto.DateTime).ToString("R", CultureInfo.InvariantCulture));
             _xml.WriteEndElement();
@@ -632,17 +641,29 @@ public sealed class SheetWriter : IDisposable, IAsyncDisposable, IRowSink
     /// <summary>The style id a value is written with (type defaults for dates and times).</summary>
     private int? EffectiveStyleId(object value, int? styleId) => styleId ?? value switch
     {
-        DateTime dt => dt.TimeOfDay != TimeSpan.Zero ? _state.DefaultDateTimeStyleId : _state.DefaultDateStyleId,
-        DateTimeOffset dto => dto.TimeOfDay != TimeSpan.Zero ? _state.DefaultDateTimeStyleId : _state.DefaultDateStyleId,
+        DateTime dt => DefaultStyleFor(dt),
+        DateTimeOffset dto => DefaultStyleFor(dto.DateTime),
         DateOnly => _state.DefaultDateStyleId,
+        TimeOnly => _state.DefaultTimeStyleId,
         TimeSpan => _state.DefaultTimeSpanStyleId,
         _ => null,
     };
+
+    /// <summary>Excel's day 0 (30 Dec 1899): a DateTime on it is a time with no date, as Excel and the .ods reader
+    /// hold one.</summary>
+    private static readonly DateTime TimeOnlyDate = new(1899, 12, 30);
+
+    /// <summary>The default style for an unstyled date: time-only (on 30 Dec 1899), date-and-time, or date.</summary>
+    private int DefaultStyleFor(DateTime dt) =>
+        dt.Date == TimeOnlyDate ? _state.DefaultTimeStyleId
+        : dt.TimeOfDay != TimeSpan.Zero ? _state.DefaultDateTimeStyleId
+        : _state.DefaultDateStyleId;
 
     private void Measure(int column, object value, int? styleId)
     {
         CellStyle? style = styleId is int id && _state.Styles.TryGetStyle(id, out var st) ? st : null;
         if (value is DateOnly d) value = d.ToDateTime(TimeOnly.MinValue);
+        else if (value is TimeOnly t) value = TimeOnlyDate + t.ToTimeSpan();
         _autoFit!.Observe(_rowsWritten, column, value, style);
     }
 
@@ -751,6 +772,7 @@ public sealed class SheetWriter : IDisposable, IAsyncDisposable, IRowSink
             case DateOnly d: return (null, SerialDate.FromDateTime(d.ToDateTime(TimeOnly.MinValue)).ToString("R", CultureInfo.InvariantCulture));
             case DateTimeOffset dto: return (null, SerialDate.FromDateTime(dto.DateTime).ToString("R", CultureInfo.InvariantCulture));
             case TimeSpan ts: return (null, ts.TotalDays.ToString("R", CultureInfo.InvariantCulture));
+            case TimeOnly to: return (null, to.ToTimeSpan().TotalDays.ToString("R", CultureInfo.InvariantCulture));
             case double dbl: return (null, dbl.ToString("R", CultureInfo.InvariantCulture));
             case float fl: return (null, ((double)fl).ToString("R", CultureInfo.InvariantCulture));
             case decimal dec: return (null, ((double)dec).ToString("R", CultureInfo.InvariantCulture));
@@ -1448,6 +1470,9 @@ public sealed class SheetWriter : IDisposable, IAsyncDisposable, IRowSink
         {
             Encoding = new UTF8Encoding(false),
             Indent = false,
+            // 2.3.0: a \r in a text node is written as &#xD; (kept on read) and \n as \n on every OS.
+            NewLineHandling = NewLineHandling.Entitize,
+            NewLineChars = "\n",
             OmitXmlDeclaration = true,
             ConformanceLevel = ConformanceLevel.Fragment,
             CloseOutput = false,

@@ -239,6 +239,24 @@ public sealed class XlsxWriter : IDisposable, IAsyncDisposable
     private Dictionary<string, string>? _definedNames;
     private readonly List<(string Name, string Formula, string? Scope, bool Hidden, string? Comment)> _scopedNames = new();
 
+    /// <summary>
+    /// 2.3.0 (D-437): the password to modify and "read-only recommended" setting written as &lt;fileSharing&gt; (Excel's
+    /// File &gt; Save As &gt; Tools &gt; General Options). Make one with <see cref="Model.WriteProtection.Create"/>; a
+    /// loaded workbook's is written back exactly as the file had it. Null (the default) writes none. Set before
+    /// <see cref="Save"/>. Not encryption: use <see cref="XlsxWriterOptions.Encryption"/> to keep the content private.
+    /// </summary>
+    public WriteProtection? WriteProtection
+    {
+        get => _writeProtection;
+        set
+        {
+            EnsureNotDisposed();
+            EnsureNotSaved();
+            _writeProtection = value;
+        }
+    }
+    private WriteProtection? _writeProtection;
+
     private string? _workbookProtectionHashB64;
     private string? _workbookProtectionSaltB64;
     private int _workbookProtectionSpinCount;
@@ -532,6 +550,23 @@ public sealed class XlsxWriter : IDisposable, IAsyncDisposable
         w.WriteStartElement("workbook", SsNs);
         w.WriteAttributeString("xmlns", "r", null, RelNs);
 
+        // fileSharing (2.3.0, D-437): first child after fileVersion (CT_Workbook order), attributes in schema order,
+        // each as loaded.
+        if (_writeProtection is { } wp)
+        {
+            w.WriteStartElement("fileSharing", SsNs);
+            var ro = wp.RawReadOnlyRecommended ?? (wp.ReadOnlyRecommended ? "1" : null);
+            if (ro is not null) w.WriteAttributeString("readOnlyRecommended", ro);
+            if (wp.UserName is not null) w.WriteAttributeString("userName", wp.UserName);
+            if (wp.ReservationPassword is not null) w.WriteAttributeString("reservationPassword", wp.ReservationPassword);
+            if (wp.AlgorithmName is not null) w.WriteAttributeString("algorithmName", wp.AlgorithmName);
+            if (wp.HashValue is not null) w.WriteAttributeString("hashValue", wp.HashValue);
+            if (wp.SaltValue is not null) w.WriteAttributeString("saltValue", wp.SaltValue);
+            var spin = wp.RawSpinCount ?? wp.SpinCount?.ToString(CultureInfo.InvariantCulture);
+            if (spin is not null) w.WriteAttributeString("spinCount", spin);
+            w.WriteEndElement();
+        }
+
         // workbookProtection (must come before <sheets>).
         if (_workbookProtectionHashB64 is not null)
         {
@@ -629,15 +664,20 @@ public sealed class XlsxWriter : IDisposable, IAsyncDisposable
     /// the file as corrupt if theme1.xml is missing. The actual theme contents don't matter
     /// much for our purposes — any valid theme XML will satisfy Excel.
     /// </summary>
+    /// <summary>The XML declaration of the parts written from fixed text (theme, core properties).</summary>
+    private const string XmlDeclaration = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>";
+
     private static void WriteMinimalThemeXml(Stream output)
     {
         // The smallest workable Office theme. Contains the minimum required scheme elements
         // (clrScheme, fontScheme, fmtScheme) with default Office values. Generated to satisfy
         // Excel's structural validator; users producing styled output should rely on cell-level
         // formatting since theme references aren't part of our public API.
-        const string xml =
-@"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?>
-<a:theme xmlns:a=""http://schemas.openxmlformats.org/drawingml/2006/main"" name=""Office Theme""><a:themeElements><a:clrScheme name=""Office""><a:dk1><a:sysClr val=""windowText"" lastClr=""000000""/></a:dk1><a:lt1><a:sysClr val=""window"" lastClr=""FFFFFF""/></a:lt1><a:dk2><a:srgbClr val=""44546A""/></a:dk2><a:lt2><a:srgbClr val=""E7E6E6""/></a:lt2><a:accent1><a:srgbClr val=""4472C4""/></a:accent1><a:accent2><a:srgbClr val=""ED7D31""/></a:accent2><a:accent3><a:srgbClr val=""A5A5A5""/></a:accent3><a:accent4><a:srgbClr val=""FFC000""/></a:accent4><a:accent5><a:srgbClr val=""5B9BD5""/></a:accent5><a:accent6><a:srgbClr val=""70AD47""/></a:accent6><a:hlink><a:srgbClr val=""0563C1""/></a:hlink><a:folHlink><a:srgbClr val=""954F72""/></a:folHlink></a:clrScheme><a:fontScheme name=""Office""><a:majorFont><a:latin typeface=""Calibri Light""/><a:ea typeface=""""/><a:cs typeface=""""/></a:majorFont><a:minorFont><a:latin typeface=""Calibri""/><a:ea typeface=""""/><a:cs typeface=""""/></a:minorFont></a:fontScheme><a:fmtScheme name=""Office""><a:fillStyleLst><a:solidFill><a:schemeClr val=""phClr""/></a:solidFill><a:gradFill rotWithShape=""1""><a:gsLst><a:gs pos=""0""><a:schemeClr val=""phClr""><a:lumMod val=""110000""/><a:satMod val=""105000""/><a:tint val=""67000""/></a:schemeClr></a:gs><a:gs pos=""50000""><a:schemeClr val=""phClr""><a:lumMod val=""105000""/><a:satMod val=""103000""/><a:tint val=""73000""/></a:schemeClr></a:gs><a:gs pos=""100000""><a:schemeClr val=""phClr""><a:lumMod val=""105000""/><a:satMod val=""109000""/><a:tint val=""81000""/></a:schemeClr></a:gs></a:gsLst><a:lin ang=""5400000"" scaled=""0""/></a:gradFill><a:gradFill rotWithShape=""1""><a:gsLst><a:gs pos=""0""><a:schemeClr val=""phClr""><a:satMod val=""103000""/><a:lumMod val=""102000""/><a:tint val=""94000""/></a:schemeClr></a:gs><a:gs pos=""50000""><a:schemeClr val=""phClr""><a:satMod val=""110000""/><a:lumMod val=""100000""/><a:shade val=""100000""/></a:schemeClr></a:gs><a:gs pos=""100000""><a:schemeClr val=""phClr""><a:lumMod val=""99000""/><a:satMod val=""120000""/><a:shade val=""78000""/></a:schemeClr></a:gs></a:gsLst><a:lin ang=""5400000"" scaled=""0""/></a:gradFill></a:fillStyleLst><a:lnStyleLst><a:ln w=""6350"" cap=""flat"" cmpd=""sng"" algn=""ctr""><a:solidFill><a:schemeClr val=""phClr""/></a:solidFill><a:prstDash val=""solid""/><a:miter lim=""800000""/></a:ln><a:ln w=""12700"" cap=""flat"" cmpd=""sng"" algn=""ctr""><a:solidFill><a:schemeClr val=""phClr""/></a:solidFill><a:prstDash val=""solid""/><a:miter lim=""800000""/></a:ln><a:ln w=""19050"" cap=""flat"" cmpd=""sng"" algn=""ctr""><a:solidFill><a:schemeClr val=""phClr""/></a:solidFill><a:prstDash val=""solid""/><a:miter lim=""800000""/></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst><a:outerShdw blurRad=""57150"" dist=""19050"" dir=""5400000"" algn=""ctr"" rotWithShape=""0""><a:srgbClr val=""000000""><a:alpha val=""63000""/></a:srgbClr></a:outerShdw></a:effectLst></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val=""phClr""/></a:solidFill><a:solidFill><a:schemeClr val=""phClr""><a:tint val=""95000""/><a:satMod val=""170000""/></a:schemeClr></a:solidFill><a:gradFill rotWithShape=""1""><a:gsLst><a:gs pos=""0""><a:schemeClr val=""phClr""><a:tint val=""93000""/><a:satMod val=""150000""/><a:shade val=""98000""/><a:lumMod val=""102000""/></a:schemeClr></a:gs><a:gs pos=""50000""><a:schemeClr val=""phClr""><a:tint val=""98000""/><a:satMod val=""130000""/><a:shade val=""90000""/><a:lumMod val=""103000""/></a:schemeClr></a:gs><a:gs pos=""100000""><a:schemeClr val=""phClr""><a:shade val=""63000""/><a:satMod val=""120000""/></a:schemeClr></a:gs></a:gsLst><a:lin ang=""5400000"" scaled=""0""/></a:gradFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>";
+        // 2.3.0 (D-459): the line break after the declaration is an explicit "\n". A verbatim literal spanning lines
+        // takes the source file's own line ending, so a CRLF checkout (GitHub's Windows runner) wrote a CR byte into
+        // the part; now the bytes are the same whatever the checkout (R1).
+        const string xml = XmlDeclaration + "\n" +
+@"<a:theme xmlns:a=""http://schemas.openxmlformats.org/drawingml/2006/main"" name=""Office Theme""><a:themeElements><a:clrScheme name=""Office""><a:dk1><a:sysClr val=""windowText"" lastClr=""000000""/></a:dk1><a:lt1><a:sysClr val=""window"" lastClr=""FFFFFF""/></a:lt1><a:dk2><a:srgbClr val=""44546A""/></a:dk2><a:lt2><a:srgbClr val=""E7E6E6""/></a:lt2><a:accent1><a:srgbClr val=""4472C4""/></a:accent1><a:accent2><a:srgbClr val=""ED7D31""/></a:accent2><a:accent3><a:srgbClr val=""A5A5A5""/></a:accent3><a:accent4><a:srgbClr val=""FFC000""/></a:accent4><a:accent5><a:srgbClr val=""5B9BD5""/></a:accent5><a:accent6><a:srgbClr val=""70AD47""/></a:accent6><a:hlink><a:srgbClr val=""0563C1""/></a:hlink><a:folHlink><a:srgbClr val=""954F72""/></a:folHlink></a:clrScheme><a:fontScheme name=""Office""><a:majorFont><a:latin typeface=""Calibri Light""/><a:ea typeface=""""/><a:cs typeface=""""/></a:majorFont><a:minorFont><a:latin typeface=""Calibri""/><a:ea typeface=""""/><a:cs typeface=""""/></a:minorFont></a:fontScheme><a:fmtScheme name=""Office""><a:fillStyleLst><a:solidFill><a:schemeClr val=""phClr""/></a:solidFill><a:gradFill rotWithShape=""1""><a:gsLst><a:gs pos=""0""><a:schemeClr val=""phClr""><a:lumMod val=""110000""/><a:satMod val=""105000""/><a:tint val=""67000""/></a:schemeClr></a:gs><a:gs pos=""50000""><a:schemeClr val=""phClr""><a:lumMod val=""105000""/><a:satMod val=""103000""/><a:tint val=""73000""/></a:schemeClr></a:gs><a:gs pos=""100000""><a:schemeClr val=""phClr""><a:lumMod val=""105000""/><a:satMod val=""109000""/><a:tint val=""81000""/></a:schemeClr></a:gs></a:gsLst><a:lin ang=""5400000"" scaled=""0""/></a:gradFill><a:gradFill rotWithShape=""1""><a:gsLst><a:gs pos=""0""><a:schemeClr val=""phClr""><a:satMod val=""103000""/><a:lumMod val=""102000""/><a:tint val=""94000""/></a:schemeClr></a:gs><a:gs pos=""50000""><a:schemeClr val=""phClr""><a:satMod val=""110000""/><a:lumMod val=""100000""/><a:shade val=""100000""/></a:schemeClr></a:gs><a:gs pos=""100000""><a:schemeClr val=""phClr""><a:lumMod val=""99000""/><a:satMod val=""120000""/><a:shade val=""78000""/></a:schemeClr></a:gs></a:gsLst><a:lin ang=""5400000"" scaled=""0""/></a:gradFill></a:fillStyleLst><a:lnStyleLst><a:ln w=""6350"" cap=""flat"" cmpd=""sng"" algn=""ctr""><a:solidFill><a:schemeClr val=""phClr""/></a:solidFill><a:prstDash val=""solid""/><a:miter lim=""800000""/></a:ln><a:ln w=""12700"" cap=""flat"" cmpd=""sng"" algn=""ctr""><a:solidFill><a:schemeClr val=""phClr""/></a:solidFill><a:prstDash val=""solid""/><a:miter lim=""800000""/></a:ln><a:ln w=""19050"" cap=""flat"" cmpd=""sng"" algn=""ctr""><a:solidFill><a:schemeClr val=""phClr""/></a:solidFill><a:prstDash val=""solid""/><a:miter lim=""800000""/></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst><a:outerShdw blurRad=""57150"" dist=""19050"" dir=""5400000"" algn=""ctr"" rotWithShape=""0""><a:srgbClr val=""000000""><a:alpha val=""63000""/></a:srgbClr></a:outerShdw></a:effectLst></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val=""phClr""/></a:solidFill><a:solidFill><a:schemeClr val=""phClr""><a:tint val=""95000""/><a:satMod val=""170000""/></a:schemeClr></a:solidFill><a:gradFill rotWithShape=""1""><a:gsLst><a:gs pos=""0""><a:schemeClr val=""phClr""><a:tint val=""93000""/><a:satMod val=""150000""/><a:shade val=""98000""/><a:lumMod val=""102000""/></a:schemeClr></a:gs><a:gs pos=""50000""><a:schemeClr val=""phClr""><a:tint val=""98000""/><a:satMod val=""130000""/><a:shade val=""90000""/><a:lumMod val=""103000""/></a:schemeClr></a:gs><a:gs pos=""100000""><a:schemeClr val=""phClr""><a:shade val=""63000""/><a:satMod val=""120000""/></a:schemeClr></a:gs></a:gsLst><a:lin ang=""5400000"" scaled=""0""/></a:gradFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>";
         var bytes = System.Text.Encoding.UTF8.GetBytes(xml);
         output.Write(bytes, 0, bytes.Length);
     }
@@ -649,9 +689,9 @@ public sealed class XlsxWriter : IDisposable, IAsyncDisposable
     private static void WriteCorePropsXml(Stream output)
     {
         var nowIso = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
-        var xml =
-$@"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?>
-<cp:coreProperties xmlns:cp=""http://schemas.openxmlformats.org/package/2006/metadata/core-properties"" xmlns:dc=""http://purl.org/dc/elements/1.1/"" xmlns:dcterms=""http://purl.org/dc/terms/"" xmlns:xsi=""http://www.w3.org/2001/XMLSchema-instance""><dc:creator>Chuvadi.Sheets</dc:creator><cp:lastModifiedBy>Chuvadi.Sheets</cp:lastModifiedBy><dcterms:created xsi:type=""dcterms:W3CDTF"">{nowIso}</dcterms:created><dcterms:modified xsi:type=""dcterms:W3CDTF"">{nowIso}</dcterms:modified></cp:coreProperties>";
+        // 2.3.0 (D-459): an explicit "\n" after the declaration, as in the theme (see WriteMinimalThemeXml).
+        var xml = XmlDeclaration + "\n" +
+$@"<cp:coreProperties xmlns:cp=""http://schemas.openxmlformats.org/package/2006/metadata/core-properties"" xmlns:dc=""http://purl.org/dc/elements/1.1/"" xmlns:dcterms=""http://purl.org/dc/terms/"" xmlns:xsi=""http://www.w3.org/2001/XMLSchema-instance""><dc:creator>Chuvadi.Sheets</dc:creator><cp:lastModifiedBy>Chuvadi.Sheets</cp:lastModifiedBy><dcterms:created xsi:type=""dcterms:W3CDTF"">{nowIso}</dcterms:created><dcterms:modified xsi:type=""dcterms:W3CDTF"">{nowIso}</dcterms:modified></cp:coreProperties>";
         var bytes = System.Text.Encoding.UTF8.GetBytes(xml);
         output.Write(bytes, 0, bytes.Length);
     }
@@ -887,18 +927,29 @@ $@"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?>
     {
         Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
         Indent = false,
+        // 2.3.0: a \r in a text node is written as &#xD; (kept on read) and \n as \n on every OS.
+        NewLineHandling = NewLineHandling.Entitize,
+        NewLineChars = "\n",
         CloseOutput = false,
     };
 
     private static void ValidateSheetName(string name)
     {
+        if (SheetNameProblem(name) is string problem) throw new ArgumentException(problem, nameof(name));
+    }
+
+    /// <summary>Why a worksheet can't have this name (Excel's rules), or null when it can. The loaders use it too
+    /// (2.3.0, NEW-E), so a workbook that loads can always be saved.</summary>
+    internal static string? SheetNameProblem(string name)
+    {
         if (name.Length == 0 || name.Length > 31)
-            throw new ArgumentException($"Sheet name must be 1-31 characters (got {name.Length}).", nameof(name));
+            return $"Sheet name must be 1-31 characters (got {name.Length}).";
         if (name[0] == '\'' || name[name.Length - 1] == '\'')
-            throw new ArgumentException("Sheet name cannot begin or end with a single quote.", nameof(name));
+            return "Sheet name cannot begin or end with a single quote.";
         foreach (var c in name)
             if (c is ':' or '\\' or '/' or '?' or '*' or '[' or ']')
-                throw new ArgumentException($"Sheet name cannot contain '{c}'.", nameof(name));
+                return $"Sheet name cannot contain '{c}'.";
+        return null;
     }
 
     private void EnsureNotDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);

@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Chuvadi.Slides.Legacy</RootNamespace>
+    <AssemblyName>Chuvadi.Slides.Legacy</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+
+    <Product>Chuvadi.Slides.Legacy</Product>
+    <Description>Opt-in reader for PowerPoint 97-2003 binary presentations (.ppt, .pps, .pot) into the Chuvadi.Slides model, hardened for untrusted input (record, nesting, persist-directory and edit-chain limits on by default; compound-file limits; cancellation). LegacySlides.Load also reads .pptx and .odp, so one call opens all three. No NuGet dependencies.</Description>
+    <Authors>Arun</Authors>
+    <Company>Chuvadi</Company>
+    <Version>1.0.0</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
+    <PackageTags>ppt;powerpoint97;presentation;slides;viewer;legacy</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Chuvadi.Slides.Legacy.Tests" />
+  </ItemGroup>
+
+  <!-- The shared compound-file reader, RC4 decryption and picture reader (shared/Chuvadi.Internal/Cfb, Crypto/Binary
+       and OfficeArt, owned by the Docs chat) are compiled into Chuvadi.Slides and reached through its InternalsVisibleTo,
+       so each exists once per app. The two packages ship
+       together at one version (slides-v*), and this reference is pinned to that exact version when packed. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Chuvadi.Slides\Chuvadi.Slides.csproj" />
+  </ItemGroup>
+
+  <!-- Build-notes point 9: Legacy reaches internals of Chuvadi.Slides, so the package must depend on exactly the same
+       version ([1.0.0]), not ">= 1.0.0". NuGet has no ProjectReference attribute for this, so the version NuGet pack
+       computed for the reference is rewritten to an exact range just before the nuspec is written. -->
+  <Target Name="PinSlidesExactVersion" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Update="@(_ProjectReferencesWithVersions)" ProjectVersion="[%(_ProjectReferencesWithVersions.ProjectVersion)]" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

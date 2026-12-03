@@ -18,7 +18,7 @@
     <Description>Pure-BCL page layout engine for .NET: paginates flow documents (Word-style) and spreadsheet grids (Excel-style) into fixed pages with a neutral, immutable page display list, and lays out plain text. The docx and xlsx importers ship separately as Chuvadi.Layout.Docs and Chuvadi.Layout.Sheets (Chuvadi.Layout.Documents detects the format). Font core (TrueType/OpenType/TTC, metrics, cmap, kerning), font resolution with reported substitution, lazy per-page layout, cancellation and hard limits for untrusted input. No NuGet dependencies; no PDF dependency (PDF/SVG/PNG output ships separately as Chuvadi.Layout.Pdf).</Description>
     <Authors>Arun</Authors>
     <Company>Chuvadi</Company>
-    <Version>0.3.1</Version>
+    <Version>0.3.2</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -31,6 +31,14 @@
        are the Chuvadi.Layout.Docs and Chuvadi.Layout.Sheets packages (D-115). -->
   <ItemGroup>
     <ProjectReference Include="..\Chuvadi.Fonts\Chuvadi.Fonts.csproj" />
+    <!-- D-436 (Audit B L-03): the Liberation faces as built-in fonts; the font data stays in the Fonts family. -->
+    <ProjectReference Include="..\Chuvadi.Fonts.Liberation\Chuvadi.Fonts.Liberation.csproj" />
+  </ItemGroup>
+
+  <!-- D-431: plain text is decoded by the family's shared encoding detector (BOM, caller, strict UTF-8, windows-1252),
+       compiled in as internal types, as every package that uses shared code does. -->
+  <ItemGroup>
+    <Compile Include="..\..\shared\Chuvadi.Internal\Text\*.cs" Link="Shared\Text\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -15,10 +15,12 @@ namespace Chuvadi.Markup.Sanitization
         /// <summary>Sanitizes an HTML document or fragment (mail bodies, web pages, rendered Markdown). A null policy means a new <see cref="SanitizerPolicy"/>: the safest configuration.</summary>
         /// <exception cref="MarkupLimitExceededException">A hard limit was exceeded.</exception>
         /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><see cref="SanitizerPolicy.MaxStabilityPasses"/> is less than 1.</exception>
         public static SanitizeResult Sanitize(string html, SanitizerPolicy? policy = null, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(html);
             policy ??= new SanitizerPolicy();
+            CheckPolicy(policy);
             var doc = HtmlParser.Parse(html, ParserOptions(policy), cancellationToken);
             return Run(doc, policy, cancellationToken);
         }
@@ -28,6 +30,7 @@ namespace Chuvadi.Markup.Sanitization
         {
             ArgumentNullException.ThrowIfNull(html);
             policy ??= new SanitizerPolicy();
+            CheckPolicy(policy);
             var options = ParserOptions(policy);
             options.Encoding = encoding;
             var doc = HtmlParser.Parse(html, options, cancellationToken);
@@ -39,7 +42,14 @@ namespace Chuvadi.Markup.Sanitization
         {
             ArgumentNullException.ThrowIfNull(document);
             policy ??= new SanitizerPolicy();
+            CheckPolicy(policy);
             return Run((HtmlDocument)document.Clone(true), policy, cancellationToken);
+        }
+
+        private static void CheckPolicy(SanitizerPolicy policy)
+        {
+            if (policy.MaxStabilityPasses < 1)
+                throw new ArgumentOutOfRangeException(nameof(policy), policy.MaxStabilityPasses, "SanitizerPolicy.MaxStabilityPasses must be at least 1: the output is always verified.");
         }
 
         private static HtmlParserOptions ParserOptions(SanitizerPolicy policy) => new HtmlParserOptions
@@ -83,17 +93,12 @@ namespace Chuvadi.Markup.Sanitization
                 }
                 html = again;
             }
-            if (policy.MaxStabilityPasses == 0) stable = false;
-
-            if (!stable && policy.MaxStabilityPasses > 0 && policy.UnstableOutput == UnstableOutputHandling.PlainText)
+            // D-431 (Audit B M-02): HTML that could not be verified is never returned; the text is.
+            if (!stable)
             {
                 warnings.Add("Output did not stabilize after " + policy.MaxStabilityPasses + " passes; returned as plain text.");
                 current = PlainTextFragment(current.TextContent, policy);
                 html = HtmlSerializer.Serialize(current, serializerOptions, ct);
-            }
-            else if (!stable && policy.MaxStabilityPasses > 0)
-            {
-                warnings.Add("Output did not stabilize after " + policy.MaxStabilityPasses + " passes.");
             }
             return new SanitizeResult(html, current, actions, engine.ActionCount, blocked, stable, passes, title, warnings);
         }

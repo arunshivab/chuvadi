@@ -222,7 +222,9 @@ namespace Chuvadi.Markup.Sanitization
 
         /// <summary>
         /// Maximum extra passes re-parsing and re-sanitizing the output until it is a fixed point
-        /// (closes parser-differential mutation XSS). Default 3.
+        /// (closes parser-differential mutation XSS). At least 1, so the output is always verified (D-431);
+        /// <see cref="HtmlSanitizer.Sanitize(string, SanitizerPolicy?, System.Threading.CancellationToken)"/> throws
+        /// <see cref="ArgumentOutOfRangeException"/> for 0 or less. Default 3.
         /// </summary>
         public int MaxStabilityPasses { get; set; } = 3;
 

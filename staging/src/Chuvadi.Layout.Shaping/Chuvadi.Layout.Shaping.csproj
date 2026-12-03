@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Chuvadi.Layout.Shaping (staged, D-436 L-01 (b)): Chuvadi.Text.Shaping as a Chuvadi.Layout IShaper, so Layout can shape
+    Indic text with the family's own clean-room shaper. Staged because Chuvadi.Text.Shaping has no release yet (its first
+    tag, text-shaping-v0.1.0, follows its phase 5): not in Chuvadi.slnx, CI or release.yml, and no tag. It moves to src/
+    when Text.Shaping is released, with its own Rule 5 list (Layout open item L8).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Chuvadi.Layout.Shaping</RootNamespace>
+    <AssemblyName>Chuvadi.Layout.Shaping</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+
+    <Product>Chuvadi.Layout.Shaping</Product>
+    <Description>Complex-script shaping for Chuvadi.Layout through Chuvadi.Text.Shaping, the family's own OpenType shaper: TextShapingShaper is a Chuvadi.Layout IShaper. Pure BCL. Staged: not yet released.</Description>
+    <Authors>Arun</Authors>
+    <Company>Chuvadi</Company>
+    <Version>0.1.0</Version>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Chuvadi.Layout\Chuvadi.Layout.csproj" />
+    <ProjectReference Include="..\..\..\src\Chuvadi.Text.Shaping\Chuvadi.Text.Shaping.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Chuvadi.Layout.Shaping.Tests" />
+  </ItemGroup>
+
+</Project>

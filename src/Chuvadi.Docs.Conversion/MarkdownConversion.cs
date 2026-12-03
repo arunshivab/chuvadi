@@ -52,6 +52,8 @@ public static class MarkdownConversion
             var b = new DocBuilder(doc, o, cancellationToken);
             new MdImporter(b, o, cancellationToken).Blocks(ast);
             b.Finish();
+            // Where the parser kept going at a limit (a table read as text, …), say so: nothing changes silently (Q-M1).
+            MarkdownLimitWarnings.Add(ast, markdown, o.Parser.Limits, b.Warnings);
             return new ConversionResult(doc, b.Warnings, b.Blocked);
         }
         catch (Chuvadi.Markup.MarkupLimitExceededException e)
@@ -69,19 +71,18 @@ public static class MarkdownConversion
     {
         if (reader is null) throw new ArgumentNullException(nameof(reader));
         var o = options ?? new MarkdownImportOptions();
-        try
+        // Read at most one character past the parser's input limit, so an over-long input is refused by the parser
+        // exactly as the string overload refuses it, and the limit checks below have the source text.
+        int max = o.Parser.Limits.MaxInputChars;
+        var sb = new System.Text.StringBuilder();
+        var buffer = new char[81920];
+        int n;
+        while (sb.Length <= max && (n = reader.Read(buffer, 0, (int)Math.Min(buffer.Length, (long)max + 1 - sb.Length))) > 0)
         {
-            var ast = Md.MarkdownParser.Parse(reader, o.Parser, cancellationToken);
-            var doc = target ?? new Document();
-            var b = new DocBuilder(doc, o, cancellationToken);
-            new MdImporter(b, o, cancellationToken).Blocks(ast);
-            b.Finish();
-            return new ConversionResult(doc, b.Warnings, b.Blocked);
+            cancellationToken.ThrowIfCancellationRequested();
+            sb.Append(buffer, 0, n);
         }
-        catch (Chuvadi.Markup.MarkupLimitExceededException e)
-        {
-            throw InputLimits.From(e, "Markdown");
-        }
+        return ImportDetailed(sb.ToString(), target, o, cancellationToken);
     }
 
     private sealed class MdImporter
@@ -406,7 +407,17 @@ public static class MarkdownConversion
         if (document is null) throw new ArgumentNullException(nameof(document));
         var o = options ?? new MarkdownExportOptions();
         var ast = ToAst(document, o, cancellationToken);
-        return Md.MarkdownWriter.Write(ast, o.Writer, cancellationToken);
+        try
+        {
+            return Md.MarkdownWriter.Write(ast, o.Writer, cancellationToken);
+        }
+        catch (Chuvadi.Markup.MarkupLimitExceededException e)
+        {
+            // Markup 2.0.0's writer has Strict output limits by default (32 Mi characters). Reported as Conversion's
+            // own limit type, like every import limit; raise MarkdownExportOptions.Writer.Limits for a larger document.
+            throw new DocxLimitExceededException(e.LimitName, e.Limit, e.Actual,
+                "the Markdown output is beyond the writer's limits; raise MarkdownExportOptions.Writer.Limits (for example to new MarkupLimits()) to write a larger document.", e);
+        }
     }
 
     /// <summary>Writes the document as Markdown to <paramref name="writer"/>.</summary>

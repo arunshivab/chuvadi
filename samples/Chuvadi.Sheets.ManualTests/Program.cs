@@ -115,6 +115,18 @@ public static class Program
             if (testName is "all" or "security")
                 SecurityTest.Run(outputDir);
 
+            // 2.3.0 (D-424, D-425, D-427).
+            if (testName is "all" or "newlines")
+                NewLineTest.Run(outputDir);
+            if (testName is "all" or "fixes230")
+                Fixes230Test.Run(outputDir);
+            if (testName is "all" or "csv")
+                CsvTest.Run(outputDir);
+            if (testName is "all" or "ods")
+                OdsTest.Run(outputDir);
+            if (testName is "all" or "styles")
+                StyleRoundTripTest.Run(outputDir);
+
             if (testName is "all" or "perf")
                 LoadBenchmarkTest.Run(outputDir);
 

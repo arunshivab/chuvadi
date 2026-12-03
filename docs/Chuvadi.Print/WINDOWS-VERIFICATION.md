@@ -14,7 +14,8 @@ PowerShell 5.x: run each command line on its own (no `&&`).
 
 1. **Code.** The release candidate branches are merged into `main`: A3, A4, A6, A5, Layout docs, rc.1, the D-48 removal,
    the package split, Phase 1 part 1 (rc.2), Phase 4 parts 1 to 3 (rc.3), printer defaults, auto-rotation on the
-   as-is route and the printer list (rc.4), private and memory-only jobs (rc.5), and the security limits (rc.6).
+   as-is route and the printer list (rc.4), private and memory-only jobs (rc.5), the security limits (rc.6), the viewer-like defaults, page warnings and
+   `EnsureSuccess` (rc.7), and honest page counts on every route (rc.8, D-451).
    Update your clone:
    ```powershell
    cd C:\Users\aruns\Documents\chuvadi-monorepo\chuvadi
@@ -22,7 +23,7 @@ PowerShell 5.x: run each command line on its own (no `&&`).
    git pull
    git log --oneline -3
    ```
-   Expected: `src\Chuvadi.Print\Chuvadi.Print.csproj` says `<Version>1.0.0-rc.6</Version>`.
+   Expected: `src\Chuvadi.Print\Chuvadi.Print.csproj` says `<Version>1.0.0-rc.8</Version>`.
 2. **Local feed.** Chuvadi.Print.Pdf.Raster takes Chuvadi.Pdf 3.32.0 (the floor of its range) from the local feed: the folder `local-nuget` next to the folder that holds your clones (see
    `staging/README.md`), for example `C:\Users\<you>\Documents\local-nuget`. Chuvadi.Fonts 1.0.0 or later must be
    there too.
@@ -50,14 +51,14 @@ PowerShell 5.x: run each command line on its own (no `&&`).
    dotnet build Chuvadi.slnx -c Release
    dotnet test Chuvadi.slnx -c Release --no-build
    ```
-   Expected: 0 warnings. All Sheets, Docs and Print tests pass (Print: 458). No "Access is denied" from
+   Expected: 0 warnings. All Sheets, Docs and Print tests pass (Print: 554). No "Access is denied" from
    HttpListener: the IPP and hub tests listen on `localhost` without a URL reservation. If Windows Firewall
    asks about "dotnet", choose Cancel; the traffic is loopback only.
 6. **ManualTests.**
    ```powershell
    dotnet run -c Release --no-build --project samples/Chuvadi.Print.ManualTests
    ```
-   Expected: `Total: 61`, `Failed: 0` and `Skipped: 0`. On Windows the two Windows groups must PASS, not SKIP:
+   Expected: `Total: 62`, `Failed: 0` and `Skipped: 0`. On Windows the two Windows groups must PASS, not SKIP:
    `WindowsPrintersAreDiscoverable` and `WindowsPrintToPdfWritesFile`. The 12 `Remote...` groups and the
    six Phase 1 groups (`RouterFallsBackToRasterAndAuditsWhy`, `RouterSendsEmbeddedPdfAsIs`,
    `RawSocketDeliversBytesUnchanged`, `CupsQueuesAreListed`, `PrinterRegistryKeepsCapabilities`,
@@ -66,7 +67,7 @@ PowerShell 5.x: run each command line on its own (no `&&`).
    ```powershell
    dotnet test staging/Chuvadi.Print.Pdf.Raster.Tests -c Release
    ```
-   Expected: 44 passed (Chuvadi.Pdf 3.32.0).
+   Expected: 61 passed (Chuvadi.Pdf 3.32.0; 0.2.2).
 8. **Preview images.** Look at the two folders:
    ```powershell
    explorer artifacts\bin\Chuvadi.Print.Pdf.Raster.Tests\Release\net10.0\print-pdf-preview
@@ -86,7 +87,7 @@ PowerShell 5.x: run each command line on its own (no `&&`).
    dotnet run -c Release --no-build --project samples/Chuvadi.Print.ManualTests -- --windows-printer "Microsoft Print to PDF" --windows-output "$env:USERPROFILE\Desktop\print-verify-gdi"
    explorer "$env:USERPROFILE\Desktop\print-verify-gdi"
    ```
-   Expected: 11 lines starting `SENT`, and 11 PDFs created without any Save dialog. Open each one:
+   Expected: 14 lines starting `SENT`, and 14 PDFs created without any Save dialog. Open each one:
    - 01, 02, 03: a small A6 page at the top-left, centre and bottom-right of an A4 sheet.
    - 04: a Letter page fitted onto A4.
    - 05: a landscape sheet.
@@ -94,6 +95,7 @@ PowerShell 5.x: run each command line on its own (no `&&`).
    - 07: a landscape page turned onto a portrait sheet.
    - 08: colour. 09: grey. 10: black-and-white dither.
    - 11: 3 pages x 2 copies, 8 sides including blank backs.
+   - 12, 13, 14: the rc.7 defaults, checked in step 11t.
 10. **Proof set to a real printer** (if available).
     ```powershell
     dotnet run -c Release --no-build --project samples/Chuvadi.Print.ManualTests -- --windows-printer "<your printer>"
@@ -315,6 +317,150 @@ output to a file, so no save dialog appears and the output can be opened afterwa
     Repeat with the normal job: pause in A, run the same command in B without `--xps-private`, read the queue in A,
     and resume. Expected: `DocumentName` is `Chuvadi.Print XPS check`. Both PDFs have the same two A4 pages.
 
+## D5. Chuvadi.Print.Pdf.Vector 0.1.0 (PDF pages as vectors)
+
+Chuvadi.Print.Pdf.Vector turns PDF pages into vector pages for the Windows queue route. It takes Chuvadi.Pdf
+**3.35.0** from the local feed, with Chuvadi.Fonts 1.1.0 and Chuvadi.Fonts.Liberation 1.0.0.
+
+11p. **Local feed for 3.35.0.**
+    ```powershell
+    Get-ChildItem "$env:USERPROFILE\Documents\local-nuget" -Filter "Chuvadi.Pdf.Rendering.DisplayList.3.35.0.nupkg"
+    ```
+    ```powershell
+    Get-ChildItem "$env:USERPROFILE\Documents\local-nuget" -Filter "Chuvadi.Fonts*.nupkg"
+    ```
+    Expected: the DisplayList 3.35.0 package (3.35.0 has 34 packages), `Chuvadi.Fonts.1.1.0.nupkg` and
+    `Chuvadi.Fonts.Liberation.1.0.0.nupkg`. If missing, they come from the chuvadi-pdf `v3.35.0` GitHub release and our
+    `fonts-v1.1.0` and `fonts-liberation-v1.0.0` releases; check every file against each release's `SHA256SUMS.txt`
+    (the pinned copies are in `tools\chuvadi-pdf\hashes\`) before copying it in.
+11q. **Tests.**
+    ```powershell
+    dotnet test staging/Chuvadi.Print.Pdf.Vector.Tests -c Release
+    ```
+    Expected: all pass (0.1.0: 187). Every page is compared with the raster route pixel by pixel.
+11r. **Look at the sample.**
+    ```powershell
+    explorer artifacts\bin\Chuvadi.Print.Pdf.Vector.Tests\Release\net10.0\print-pdf-vector-preview
+    ```
+    Open `sample.pdf` (the PDF itself) and `sample-vector.xps` (what the vector route sends) side by side, the XPS in
+    XPS Viewer. Expected:
+    - Page 1 of the XPS looks the same as page 1 of the PDF: three lines of text, scaled and rotated text, a hairline, a
+      dashed line, a thick green round-joined stroke, a mustard-coloured CMYK box, a red-to-blue gradient, two overlapping
+      see-through boxes (red and blue at 60 %), a 2×2 image (red, green, blue, yellow; enlarged, so blocky), and a
+      yellow-to-green radial gradient in a triangle.
+    - Zoom to 400 %: edges and text stay sharp.
+    - **The first line ("Embedded TrueType...") can be selected and copied as text.** The second and third lines are
+      drawn as outlines, so they can't; that is expected.
+    - Page 2 is **landscape** (the page has `/Rotate 90`), the text reading left to right.
+    - `report.txt` lists for page 1: CMYK, glyphs drawn as outlines, the stand-in font, the hairline and the sampled
+      shading stops; page 2: exact.
+11s. **Through a real queue.** With the "Chuvadi XPS Test" queue from 11g:
+    ```powershell
+    $env:CHUVADI_VECTOR_QUEUE = "Chuvadi XPS Test"
+    ```
+    ```powershell
+    dotnet test staging/Chuvadi.Print.Pdf.Vector.Tests -c Release --no-build --filter "FullyQualifiedName~The_sample_prints_through_the_queue"
+    ```
+    ```powershell
+    Remove-Item Env:CHUVADI_VECTOR_QUEUE
+    ```
+    Expected: 1 passed (the test checks `PagesPrinted` is 2: from rc.8 the queue reports the pages it printed, D-451).
+    Open `C:\Users\Public\chuvadi-queue.xps` in XPS Viewer: the same two pages as in 11r, on the
+    queue's paper. Repeat with `"Chuvadi PDF Test"` and open `C:\Users\Public\chuvadi-queue.pdf`: the same pages, the
+    first line selectable. If a real printer is available (the HP Ink Tank), repeat once with its queue name and check
+    the printout looks like the PDF.
+11v. **The queue's counts (rc.8, D-451).** With the "Chuvadi XPS Test" queue from 11g:
+    ```powershell
+    $env:CHUVADI_VECTOR_QUEUE = "Chuvadi XPS Test"
+    ```
+    ```powershell
+    dotnet test tests/Chuvadi.Print.Tests -c Release --no-build --filter "FullyQualifiedName~The_queue_named_in_CHUVADI_VECTOR_QUEUE"
+    ```
+    ```powershell
+    Remove-Item Env:CHUVADI_VECTOR_QUEUE
+    ```
+    Expected: 1 passed. The test prints pages 1-2 of a three-page document through the Windows queue route and checks
+    2 pages, 2 impressions, 2 sheets and an audit page count of 2. `C:\Users\Public\chuvadi-queue.xps` then holds two A4
+    pages, each with one thin black bar, in a different place on each page. Repeat with `"Chuvadi PDF Test"`:
+    1 passed, and `C:\Users\Public\chuvadi-queue.pdf` holds the same two pages.
+
+## D6. The rc.7 defaults on paper (D-436, Audit B P-01 and P-02)
+
+From 1.0.0-rc.7 the default settings use the printer's own margins and turn landscape pages. Each check page is the
+fake document's pastel page with a **black border at its own edge** and a red square at its top-left corner, so the
+sheet shows how big the page was printed. "Microsoft Print to PDF" has no unprintable edge; a real printer has a few
+millimetres.
+
+11t. **On file** (the PDFs from step 9, in `print-verify-gdi`):
+    ```powershell
+    explorer "$env:USERPROFILE\Desktop\print-verify-gdi"
+    ```
+    Open `12-defaults-a4-portrait.pdf`, `13-defaults-a4-landscape.pdf` and `14-old-defaults-a4-portrait.pdf`.
+    Expected:
+    - **12:** the black border runs along all four edges of the A4 sheet, at most a millimetre or two in (the page
+      printed at, or within a hair of, 100 %: Microsoft Print to PDF reports little or no unprintable edge).
+    - **13:** the page is turned onto the portrait sheet (red square top-right, the long side vertical), and its
+      border is just as close to all four edges.
+    - **14 (the old defaults, set explicitly):** a white band about 13 mm wide all round between the sheet edge and
+      the border (87.9 %), exactly as rc.6 printed with its defaults.
+11u. **On paper, the HP Ink Tank** (raster over IPP; D-436, and D-456 for the printer's edge and a busy printer). The
+    HP is reachable over Wi-Fi Direct from the Ubuntu laptop. On an Ubuntu live session nothing is kept after a reboot,
+    so set up first (about 10 minutes; don't use `set -e` in this terminal, it closes the window on the first error):
+    ```bash
+    sudo apt-get update
+    ```
+    ```bash
+    sudo apt-get install -y git dotnet-sdk-10.0
+    ```
+    ```bash
+    git clone --branch feat/release-train-d428 https://github.com/arunshivab/chuvadi.git ~/chuvadi-rc4
+    ```
+    On a machine that already has the clone, bring it up to date instead:
+    ```bash
+    cd ~/chuvadi-rc4
+    ```
+    ```bash
+    git fetch origin
+    ```
+    ```bash
+    git checkout feat/release-train-d428
+    ```
+    ```bash
+    git pull
+    ```
+    Then build:
+    ```bash
+    cd ~/chuvadi-rc4
+    ```
+    ```bash
+    dotnet build samples/Chuvadi.Print.ManualTests -c Release
+    ```
+    Expected: 0 warnings, 0 errors. Join the printer's Wi-Fi Direct network, and first read what the printer reports,
+    without printing anything:
+    ```bash
+    dotnet run -c Release --no-build --project samples/Chuvadi.Print.ManualTests -- --ipp-info ipp://192.168.223.1/ipp/print
+    ```
+    Expected: the 62 groups pass, then `PASS  IPP printer report:` with the printer's state, the four
+    `media-*-margin-supported` lists, `media-col-default`, the A4 entries of `media-col-ready` and `media-col-database`,
+    and a line `Chuvadi lays A4 out with: left …, top …, right …, bottom … mm (…)`. **Check that line is not all 0**
+    (on this HP about 3 mm each). If it is 0, stop and send the whole output: no sheet would show the fix. Then print
+    the three check pages:
+    ```bash
+    dotnet run -c Release --no-build --project samples/Chuvadi.Print.ManualTests -- --rc7-paper ipp://192.168.223.1/ipp/print
+    ```
+    Expected: the same report under `INFO  printer report (before any job):`, then `INFO  sending 12-…`, `13-…` and
+    `14-…`, each sent only when the printer has accepted it and finished the one before (it can sit for a minute while
+    the HP prints). Then a `PASS  rc.7 paper check:` line with `printer hard margins` (the same values as the report)
+    and three lines (12, 13, 14) with a job number, the scale and whether the page was turned. No
+    `not accepting jobs` failure. Three sheets come out:
+    - **12:** the black border visible on **all four sides**, with a white edge of about the reported margin (about
+      3 mm) outside it.
+    - **13:** the page turned onto the sheet, red square top-right, its border visible on all four sides just as in 12.
+    - **14:** a clearly wider white band all round (13 mm plus the printer's edge), and the page not turned.
+    Colours are off while the HP is low on yellow (the red marker prints magenta, the grey ramp pink); ignore colour.
+    Photograph the three sheets side by side. **Your eyes decide:** if any border is missing on any side of 12 or 13,
+    or 13 is not turned, stop and send the photo and the whole output.
+
 ## E. Sign-off and tag
 
 12. **Record the result.** All steps that apply are PASS on both PCs. Note the PC names and Windows builds
@@ -325,15 +471,50 @@ output to a file, so no save dialog appears and the output can be opened afterwa
       `src\Chuvadi.Print.Windows\Chuvadi.Print.Windows.csproj`.
     - In `src\Chuvadi.Print\CHANGELOG.md`, add a `## 1.0.0 (<date>)` heading above the latest
       `## 1.0.0-rc.N` heading, saying what changed since that release candidate.
-    - Build, test, open the PR and merge it.
+    - Build and test:
+      ```powershell
+      dotnet build Chuvadi.slnx -c Release
+      ```
+      ```powershell
+      dotnet test Chuvadi.slnx -c Release --no-build
+      ```
+      Expected: 0 warnings, every test passes.
+    - Commit and push the branch (`feat/print-1.0.0`), then open the PR:
+      ```powershell
+      gh pr create --base main --head feat/print-1.0.0 --title "Chuvadi.Print 1.0.0" --body "Chuvadi.Print 1.0.0: version and changelog."
+      ```
+    - **Wait for CI.** This command waits on its own; let it finish:
+      ```powershell
+      gh pr checks feat/print-1.0.0 --watch
+      ```
+      Expected: every check passes and the prompt returns. **If any check fails, stop here** and send the output.
+    - Only then, merge:
+      ```powershell
+      gh pr merge feat/print-1.0.0 --merge
+      ```
 14. **Tag.** After the merge:
     ```powershell
     git checkout main
+    ```
+    ```powershell
     git pull
+    ```
+    ```powershell
     git tag -s print-v1.0.0 -m "Chuvadi.Print 1.0.0"
+    ```
+    ```powershell
     git push origin print-v1.0.0
     ```
-    Expected: the Release workflow builds, tests, packs and publishes Chuvadi.Print 1.0.0.
+    **Wait for the Release run.** First find its id (the top line, workflow "Release", tag `print-v1.0.0`):
+    ```powershell
+    gh run list --workflow release.yml --limit 1
+    ```
+    Then watch it, with that id in place of `<run-id>`:
+    ```powershell
+    gh run watch <run-id> --exit-status
+    ```
+    Expected: the run ends green and the prompt returns; the Release workflow has built, tested, packed and published
+    Chuvadi.Print 1.0.0. **If it fails, stop here** and send the output. Only then go on.
 
 ## Results
 
@@ -343,5 +524,8 @@ output to a file, so no save dialog appears and the output can be opened afterwa
 | 9–10 | | | |
 | 11 | | | |
 | 11a–11f | | | |
-| 11g–11m | | | |
+| 11g–11o | | | |
+| 11p–11s (Pdf.Vector) | | | |
+| 11t–11u (rc.7 defaults) | | | |
+| 11v (rc.8 counts) | | | |
 | 12–14 | | | |

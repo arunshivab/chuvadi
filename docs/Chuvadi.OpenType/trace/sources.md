@@ -109,6 +109,10 @@ Black boxes for testing only (D-163, D-206; nothing shipped references them, no 
 - fontTools 4.60.1 (pip), through its documented TTFont object model, in tools/Chuvadi.OpenType.LayoutDump/fonttools_dump.py:
   the same canonical dump of GDEF, GSUB and GPOS as our LayoutDump tool, compared line by line on all pack, oldtags
   and uvs fonts (identical, about 580,000 lines).
+- FreeType: approved as a black box for the font reader (D-206 P14), but never run. No FreeType tool or output exists in
+  the repository, and no rule cites it.
+- HarfBuzz 15.0.0 through uharfbuzz 0.57.0: run only by the Phase B test chat, as a batch black box on inputs; only its
+  outputs reached this chat, as the statements under `docs/Chuvadi.Text.Shaping/inputs/` (D-206 P14 (2)).
 
 ## Chuvadi.Pdf v3.32.1 release packages (2026-11-10, D-295)
 
@@ -117,3 +121,37 @@ SHA256SUMS.txt (all OK): Chuvadi.Pdf.Primitives, Filters, Objects, Fonts, Graphi
 3.32.1. Chuvadi.Pdf.Text.Shaping was not downloaded or opened. Used only as packages for the oracle and the wrapper
 (public API); public signatures and XML docs are the only parts read. Compared with 3.31.2, FontFace's public
 signatures are unchanged and the oracle report is identical.
+
+## Phase 2: Indic core and the north scripts (2026-11-15, D-386)
+
+Microsoft Typography script development specs, https://learn.microsoft.com/en-us/typography/script-development/
+(the page as downloaded, SHA-256 of the HTML):
+- devanagari: 189deaec2a4d82438cafea348d08a524c4e8d4cc8ade71dc2be1ece728280fbd
+- gujarati: 0a584d8b64e9e6cb10ad219fe1ade29b0b16d816cfb35d5af6845fd5771e93b2
+- gurmukhi: 426f488535fd2d94ee6181b13761375f683fe98361e0bea76975d151e1808a21
+- bengali: 7b1d4d3c5275019c0884beecdd7260e435cad988f1bbf7ff28944addfa848513
+- oriya (Odia): 3fb45b7a220f6787bbebf048eaba756b9b13d223faa4cf82c754337ade233161
+
+Unicode:
+- The Unicode Standard 18.0, Chapter 12 South and Central Asia-I,
+  https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-12/ :
+  c09c329c27b209a57e9f70b48b7d0734d7421ace9b372fb2c9f0c59cf2855606
+- UCD 18.0.0 IndicSyllabicCategory.txt and IndicPositionalCategory.txt (already pinned in tools/ucd/18.0.0/)
+
+OpenType and IETF, for Language.FromBcp47 (R-TS-0059):
+- OpenType Language System Tags, https://learn.microsoft.com/en-us/typography/opentype/spec/languagetags :
+  fd8f27d2f391ffbe9b8c2aabb558e9c951a8133744a18280031f84ad858281a7
+- RFC 5646 Tags for Identifying Languages, https://www.rfc-editor.org/rfc/rfc5646.txt :
+  5d9515f053163c80e7294a84d18217dc83471acc7caa9773da2ac40deeec8228
+- ISO 639-2 code list (Library of Congress, ISO 639-2 Registration Authority), the ISO 639-1 to 639-2 correspondence,
+  https://www.loc.gov/standards/iso639-2/ISO-639-2_utf-8.txt (fetched 2026-11-17) :
+  42b71885e4dc885559fda5ad059fd81838cf4782cedb5fd08cc3431f7d067371
+- Unicode Standard 18.0 Chapter 12 tables 12-1, 12-11, 12-17, 12-21, 12-23 ("Do Not Use"), for R-TS-0060: in the
+  chapter 12 file above.
+
+The two language inputs stay outside the repository, like the specs; tools/Chuvadi.Text.Shaping.LangGen reads them from
+the paths given and writes their SHA-256 into the generated file's header.
+
+Not used (C8, D-386): third-party write-ups of Indic shaping, because they are written from knowledge of a shaper's
+source. Behaviour the specs leave open comes from black-box statements (docs/Chuvadi.Text.Shaping/inputs/), asked in
+inputs/phase2-blackbox-questions.md.

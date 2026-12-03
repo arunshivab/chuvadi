@@ -1,10 +1,79 @@
 # Chuvadi.Markup — Changelog
 
+## 2.0.0 (2026-12-04)
+
+Markup's part of the D-428 release train. A major version because public members are removed (D-38, D-431). Every
+item was approved under rule 5 (D-424, D-429, D-431). The frozen gate keeps its 10,423 cases; 4,743 writer outputs
+were refrozen for the change to link destinations below (each proved to parse to the same HTML as before), and the
+public API listing was refrozen for the additions and removals below. No other frozen output changed.
+
+### Breaking changes
+
+- **Removed: `UnstableOutputHandling.LastPass`** (Audit B M-02). The sanitizer never returns HTML it could not verify:
+  output that does not settle after `MaxStabilityPasses` is returned as escaped text, as the default always did.
+  `UnstableOutputHandling` keeps its one value, `PlainText`.
+- **`SanitizerPolicy.MaxStabilityPasses` must be at least 1.** `HtmlSanitizer.Sanitize` throws
+  `ArgumentOutOfRangeException` for 0 or less. In 1.2.0, 0 skipped the verification and returned the output unchecked,
+  with no warning.
+- **Removed from the public API: `MarkdownDocument.SetLinkDefinition` and `HtmlSerializer.IsVoidElement`** (Audit B
+  M-06; both now internal). No caller in the monorepo used them.
+
+### New
+
+- **`PlainText.Read`** (bytes or stream) with `PlainTextReadOptions`, `PlainTextDocument` and `TextEncodingSource`
+  (D-424, D-429). Text files and text/plain bodies are decoded to the exact text: the encoding comes from a byte order
+  mark (UTF-8, UTF-16, UTF-32), the caller, a strict UTF-8 check, or windows-1252; bad bytes become U+FFFD and are
+  counted in `ReplacementCount`; nothing else is changed. `MarkupLimits` gains `MaxLines` and `MaxLineChars`
+  (Strict: 1,000,000 lines and 1 Mi chars per line); every limit throws, so partial text is never returned. The
+  decoder is the shared one in `shared/Chuvadi.Internal/Text`, compiled into the package.
+- **`MarkdownConverter.ToSafeHtml`** (Audit B M-01): untrusted Markdown to HTML that is safe to show, in one call.
+  It parses with Strict limits, renders with raw HTML stripped and always runs `HtmlSanitizer`: links are inert and
+  remote and `cid:` images are removed and reported in `BlockedResources`.
+- **`SanitizerActionKind.RewroteAttribute` is reported** (Audit B M-03): for every id, name, usemap, fragment link and
+  id reference that gets `IdPrefix`, for id selectors in style sheets, and for a link `target` or `rel` the policy
+  forces. `Detail` is the value before the change. In 1.2.0 the value was documented but never produced.
+
+### Behaviour changes
+
+- **`MarkupLimits.Strict()` is the default everywhere** (D-429, D-431): `MarkdownOptions` (including `Gfm()` and
+  `CommonMark()`), `MarkdownHtmlOptions`, `HtmlParserOptions`, `TextToHtmlOptions`, `HtmlSerializerOptions` and
+  `MarkdownWriterOptions`, as the sanitizer already was. Input over 8 Mi chars, over 500,000 nodes or nested deeper
+  than 256 now throws or degrades where 1.2.0 accepted it. `new MarkupLimits()` keeps the 1.2 values: set
+  `Limits = new MarkupLimits()` for trusted input.
+- **A leading U+FEFF in Markdown is not content** (D-429). `MarkdownParser.Parse` treats one leading byte order mark
+  as an encoding signature: `"\uFEFF# Heading"` is a heading. `Source` is still exactly the caller's string and every
+  span indexes into it, so the first block starts at offset 1 (and `data-sourcepos` at column 2).
+- **`MarkdownNode.Children` is live for empty containers too** (D-429). A view taken from a paragraph, list item or
+  other container before it had children now shows children added later, like every other view.
+- **Deeply nested HTML parses in linear time** (D-429). The tree builder no longer walks the whole stack of open
+  elements for every start tag. Tens of thousands of nested block elements, which 1.2.0 refused with
+  `MarkupLimitExceededException` (`MaxParserWorkPerChar`), now parse and degrade at `MaxNestingDepth`, as that limit
+  always documented: 200,000 nested `<blockquote>`s parse in under 0.1 s. Every other output is unchanged
+  (html5lib, and a differential over 5,794 inputs, byte-identical).
+- **`MarkdownWriter` link destinations** (Audit B M-04, D-431). A destination is written in the bare form,
+  `[l](https://x.example)`, when that is valid and safe: not empty, no `<`, `>`, space or control character,
+  parentheses balanced and at most three deep, and no GFM extended autolink candidate (`:`, `@` or `www.`) in the
+  text right before the link or a URL at the end of its text. Otherwise the pointy-bracket form is kept. `&` is escaped
+  only where it would start a character reference (`&amp;`, `&#35;`, `&#x22;`). The parsed result of the written
+  Markdown is the same as before; only the text is shorter. Docs.Conversion's Markdown export changes with it.
+
+### Other
+
+- `HtmlEncoding` uses the shared WHATWG label table and BOM sniffing; every label and every HTML byte-input result is
+  byte-identical to 1.2.0.
+- Dead internal code removed (Audit B M-07). `HtmlSerializer`'s summary says it does not sanitize (M-09). The README
+  separates the application API from the developer API (M-08) and documents the limits.
+- **M-06: a CI comparison with commonmark.js 0.31.2 and cmark-gfm** on 30,395 inputs (the gate's and 20,000
+  generated), with the triage in `docs/Chuvadi.Markup/reference-comparison.md`. Test tooling only; nothing in the
+  package changes.
+- Markup is in the trim, NativeAOT and ReadyToRun smoke test and the Android build check.
+- The 1.2.0 entry below is corrected (it said clean-room revision 9).
+
 ## 1.2.0 (2026-11-15)
 
-- **Clean-room revision 9 (D-106, D-303, D-309, D-331).** The Markdown parser and renderer are the author's
-  revision 9, with the similarity review P4 CLEAN for revisions 8 and 9 (`docs/Chuvadi.Markup/similarity/markup-P4.md`)
-  and the trace record updated (R-MD-0274 to R-MD-0280). The frozen gate now has 10,423 cases and 353,669 expected
+- **Clean-room revision 10 (D-106, D-303, D-309, D-331, D-368).** The Markdown parser and renderer are the author's
+  revision 10, with the similarity review P4 CLEAN for revisions 8, 9 and 10 (`docs/Chuvadi.Markup/similarity/markup-P4.md`)
+  and the trace record updated (R-MD-0274 to R-MD-0281). (Corrected in 2.0.0: this bullet first said revision 9.) The frozen gate now has 10,423 cases and 353,669 expected
   outputs (1.1.0: 10,388 and 352,479), with the new set `pins` (35 cases) for the rulings below and for D-252. The
   public API is unchanged.
 - **Behaviour change (D-309, #95): positions after a partly used tab.** When list or block-quote indentation uses

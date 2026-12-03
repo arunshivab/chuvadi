@@ -58,6 +58,7 @@ internal static class FormattingXml
     /// <summary>Reads a w:shd element (reader positioned on it).</summary>
     public static Shading ReadShading(XmlReader r)
     {
+        using var fileValues = ValueChecks.FromFile(); // colours from the file (or already in the model) are kept as they are (D-03)
         var val = r.GetAttribute("val", W);
         int idx = val is null ? 1 : Array.IndexOf(ShdTokens, val);
         return new Shading
@@ -101,6 +102,7 @@ internal static class FormattingXml
     /// <summary>Reads a border element (reader positioned on it).</summary>
     public static BorderSpec ReadBorder(XmlReader r)
     {
+        using var fileValues = ValueChecks.FromFile(); // colours from the file (or already in the model) are kept as they are (D-03)
         var val = r.GetAttribute("val", W) ?? "single";
         int idx = Array.IndexOf(BorderTokens, val);
         return new BorderSpec

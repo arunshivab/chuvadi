@@ -25,6 +25,9 @@ public sealed partial class ZipReader : IDisposable
     private readonly List<ZipEntryInfo> _entries = new();
     private readonly Dictionary<string, ZipEntryInfo> _byName = new(StringComparer.Ordinal);
     private long _total;
+    private readonly object _ratioSync = new();
+    private readonly HashSet<int> _ratioSeen = new();
+    private long _declaredOpened, _compressedOpened;
     private long _length;
     private bool _disposed;
 
@@ -435,7 +438,7 @@ public sealed partial class ZipReader : IDisposable
             throw new ZipUnsupportedException(
                 (entry.Flags & ZipFormat.FlagStrongEncryption) != 0
                     ? $"Entry '{entry.Name}' uses strong (PKWARE) encryption, which is not supported."
-                    : $"Entry '{entry.Name}' uses compression method {entry.RawMethod}, which is not supported (Stored and Deflate only).");
+                    : $"Entry '{entry.Name}' uses compression method {entry.RawMethod}, which is not supported (Stored, Deflate and LZMA only).");
 
         if (limits.MaxEntryBytes is long me && entry.Size > me)
             throw new ZipLimitExceededException(ZipLimit.EntryBytes, me, $"Entry '{entry.Name}' declares {entry.Size} bytes, exceeding the limit of {me}.", entry.Name);
@@ -445,6 +448,23 @@ public sealed partial class ZipReader : IDisposable
             if (r > ratio)
                 throw new ZipLimitExceededException(ZipLimit.CompressionRatio, (long)ratio,
                     $"Entry '{entry.Name}' has a compression ratio of {r:F0}:1, exceeding the limit of {ratio:F0}:1.", entry.Name);
+        }
+
+        if (limits.MaxTotalCompressionRatio is double totalRatio)
+        {
+            long declared, compressed;
+            lock (_ratioSync)
+            {
+                if (_ratioSeen.Add(entry.Index)) { _declaredOpened += entry.Size; _compressedOpened += entry.CompressedSize; }
+                declared = _declaredOpened; compressed = _compressedOpened;
+            }
+            if (declared > ZipExtractionLimits.RatioFloorBytes)
+            {
+                double r = compressed == 0 ? double.PositiveInfinity : (double)declared / compressed;
+                if (r > totalRatio)
+                    throw new ZipLimitExceededException(ZipLimit.TotalCompressionRatio, (long)totalRatio,
+                        $"The entries read so far have a combined compression ratio of {r:F0}:1, exceeding the limit of {totalRatio:F0}:1 (at entry '{entry.Name}').", entry.Name);
+            }
         }
 
         password ??= _options.Password;
@@ -514,6 +534,7 @@ public sealed partial class ZipReader : IDisposable
             }
 
             if (entry.RawMethod == 8) data = new DeflateStream(data, CompressionMode.Decompress);
+            else if (entry.RawMethod == ZipFormat.MethodLzma) data = OpenLzma(data, entry, limits);
             return new EntryReadStream(data, entry, this, aes, checkCrc, entry.Encryption == ZipEncryption.ZipCrypto);
         }
         catch
@@ -522,6 +543,20 @@ public sealed partial class ZipReader : IDisposable
             aes?.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Zip method 14: a 4-byte header (version, property size), the 5 LZMA property bytes, then the range-coded data.</summary>
+    private static Stream OpenLzma(Stream data, ZipEntryInfo entry, ZipExtractionLimits limits)
+    {
+        var hdr = new byte[4];
+        ReadFully(data, hdr);
+        int propSize = BinaryPrimitives.ReadUInt16LittleEndian(hdr.AsSpan(2));
+        if (propSize != Compression.LzmaDecoderStream.PropertiesLength)
+            throw new ZipUnsupportedException($"Entry '{entry.Name}' has LZMA property size {propSize}; only 5 is supported.");
+        var props = new byte[propSize];
+        ReadFully(data, props);
+        return new Compression.LzmaDecoderStream(data, props, entry.Size,
+            new Compression.LzmaDecoderOptions { MaxDictionaryBytes = limits.MaxDictionaryBytes });
     }
 
     private static void ReadFully(Stream s, Span<byte> dest)

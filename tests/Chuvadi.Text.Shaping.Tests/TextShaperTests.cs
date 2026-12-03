@@ -102,7 +102,7 @@ public class TextShaperTests
         Assert.Equal(0u, f.Value);
         Assert.Equal(int.MaxValue, f.End);
         Assert.True(ShapeOptions.Default.UseDefaultFeatures);
-        Assert.Equal(Script.Latin, ShapeOptions.Default.Script);
+        Assert.Equal(Script.Detect, ShapeOptions.Default.Script);
     }
 }
 

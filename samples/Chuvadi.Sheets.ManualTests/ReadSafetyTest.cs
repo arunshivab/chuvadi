@@ -204,7 +204,8 @@ internal static class ReadSafetyTest
             Eq("MaxTotalUncompressedBytes", total.LimitName, "total name");
             var entries = Throws<XlsxLimitExceededException>(() => XlsxReader.Open(bombPath, Only(o => o.MaxPackageEntries = 3)).Dispose(), "entries");
             Eq("MaxPackageEntries", entries.LimitName, "entries name");
-            Throws<InvalidDataException>(() => XlsxReader.Open(bombPath, Only(o => o.MaxPartBytes = 1_000_000)).Dispose(), "MaxPartBytes keeps InvalidDataException");
+            var part = Throws<XlsxLimitExceededException>(() => XlsxReader.Open(bombPath, Only(o => o.MaxPartBytes = 1_000_000)).Dispose(), "MaxPartBytes (XlsxLimitExceededException since 2.3.0)");
+            Eq("MaxPartBytes", part.LimitName, "part name");
             // And the defaults refuse the bomb on their own (2.2.1, P4).
             Throws<XlsxLimitExceededException>(() => XlsxReader.Open(bombPath).Dispose(), "defaults");
         });

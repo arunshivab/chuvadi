@@ -22,4 +22,7 @@ public class ConversionSuiteTests
     [Fact] public void Suite_ReviewFixes() => ReviewFixesTests.Run(FreshOutDir());
     [Fact] public void Suite_InputLimits() => InputLimitTests.Run(FreshOutDir());
     [Fact] public void Suite_DeepDocuments() => DeepDocumentTests.Run(FreshOutDir());
+    [Fact] public void Suite_TextLimits250() => TextLimits250Tests.Run(FreshOutDir());
+    [Fact] public void Suite_MarkupStrict() => MarkupStrictTests.Run(FreshOutDir());
+    [Fact] public void Suite_RtfImport() => RtfImportTests.Run(FreshOutDir());
 }

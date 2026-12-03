@@ -56,8 +56,8 @@ internal static class PackageGuard
                 declaredTotal += e.Length;
 
                 if (o.MaxPartBytes is long maxPart && e.Length > maxPart)
-                    throw MalformedInput.Limit(new InvalidDataException(
-                        $"Decompressed size limit of {maxPart} bytes exceeded for package part '{e.FullName}' (declared {e.Length})."));
+                    throw new XlsxLimitExceededException("MaxPartBytes", maxPart, e.Length,
+                        $"package part '{e.FullName}' is declared as {e.Length:N0} bytes once decompressed");
 
                 if (o.MaxCompressionRatio is double maxRatio && e.Length > RatioCheckFloor)
                 {
@@ -92,7 +92,7 @@ internal static class PackageGuard
 /// <summary>
 /// Counts bytes actually inflated across all parts read from one package, enforcing
 /// <see cref="XlsxReaderOptions.MaxTotalUncompressedBytes"/> (XlsxLimitExceededException) and,
-/// per part, <see cref="XlsxReaderOptions.MaxPartBytes"/> (InvalidDataException, as before).
+/// per part, <see cref="XlsxReaderOptions.MaxPartBytes"/> (XlsxLimitExceededException since 2.3.0).
 /// </summary>
 internal sealed class ReadBudget
 {
@@ -100,6 +100,9 @@ internal sealed class ReadBudget
     private long _used;
 
     public ReadBudget(long? totalLimit) { _total = totalLimit; }
+
+    /// <summary>2.3.0 (F2): the load's element and attribute budget for parts built into trees (null: not counted).</summary>
+    public XmlTreeBudget? Xml { get; init; }
 
     public long Used => _used;
 
@@ -147,8 +150,8 @@ internal sealed class ReadBudget
             if (n <= 0) return;
             _read += n;
             if (_maxPart is long m && _read > m)
-                throw MalformedInput.Limit(new InvalidDataException(
-                    $"Decompressed size limit of {m} bytes exceeded for package part '{_name}'."));
+                throw new XlsxLimitExceededException("MaxPartBytes", m, _read,
+                    $"package part '{_name}' decompresses to more than the limit");
             _budget.Consume(n, _name);
         }
 

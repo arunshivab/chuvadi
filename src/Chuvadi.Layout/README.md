@@ -2,7 +2,7 @@
 
 A pure-BCL page layout engine for .NET. It paginates flow documents (Word-style) and spreadsheet
 grids (Excel-style) into fixed pages, emitting a neutral, immutable page display list, and lays out plain text. Its
-only dependency is Chuvadi.Fonts (the built-in LiPi Sans fonts); there is no PDF dependency. The importers are their
+only dependencies are Chuvadi.Fonts (the built-in LiPi Sans fonts) and, since 0.3.2, Chuvadi.Fonts.Liberation (the built-in Liberation Sans, Serif and Mono, metric-compatible with Arial, Times New Roman and Courier New); there is no PDF dependency. The importers are their
 own packages, so an app takes only what it needs:
 
 | Package | Lays out |
@@ -28,7 +28,8 @@ using Chuvadi.Layout.Fonts;
 var options = new LayoutOptions();
 options.FontSources.Add(FontPackSource.For(SubstituteFontPack.Instance));   // Chuvadi.Layout.Fonts package (OFL): metric-compatible substitutes
 // options.AllowSystemFonts = true;                   // desktop viewers: use real Office fonts when installed
-// LiPi Sans (Latin and nine Indic scripts) is built in (Chuvadi.Fonts); options.UseBuiltInFonts = false turns it off.
+// LiPi Sans (Latin and nine Indic scripts) and Liberation (Arial, Times New Roman, Courier New metrics) are built in;
+// options.UseBuiltInFonts = false turns both off.
 
 FontResolver fonts = options.CreateFontResolver();
 FontResolution r = fonts.Resolve(new FontRequest("Calibri", Weight: 700));
@@ -90,12 +91,21 @@ Charts are drawn as labelled placeholders. `SheetsLayout.Open(Workbook)` takes a
 ```csharp
 using Chuvadi.Layout.Documents;
 
-using LaidOutDocument doc = AutoDetectLayout.Open(stream, LayoutSourceFormat.Auto, options);   // docx, xlsx, text
+using LaidOutDocument doc = AutoDetectLayout.Open(stream, LayoutSourceFormat.Auto, options);   // docx, xlsx, HTML, text
 ```
 
 The format is sniffed from the content; with `options.Password` an encrypted file is decrypted and laid out as a
-document or a workbook, whichever it is. The engine's own `DocumentLayout.Open(Stream)` lays out plain text and, for a
-docx, an xlsx or an encrypted file, throws `LayoutFormatException` naming the package to use.
+document or a workbook, whichever it is. `AutoDetectOptions.FileName` tells Markdown apart (since 0.3.2). The engine's
+own `DocumentLayout.Open(Stream)` lays out plain text and, for a docx, an xlsx, an encrypted file or HTML, throws
+`LayoutFormatException` naming the package to use.
+
+## Plain text and its encoding
+
+Text is decoded by the family's shared detector (since 0.3.2): a byte-order mark wins; then
+`TextImportOptions.Encoding` (for example `TextImporter.GetEncoding("windows-1251")` for a MIME charset); then UTF-8
+when the bytes are valid UTF-8; otherwise `TextImportOptions.FallbackEncoding`, windows-1252 by default. Bad bytes
+become U+FFFD; decoding never throws. A fallback is reported as `TextDecodedWithFallback` (Info) and replaced bytes as
+`TextDecodingReplaced` (ContentLoss). `TextImporter.DecodeWithInfo` returns the same decision for your own use.
 
 ## Guarantees
 

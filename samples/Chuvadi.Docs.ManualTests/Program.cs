@@ -59,6 +59,13 @@ public static class Program
             ("FormattedParagraphs", FormattedParagraphsTests.Run),
             ("FormattedParagraphsMore", FormattedParagraphsMoreTests.Run),
             ("SecurityDefaults", SecurityDefaultsTests.Run),
+            ("SmallItems250", SmallItems250Tests.Run),
+            ("AttributeLimit", AttributeLimitTests.Run),
+            ("SmallItems250b", SmallItems250bTests.Run),
+            ("OdtImport", OdtImportTests.Run),
+            ("OdtEncryption", OdtEncryptionTests.Run),
+            ("WriteProtection", WriteProtectionTests.Run),
+            ("DocumentProtection", DocumentProtectionTests.Run),
         };
 
         var filter = args.Length > 0 ? args[0] : null;

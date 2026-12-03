@@ -1,5 +1,76 @@
 # Chuvadi.Layout — Changelog
 
+## 0.3.2 (2026-12-04)
+
+D-428 release train (D-431, D-436; Audit B re-check D-408). Released together with Layout.Sheets 0.3.2 and
+Layout.Documents 0.3.2. **Requires Chuvadi.Fonts.Liberation 1.0.0** (new) and Chuvadi.Fonts 1.2.0 (was 1.1.0; 1.2.0 only adds the Noto Emoji face, and Layout's output is unchanged by it). Both are already released.
+
+### Changed
+
+- **Plain text without a byte-order mark that is not valid UTF-8 is read as windows-1252, not Latin-1 (D-431 B1).**
+  Text is now decoded by the family's shared encoding detector, the same one Chuvadi.Markup's HTML and plain-text
+  readers use: byte-order mark, then `TextImportOptions.Encoding`, then strict UTF-8, then the fallback. Only bytes
+  0x80 to 0x9F decode differently: they were C1 control characters and are now € ‚ ƒ „ … † ‡ ˆ ‰ Š ‹ Œ Ž ‘ ’ “ ” • – —
+  ˜ ™ š › œ ž Ÿ (0x81, 0x8D, 0x8F, 0x90 and 0x9D stay control characters). So Windows "ANSI" text with curly quotes,
+  dashes, € or ™ now shows those characters. Valid UTF-8, files with a byte-order mark and files opened with an
+  encoding are unchanged; so is every single-byte file without bytes 0x80 to 0x9F. New
+  `TextImportOptions.FallbackEncoding` (null = windows-1252); set `Encoding.Latin1` for the 0.3.1 result. This also
+  applies to `TextImporter.Decode` and so to Markdown opened through Layout.Markup.
+- **A caller's encoding never throws (B2).** Bytes it cannot decode become U+FFFD: an encoding with an exception
+  fallback (for example `new UTF8Encoding(false, true)`) used to throw `DecoderFallbackException` out of
+  `DocumentLayout.OpenText`; one with a custom replacement (such as "?") now gives U+FFFD too. Byte-order marks are
+  checked as before (B3).
+- **The Liberation fonts are built in (L-03).** The 12 Liberation Sans, Serif and Mono faces of
+  Chuvadi.Fonts.Liberation (metric-compatible with Arial, Times New Roman and Courier New) are now built-in fonts,
+  searched after LiPi Sans (`UseBuiltInFonts`, default true). So plain text, whose font is Courier New, is measured
+  in a monospaced face (Liberation Mono) even without Chuvadi.Layout.Fonts: ten "i" and ten "W" now both take 60 pt at
+  10 pt, where LiPi Sans gave 24.2 and 98.5 pt and text-file columns did not line up. Arial, Times New Roman and
+  Courier New text in documents is measured as in Word too, with `MetricFontSubstitution` instead of
+  `NonMetricFontSubstitution`. **Who sees a change:** apps that use Layout without Chuvadi.Layout.Fonts (line and page
+  breaks of those families change; 122 of the 123 snapshot documents differ that way). Apps with Chuvadi.Layout.Fonts
+  get byte-identical output, because it serves the same files. Script fallback is unchanged (LiPi Sans). The font
+  data stays in the Fonts family; Layout only references it.
+- **HTML is recognised (L-05).** `DocumentLayout.Sniff` returns `Html` for bytes that start, after white space and an
+  optional UTF-8 byte-order mark, with one of the WHATWG MIME Sniffing signatures (`<!DOCTYPE HTML`, `<html`, `<head`,
+  `<script`, `<iframe`, `<h1`, `<div`, `<font`, `<table`, `<a`, `<style`, `<title`, `<b`, `<body`, `<br`, `<p`, `<!--`,
+  each followed by a space or `>`). `DocumentLayout.Open(Stream)` then gives its existing "use Chuvadi.Layout.Markup"
+  error instead of drawing the tags as text, and `AutoDetectLayout` lays the HTML out. A text file that happens to
+  start like that (for example `<p> is a tag`) counts as HTML; name it with `AutoDetectOptions.FileName` to keep it as
+  text. UTF-16 HTML is not recognised.
+
+### Added
+
+- Warnings `TextDecodedWithFallback` (Info: the text was read with the fallback encoding, named in the message) and
+  `TextDecodingReplaced` (ContentLoss: N invalid byte sequences replaced with U+FFFD) (A1).
+- `TextImporter.DecodeWithInfo(bytes, encoding, fallbackEncoding, out TextDecodingInfo info)`, with `TextDecodingInfo`
+  (encoding, `TextDecodingSource` Bom, Caller, Utf8Check or Fallback, byte-order-mark length, replacement count) (A3).
+  It is named `DecodeWithInfo`, not a `Decode` overload, so the released Layout.Markup 0.1.1 builds unchanged.
+- `TextImporter.GetEncoding(label)`: a MIME or HTML charset label ("windows-1251", "shift_jis", "gb2312", "big5",
+  "koi8-r" and the rest of the WHATWG table) to an encoding, without registering a code-page provider; null for an
+  unknown label (A4).
+
+### Security
+
+- **SEC-04 (Audit B re-check): one paragraph at the 200,000-character cap is laid out in linear time, whatever it
+  holds.** Three places looked back or scanned for every position or line:
+  - the line breaker stepped back over every mark attached to a base character for each position, and counted back
+    over a run of regional indicators (199,000 combining marks: 8.1 s; zero-width joiners 7.8 s);
+  - drawing a page walked every glyph of the whole paragraph for each line (a 199,000-character CJK paragraph over
+    52 pages: 1.6 s);
+  - fitting a line measured the rest of a long unbreakable word for each line (a digit followed by 199,000 "/": 0.4 s
+    and growing faster than linear).
+  Each is now one lookup. The same cases take 5 to 60 ms after warm-up. Output is byte-identical (the Unicode
+  LineBreakTest.txt cases, and the 88-document snapshot and 62 previews, unchanged). **The line breaker now checks the
+  cancellation token every 4,096 code points**, so a token stops inside one paragraph's breaking too.
+- `MaxCharactersPerBlock` stays at 200,000.
+
+### Not in this package
+
+- **A shaper over Chuvadi.Text.Shaping (L-01):** `staging/src/Chuvadi.Layout.Shaping` (`TextShapingShaper`, an
+  `IShaper`), staged and not released until Chuvadi.Text.Shaping is. It shapes Devanagari, Bengali, Gurmukhi, Gujarati
+  and Odia (Text.Shaping's phase 2); Tamil, Telugu, Kannada and Malayalam follow with its phase 3. Chuvadi.Layout.Pdf's
+  `PdfShaper` remains the released shaper for all nine Indic scripts.
+
 ## 0.3.1 (2026-11-26)
 
 Security patch (D-406; Audit B). Released together with Layout.Docs, Layout.Sheets and Layout.Documents 0.3.1,

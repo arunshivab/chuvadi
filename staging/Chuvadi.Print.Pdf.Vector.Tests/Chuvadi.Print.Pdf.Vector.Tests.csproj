@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\Chuvadi.Print.Pdf.Vector\ChuvadiPdf.props" />
+
+  <!-- Tests for Chuvadi.Print.Pdf.Vector. Like the package, under staging/ and outside Chuvadi.slnx and CI; the
+       Chuvadi.Pdf packages come from the local feed in staging/nuget.config (D-29). Pages are checked against the raster
+       route by writing the vector page back to PDF (VectorPdf) and rendering both with the same Chuvadi.Pdf renderer. -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <!-- The exact version under test (ChuvadiPdf.props); the package itself references the range. -->
+    <PackageReference Include="Chuvadi.Pdf.Rendering.DisplayList" Version="[$(ChuvadiPdfVersion)]" />
+    <PackageReference Include="Chuvadi.Pdf.Rendering" Version="[$(ChuvadiPdfVersion)]" />
+    <PackageReference Include="Chuvadi.Pdf.Operations" Version="[$(ChuvadiPdfVersion)]" />
+    <PackageReference Include="Chuvadi.Fonts.Liberation" Version="[1.0.0]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Chuvadi.Print" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Chuvadi.Print\Chuvadi.Print.csproj" />
+    <ProjectReference Include="..\..\src\Chuvadi.Print.Windows\Chuvadi.Print.Windows.csproj" />
+    <ProjectReference Include="..\Chuvadi.Print.Pdf.Vector\Chuvadi.Print.Pdf.Vector.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

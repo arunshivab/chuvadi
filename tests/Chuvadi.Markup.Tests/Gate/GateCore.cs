@@ -38,23 +38,31 @@ namespace Chuvadi.Markdown.Gate
             "L-Depth", "L-Table", "L-Defs", "L-Nodes", "L-Work", "L-Input", "L-Strict",
         };
 
+        // D-429: the options classes default to MarkupLimits.Strict() since Markup 2.0.0. The frozen outputs were taken
+        // with the 1.2 defaults, so every configuration here starts from the trusted-input limits (new MarkupLimits());
+        // the Strict defaults themselves are pinned by tests outside the frozen gate.
+        public static MarkdownOptions Trusted(MarkdownOptions o) { o.Limits = new MarkupLimits(); return o; }
+        public static MarkdownHtmlOptions Trusted(MarkdownHtmlOptions o) { o.Limits = new MarkupLimits(); return o; }
+        public static TextToHtmlOptions Trusted(TextToHtmlOptions o) { o.Limits = new MarkupLimits(); return o; }
+        public static MarkdownWriterOptions Trusted(MarkdownWriterOptions o) { o.Limits = new MarkupLimits(); return o; }
+
         public static MarkdownOptions Parse(string name)
         {
             switch (name)
             {
-                case "P-CM": return MarkdownOptions.CommonMark();
-                case "P-GFM": return MarkdownOptions.Gfm();
-                case "P-GFM-NoTables": { var o = MarkdownOptions.Gfm(); o.Tables = false; return o; }
-                case "P-GFM-NoTasks": { var o = MarkdownOptions.Gfm(); o.TaskLists = false; return o; }
-                case "P-GFM-NoStrike": { var o = MarkdownOptions.Gfm(); o.Strikethrough = false; return o; }
-                case "P-GFM-NoAutolinks": { var o = MarkdownOptions.Gfm(); o.Autolinks = false; return o; }
-                case "L-Depth": { var o = MarkdownOptions.Gfm(); o.Limits.MaxNestingDepth = 6; return o; }
-                case "L-Table": { var o = MarkdownOptions.Gfm(); o.Limits.MaxTableColumns = 3; o.Limits.MaxTableCells = 12; return o; }
-                case "L-Defs": { var o = MarkdownOptions.Gfm(); o.Limits.MaxLinkReferenceDefinitions = 2; return o; }
-                case "L-Nodes": { var o = MarkdownOptions.Gfm(); o.Limits.MaxNodes = 40; return o; }
-                case "L-Work": { var o = MarkdownOptions.Gfm(); o.Limits.MaxParserWorkPerChar = 2; return o; }
-                case "L-Input": { var o = MarkdownOptions.Gfm(); o.Limits.MaxInputChars = 200; return o; }
-                case "L-Strict": { var o = MarkdownOptions.Gfm(); o.Limits = MarkupLimits.Strict(); return o; }
+                case "P-CM": return Trusted(MarkdownOptions.CommonMark());
+                case "P-GFM": return Trusted(MarkdownOptions.Gfm());
+                case "P-GFM-NoTables": { var o = Trusted(MarkdownOptions.Gfm()); o.Tables = false; return o; }
+                case "P-GFM-NoTasks": { var o = Trusted(MarkdownOptions.Gfm()); o.TaskLists = false; return o; }
+                case "P-GFM-NoStrike": { var o = Trusted(MarkdownOptions.Gfm()); o.Strikethrough = false; return o; }
+                case "P-GFM-NoAutolinks": { var o = Trusted(MarkdownOptions.Gfm()); o.Autolinks = false; return o; }
+                case "L-Depth": { var o = Trusted(MarkdownOptions.Gfm()); o.Limits.MaxNestingDepth = 6; return o; }
+                case "L-Table": { var o = Trusted(MarkdownOptions.Gfm()); o.Limits.MaxTableColumns = 3; o.Limits.MaxTableCells = 12; return o; }
+                case "L-Defs": { var o = Trusted(MarkdownOptions.Gfm()); o.Limits.MaxLinkReferenceDefinitions = 2; return o; }
+                case "L-Nodes": { var o = Trusted(MarkdownOptions.Gfm()); o.Limits.MaxNodes = 40; return o; }
+                case "L-Work": { var o = Trusted(MarkdownOptions.Gfm()); o.Limits.MaxParserWorkPerChar = 2; return o; }
+                case "L-Input": { var o = Trusted(MarkdownOptions.Gfm()); o.Limits.MaxInputChars = 200; return o; }
+                case "L-Strict": { var o = Trusted(MarkdownOptions.Gfm()); o.Limits = MarkupLimits.Strict(); return o; }
                 default: throw new GateConfigException("unknown parse configuration " + name);
             }
         }
@@ -70,26 +78,26 @@ namespace Chuvadi.Markdown.Gate
         {
             switch (name)
             {
-                case "H-Spec": return new MarkdownHtmlOptions { RawHtml = RawHtmlMode.Passthrough, TagFilter = false, UnsafeUrls = UnsafeUrlPolicy.Keep };
-                case "H-GfmSpec": return new MarkdownHtmlOptions { RawHtml = RawHtmlMode.Passthrough, TagFilter = true, UnsafeUrls = UnsafeUrlPolicy.Keep };
-                case "H-Default": return new MarkdownHtmlOptions();
-                case "H-Strip": return new MarkdownHtmlOptions { RawHtml = RawHtmlMode.Strip };
+                case "H-Spec": return Trusted(new MarkdownHtmlOptions { RawHtml = RawHtmlMode.Passthrough, TagFilter = false, UnsafeUrls = UnsafeUrlPolicy.Keep });
+                case "H-GfmSpec": return Trusted(new MarkdownHtmlOptions { RawHtml = RawHtmlMode.Passthrough, TagFilter = true, UnsafeUrls = UnsafeUrlPolicy.Keep });
+                case "H-Default": return Trusted(new MarkdownHtmlOptions());
+                case "H-Strip": return Trusted(new MarkdownHtmlOptions { RawHtml = RawHtmlMode.Strip });
                 case "H-Alt1":
-                    return new MarkdownHtmlOptions
+                    return Trusted(new MarkdownHtmlOptions
                     {
                         RawHtml = RawHtmlMode.Passthrough, TagFilter = true, UnsafeUrls = UnsafeUrlPolicy.Remove,
                         SoftBreak = SoftBreakStyle.Space, HeadingIds = true, HeadingIdPrefix = "h-",
                         CodeLanguageClassPrefix = null, TaskLists = TaskListStyle.Glyph,
                         TableAlignment = TableAlignmentStyle.StyleAttribute, XhtmlVoidElements = false, SourcePositions = true,
-                    };
+                    });
                 case "H-Alt2":
-                    return new MarkdownHtmlOptions
+                    return Trusted(new MarkdownHtmlOptions
                     {
                         RawHtml = RawHtmlMode.Escape, TagFilter = false, SoftBreak = SoftBreakStyle.LineBreak,
                         HeadingIds = true, CodeLanguageClassPrefix = "lang-", TaskLists = TaskListStyle.Text,
-                    };
-                case "H-DataSourcepos": return new MarkdownHtmlOptions { RawHtml = RawHtmlMode.Passthrough, TagFilter = false, UnsafeUrls = UnsafeUrlPolicy.Keep, SourcePositions = true };
-                case "H-Out": { var o = new MarkdownHtmlOptions(); o.Limits.MaxOutputChars = 300; return o; }
+                    });
+                case "H-DataSourcepos": return Trusted(new MarkdownHtmlOptions { RawHtml = RawHtmlMode.Passthrough, TagFilter = false, UnsafeUrls = UnsafeUrlPolicy.Keep, SourcePositions = true });
+                case "H-Out": { var o = Trusted(new MarkdownHtmlOptions()); o.Limits.MaxOutputChars = 300; return o; }
                 default: throw new GateConfigException("unknown HTML configuration " + name);
             }
         }
@@ -102,15 +110,15 @@ namespace Chuvadi.Markdown.Gate
         {
             switch (name)
             {
-                case "W-Default": return new MarkdownWriterOptions();
-                case "W-Normalized": return new MarkdownWriterOptions { PreserveSourceStyle = false, BackslashHardBreaks = false, SetextHeadings = true };
+                case "W-Default": return Trusted(new MarkdownWriterOptions());
+                case "W-Normalized": return Trusted(new MarkdownWriterOptions { PreserveSourceStyle = false, BackslashHardBreaks = false, SetextHeadings = true });
                 case "W-Alt":
-                    return new MarkdownWriterOptions
+                    return Trusted(new MarkdownWriterOptions
                     {
                         BulletChar = '*', EmphasisChar = '_', StrongChar = '_', OrderedDelimiter = ')', FenceChar = '~',
                         PreserveIndentedCode = true, ThematicBreak = "***", AlignTableColumns = false, PreserveReferenceLinks = true,
                         PreserveSourceStyle = false,
-                    };
+                    });
                 default: throw new GateConfigException("unknown writer configuration " + name);
             }
         }
@@ -123,8 +131,8 @@ namespace Chuvadi.Markdown.Gate
         {
             switch (name)
             {
-                case "T-Active": return new TextToHtmlOptions { Links = LinkHandling.Active };
-                case "T-Paragraphs": return new TextToHtmlOptions { Links = LinkHandling.Inert, Layout = TextLayout.Paragraphs };
+                case "T-Active": return Trusted(new TextToHtmlOptions { Links = LinkHandling.Active });
+                case "T-Paragraphs": return Trusted(new TextToHtmlOptions { Links = LinkHandling.Inert, Layout = TextLayout.Paragraphs });
                 default: throw new GateConfigException("unknown text configuration " + name);
             }
         }
@@ -266,7 +274,7 @@ namespace Chuvadi.Markdown.Gate
                             doc.AppendChild(new HtmlBlock { Html = "<div>\n</div>\n", BlockType = 6 });
                             return name == "render-built-tree"
                                 ? MarkdownHtmlRenderer.Render(doc) + "\n---\n" + MarkdownHtmlRenderer.Render(doc, Html("H-Alt1"))
-                                : MarkdownWriter.Write(doc) + "\n---\n" + MarkdownWriter.Write(doc, Writer("W-Alt"));
+                                : MarkdownWriter.Write(doc, Writer("W-Default")) + "\n---\n" + MarkdownWriter.Write(doc, Writer("W-Alt"));
                         }
                     case "text-autolinks":
                         return PlainText.ToHtml("see http://a.b/c?d=(e)). and www.x.org/y_(z)! or a@b.co, <http://q.r> https://e.f/g&amp; end.", Text("T-Active"));
@@ -509,7 +517,7 @@ namespace Chuvadi.Markdown.Gate
         /// <summary>Null when the shape passes at every cancel time, otherwise the reasons.</summary>
         public static string? Check(string input, bool render)
         {
-            var o = MarkdownOptions.Gfm();
+            var o = GateCore.Trusted(MarkdownOptions.Gfm());
             MarkdownDocument? doc = render ? MarkdownParser.Parse(input, o) : null;
             var why = new List<string>();
             foreach (int ms in CancelAfterMs)

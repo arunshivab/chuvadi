@@ -103,11 +103,15 @@ namespace Chuvadi.Print.Tests
             yield return ("job-lease", new JobLease { JobId = G1, LeaseId = G2, LeaseSeconds = 60, Printer = "P", PayloadBytes = 99, PayloadSha256 = "ff", Title = "T", Attempt = 2 }, typeof(JobLease));
             yield return ("job-lease-min", new JobLease(), typeof(JobLease));
             yield return ("status-report", FullJournal().FinalReport!, typeof(StatusReport));
-            yield return ("status-report-min", new StatusReport(), typeof(StatusReport));
+            // rc.2 wrote 0 for counts it never set; from rc.8 a count that is not known is null and left out (D-451),
+            // so the rc.2 bytes are kept with known zeros, and the not-known form has its own golden.
+            yield return ("status-report-min", new StatusReport { PagesPrinted = 0, ImpressionsPrinted = 0, SheetsPrinted = 0 }, typeof(StatusReport));
+            yield return ("status-report-unknown", new StatusReport(), typeof(StatusReport));
             yield return ("status-response", new StatusResponse { CancelRequested = true, Final = true, LeaseSeconds = 30 }, typeof(StatusResponse));
             yield return ("error-response", new ErrorResponse { Error = "Bad \"thing\" ம" }, typeof(ErrorResponse));
             yield return ("stored-job", FullJob(), typeof(StoredJob));
-            yield return ("stored-job-min", new StoredJob(), typeof(StoredJob));
+            yield return ("stored-job-min", new StoredJob { PagesPrinted = 0, ImpressionsPrinted = 0, SheetsPrinted = 0 }, typeof(StoredJob));
+            yield return ("stored-job-unknown", new StoredJob(), typeof(StoredJob));
             yield return ("journal-entry", FullJournal(), typeof(AgentJournalEntry));
             yield return ("journal-entry-min", new AgentJournalEntry(), typeof(AgentJournalEntry));
             yield return ("token-records", Tokens(), typeof(List<AgentTokenRecord>));

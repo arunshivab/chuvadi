@@ -52,23 +52,29 @@ public sealed class FontInfo
         Name = name;
     }
 
+    private string _nameV = null!;
     /// <summary>The font name runs refer to.</summary>
-    public string Name { get; set; }
+    public string Name { get => _nameV; set => _nameV = Internal.ValueChecks.TextRequired(value, nameof(Name)); }
 
+    private string? _altNameV;
     /// <summary>An alternate name (w:altName), e.g. the font's name in another language.</summary>
-    public string? AltName { get; set; }
+    public string? AltName { get => _altNameV; set => _altNameV = Internal.ValueChecks.Text(value, nameof(AltName)); }
 
+    private string? _panoseV;
     /// <summary>PANOSE-1 classification as 20 hex digits (w:panose1).</summary>
-    public string? Panose { get; set; }
+    public string? Panose { get => _panoseV; set => _panoseV = Internal.ValueChecks.Text(value, nameof(Panose)); }
 
+    private string? _charsetV;
     /// <summary>Character set as 2 hex digits (w:charset), e.g. "00" ANSI, "02" symbol.</summary>
-    public string? Charset { get; set; }
+    public string? Charset { get => _charsetV; set => _charsetV = Internal.ValueChecks.Text(value, nameof(Charset)); }
 
+    private string? _familyV;
     /// <summary>Font family (w:family): roman, swiss, modern, script, decorative or auto.</summary>
-    public string? Family { get; set; }
+    public string? Family { get => _familyV; set => _familyV = Internal.ValueChecks.Text(value, nameof(Family)); }
 
+    private string? _pitchV;
     /// <summary>Pitch (w:pitch): fixed, variable or default.</summary>
-    public string? Pitch { get; set; }
+    public string? Pitch { get => _pitchV; set => _pitchV = Internal.ValueChecks.Text(value, nameof(Pitch)); }
 
     /// <summary>The font is not TrueType (w:notTrueType).</summary>
     public bool NotTrueType { get; set; }

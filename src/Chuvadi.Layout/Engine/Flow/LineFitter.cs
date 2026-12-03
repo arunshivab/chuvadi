@@ -171,6 +171,13 @@ namespace Chuvadi.Layout.Engine.Flow
                             atomVisibleEnd = k + 1;
                         }
                     }
+                    if (visibleX > maxX + Epsilon)
+                    {
+                        // SEC-04: the atom already overflows the line, so either it starts the next line or it is
+                        // broken inside (the emergency break only looks before this point). Measuring the rest of a
+                        // very long atom for every line made one unbreakable word quadratic.
+                        break;
+                    }
                 }
                 bool softHyphenEnd = j > i && t[j - 1] == '\u00AD' && j < n;
                 double hyphenW = softHyphenEnd && m.SoftHyphens.TryGetValue(j - 1, out var sh) ? sh.Width : 0;
@@ -278,16 +285,7 @@ namespace Chuvadi.Layout.Engine.Flow
 
         private static bool IsTrailingSpace(char c) => c == ' ' || c == '\u3000' || c == '\u2002' || c == '\u2003';
 
-        private static int NextOpportunity(MeasuredParagraph m, int i)
-        {
-            int n = m.Text.Length;
-            int j = i + 1;
-            while (j < n && m.Breaks[j] == LineBreakOpportunity.NoBreak)
-            {
-                j++;
-            }
-            return Math.Min(j, n);
-        }
+        private static int NextOpportunity(MeasuredParagraph m, int i) => m.NextOpportunity(i);
 
         private static double VisibleWidth(MeasuredParagraph m, int i, int j)
         {

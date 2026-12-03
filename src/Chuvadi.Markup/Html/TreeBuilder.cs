@@ -43,7 +43,7 @@ namespace Chuvadi.Markup.Html
         private Mode _mode = Mode.Initial;
         private Mode _originalMode;
         private readonly List<Mode> _templateModes = new List<Mode>();
-        private readonly List<HtmlElement> _open = new List<HtmlElement>();
+        private readonly OpenElementStack _open = new OpenElementStack();
         private readonly List<Formatting?> _active = new List<Formatting?>(); // null = marker
         private HtmlElement? _head;
         private HtmlElement? _form;
@@ -199,10 +199,6 @@ namespace Chuvadi.Markup.Html
 
         private static bool IsEnd(HtmlToken t, string name) => t.Kind == HtmlTokenKind.EndTag && t.Name == name;
 
-        private static bool IsStartOf(HtmlToken t, HashSet<string> set) => t.Kind == HtmlTokenKind.StartTag && set.Contains(t.Name!);
-
-        private static bool IsEndOf(HtmlToken t, HashSet<string> set) => t.Kind == HtmlTokenKind.EndTag && set.Contains(t.Name!);
-
         private static HashSet<string> Set(params string[] names) => new HashSet<string>(names, StringComparer.Ordinal);
 
         // ---------------- element categories ----------------
@@ -216,7 +212,6 @@ namespace Chuvadi.Markup.Html
             "pre", "script", "search", "section", "select", "source", "style", "summary", "table", "tbody", "td", "template",
             "textarea", "tfoot", "th", "thead", "title", "tr", "track", "ul", "wbr", "xmp");
 
-        private static readonly HashSet<string> s_formatting = Set("a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u");
 
         private static bool IsSpecial(HtmlElement e)
         {
@@ -272,6 +267,12 @@ namespace Chuvadi.Markup.Html
 
         private bool InScope(string name, Scope scope = Scope.Default)
         {
+            // D-429 (T4d): no element of that name anywhere on the stack means not in any scope; answered without the walk.
+            if (!_open.ContainsHtml(name))
+            {
+                Work();
+                return false;
+            }
             for (int i = _open.Count - 1; i >= 0; i--)
             {
                 Work();
@@ -296,6 +297,11 @@ namespace Chuvadi.Markup.Html
 
         private bool InScopeAny(HashSet<string> names, Scope scope = Scope.Default)
         {
+            if (!_open.ContainsAnyHtml(names))
+            {
+                Work();
+                return false;
+            }
             for (int i = _open.Count - 1; i >= 0; i--)
             {
                 Work();
@@ -308,12 +314,8 @@ namespace Chuvadi.Markup.Html
 
         private bool StackHas(string name)
         {
-            for (int i = _open.Count - 1; i >= 0; i--)
-            {
-                Work();
-                if (_open[i].IsHtml(name)) return true;
-            }
-            return false;
+            Work();
+            return _open.ContainsHtml(name);
         }
 
         private bool CurrentIs(string name) => CurrentNode is { } c && c.IsHtml(name);
@@ -335,15 +337,6 @@ namespace Chuvadi.Markup.Html
                 Work();
                 var e = Pop();
                 if (e.Namespace == HtmlNamespace.Html && names.Contains(e.LocalName)) return;
-            }
-        }
-
-        private void PopUntilElement(HtmlElement el)
-        {
-            while (_open.Count > 0)
-            {
-                Work();
-                if (ReferenceEquals(Pop(), el)) return;
             }
         }
 

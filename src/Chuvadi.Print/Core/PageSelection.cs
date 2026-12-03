@@ -113,6 +113,51 @@ namespace Chuvadi.Print
             return result;
         }
 
+        /// <summary>
+        /// The pages this selection names that are past the last page of a <paramref name="pageCount"/>-page document,
+        /// as a warning ("Pages 4, 7 are past the last page (3) and were not printed."), or null when it names none
+        /// (Audit B P-10). Only selections that name pages count: a range, a list or the current page. "All", "odd",
+        /// "first n" and the like never name a missing page. Holds page numbers only, never document text.
+        /// </summary>
+        internal string? DescribeMissing(int pageCount)
+        {
+            var parts = new List<string>();
+            const int MaxParts = 10;
+            bool more = false;
+            void Add(long from, long to)
+            {
+                if (parts.Count == MaxParts) { more = true; return; }
+                string part = from == to
+                    ? from.ToString(CultureInfo.InvariantCulture)
+                    : from.ToString(CultureInfo.InvariantCulture) + "-" + to.ToString(CultureInfo.InvariantCulture);
+                if (!parts.Contains(part)) parts.Add(part);
+            }
+
+            switch (_kind)
+            {
+                case Kind.Current:
+                    if (_n > pageCount) Add(_n, _n);
+                    break;
+                case Kind.Explicit:
+                    if (_list is not null)
+                    {
+                        var missing = new SortedSet<int>();
+                        foreach (int p in _list) if (p > pageCount) missing.Add(p);
+                        foreach (int p in missing) Add(p, p);
+                    }
+                    break;
+                case Kind.Range:
+                    foreach ((int start, int end) in _ranges!)
+                        if (end > pageCount) Add(Math.Max(start, (long)pageCount + 1), end);
+                    break;
+            }
+            if (parts.Count == 0) return null;
+            bool one = parts.Count == 1 && !more && !parts[0].Contains('-');
+            string list = string.Join(", ", parts) + (more ? ", ..." : "");
+            string last = " past the last page (" + pageCount.ToString(CultureInfo.InvariantCulture) + ") and ";
+            return one ? "Page " + list + " is" + last + "was not printed." : "Pages " + list + " are" + last + "were not printed.";
+        }
+
         /// <summary>A stable textual form used by the spool envelope.</summary>
         public string ToCanonicalString()
         {

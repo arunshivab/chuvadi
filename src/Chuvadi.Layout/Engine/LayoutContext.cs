@@ -158,5 +158,11 @@ namespace Chuvadi.Layout.Engine
         /// <summary>A glyph's composite outline data is too deep (over 8 levels), too large (over 256 components) or
         /// refers back to itself, so it is drawn without outlines (D-406 S4). Location: the font's full name.</summary>
         public const string FontGlyphOutlineInvalid = "FontGlyphOutlineInvalid";
+
+        /// <summary>Plain text with no byte-order mark that is not UTF-8 was read with the fallback encoding (windows-1252 unless <see cref="Import.TextImportOptions.FallbackEncoding"/> says otherwise). Info. Since 0.3.2.</summary>
+        public const string TextDecodedWithFallback = "TextDecodedWithFallback";
+
+        /// <summary>Bytes the text's encoding cannot decode were replaced with U+FFFD; the message gives the count. ContentLoss. Since 0.3.2.</summary>
+        public const string TextDecodingReplaced = "TextDecodingReplaced";
     }
 }

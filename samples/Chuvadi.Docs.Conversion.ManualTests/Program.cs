@@ -29,6 +29,9 @@ public static class Program
             ("ReviewFixes", ReviewFixesTests.Run),
             ("InputLimits", InputLimitTests.Run),
             ("DeepDocuments", DeepDocumentTests.Run),
+            ("TextLimits250", TextLimits250Tests.Run),
+            ("RtfImport", RtfImportTests.Run),
+            ("MarkupStrict", MarkupStrictTests.Run),
         };
         var filter = args.Length > 0 ? args[0] : null;
         foreach (var (name, run) in groups)

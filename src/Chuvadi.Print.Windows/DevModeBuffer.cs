@@ -27,9 +27,9 @@ namespace Chuvadi.Print.Windows
         internal const int OffsetColor = 92;
         internal const int OffsetDuplex = 94;
         internal const int OffsetYResolution = 96;
-        internal const int OffsetTTOption = 98;
+        // dmTTOption (98) is not used.
         internal const int OffsetCollate = 100;
-        internal const int OffsetFormName = 102;      // WCHAR[32]
+        // dmFormName (102, WCHAR[32]) is not used: paper is set by size.
         internal const int OffsetMediaType = 196;
         internal const int PublicSize = 220;
 

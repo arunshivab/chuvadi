@@ -1,0 +1,30 @@
+// Builds the source document for Docs.Legacy's fixtures. LibreOffice then saves it as Word 97 .doc.
+using Chuvadi.Docs.Model;
+var d = new Document();
+d.Properties.Title = "Legacy fixture";
+d.Properties.Author = "Fixture Author";
+d.Styles.Add(new StyleDefinition("Emph", StyleType.Character) { Name = "Emph", RunFormat = new TextFormat { Italic = true } });
+d.Header.SetText("Header text");
+d.Footer.SetText("Footer text");
+d.AddHeading("Heading one", 1);
+d.AddParagraph("Plain ").Text("bold", new TextFormat { Bold = true }).Text(" and ").Text("red", new TextFormat { ColorHex = "C00000" }).Text(" text.");
+d.AddParagraph("Tamil: தமிழ் and Hindi: हिन्दी.");
+d.AddParagraph("Footnote here").Footnote(d, "The footnote text.");
+d.AddHeading("Lists", 2);
+d.AddBullet("Bullet one");
+d.AddBullet("Bullet two");
+d.AddNumbered("Number one");
+d.AddNumbered("Number two");
+var t = d.AddTable(3);
+t.HeaderRow("H1", "H2", "H3");
+t.AddRow("a1", "b1", "c1");
+t.AddRow("a2", "b2", "c2");
+var c = d.Comments.Add("Reviewer A", "A comment.");
+d.AddParagraph("Commented: ").Commented("this part", c);
+d.AddHeading("Target", 2).Bookmarked("Target", "");
+d.AddParagraph("Field: ").Field("REF Target \\h", "Target");
+d.AddParagraph("Changes: ").TrackedDelete("old", "Reviewer B", null, new DateTime(2024, 5, 6, 7, 8, 0)).TrackedInsert("new", "Reviewer B", null, new DateTime(2024, 5, 6, 7, 9, 0))
+    .Add(new Run("styled insert", TextFormat.None) { CharacterStyleId = "Emph", Revision = new RevisionMark(RevisionType.Insert, "Reviewer C", new DateTime(2024, 5, 7, 8, 0, 0)) });
+d.AddParagraph("Last paragraph.");
+d.SaveTo(args[0]);
+Console.WriteLine("ok");

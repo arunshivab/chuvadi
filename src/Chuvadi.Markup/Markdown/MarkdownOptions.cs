@@ -28,8 +28,8 @@ namespace Chuvadi.Markup.Markdown
         /// <summary>GFM extended autolinks (bare <c>www.</c>, <c>http(s)://</c>, <c>ftp://</c> and email addresses). Default true.</summary>
         public bool Autolinks { get; set; } = true;
 
-        /// <summary>Resource limits. Default <c>new MarkupLimits()</c>.</summary>
-        public MarkupLimits Limits { get; set; } = new MarkupLimits();
+        /// <summary>Resource limits. Default <see cref="MarkupLimits.Strict"/>, safe for untrusted input (D-429); set <c>new MarkupLimits()</c> for the larger trusted-input limits.</summary>
+        public MarkupLimits Limits { get; set; } = MarkupLimits.Strict();
 
         /// <summary>Strict CommonMark 0.31.2: all GFM extensions off.</summary>
         public static MarkdownOptions CommonMark() => new MarkdownOptions

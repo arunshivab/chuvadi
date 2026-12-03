@@ -173,6 +173,22 @@ public sealed class TextImportOptions
 
     /// <summary>Largest input accepted, in characters. Default 64 Mi.</summary>
     public int MaxInputChars { get; set; } = 64 * 1024 * 1024;
+
+    /// <summary>
+    /// Most paragraphs one import adds (2.5.0, D-429 Q14). Default 1,000,000, about 650 MB of model at worst, in line
+    /// with Chuvadi.Docs' own load bound; null = no limit. Above it the import throws <see cref="DocxLimitExceededException"/>
+    /// (<c>LimitName</c> "MaxParagraphs") and adds nothing to a <c>target</c> document. Without a cap, 4 MB of line feeds
+    /// made 4 million paragraphs and a 2.6 GB peak.
+    /// </summary>
+    public int? MaxParagraphs { get; set; } = 1_000_000;
+
+    /// <summary>
+    /// Most runs one import adds: text runs, tabs and breaks together (2.5.0). Default 2,000,000, the same as
+    /// <see cref="DocxReaderOptions.MaxElements"/>'s default; null = no limit. It bounds a single paragraph with millions
+    /// of lines or tabs, which <see cref="MaxParagraphs"/> does not. Above it the import throws
+    /// <see cref="DocxLimitExceededException"/> (<c>LimitName</c> "MaxRuns") and adds nothing to a <c>target</c> document.
+    /// </summary>
+    public int? MaxRuns { get; set; } = 2_000_000;
 }
 
 /// <summary>
