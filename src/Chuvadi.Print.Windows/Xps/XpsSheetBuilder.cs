@@ -22,6 +22,16 @@ namespace Chuvadi.Print.Windows
         public static IReadOnlyList<VectorPage> Build(IVectorDocument document, PrintSettings settings, PrintTargetCapabilities capabilities,
                                                       MarginReference marginReference, bool targetMakesCopies, bool skipBlankSides,
                                                       CancellationToken cancellationToken)
+            => BuildCounted(document, settings, capabilities, marginReference, targetMakesCopies, skipBlankSides, cancellationToken).Sheets;
+
+        /// <summary>
+        /// <see cref="Build"/>, with what the job sends counted the way the raster routes count it (D-451): distinct
+        /// pages, sides carrying a page (software copies included, blanks not) and physical sheets (copies the queue makes
+        /// not counted; on a queue that prints one side, every side is a sheet).
+        /// </summary>
+        public static XpsSheetSet BuildCounted(IVectorDocument document, PrintSettings settings, PrintTargetCapabilities capabilities,
+                                               MarginReference marginReference, bool targetMakesCopies, bool skipBlankSides,
+                                               CancellationToken cancellationToken)
         {
             if (document is null) throw new ArgumentNullException(nameof(document));
             if (settings is null) throw new ArgumentNullException(nameof(settings));
@@ -52,8 +62,34 @@ namespace Chuvadi.Print.Windows
                 sheets.Add(sheet);
             }
             if (sheets.Count == 0) throw new InvalidOperationException("The job has no pages to print.");
-            return sheets;
+            // Sides paired two to a sheet only when the queue prints both sides; otherwise each side is its own sheet.
+            int physicalSheets = skipBlankSides || !plan.IsDuplex ? sheets.Count : plan.SheetCount;
+            return new XpsSheetSet(sheets, plan.SelectedPages.Count, plan.PageImpressionCount, physicalSheets);
         }
+    }
+
+    /// <summary>The sides of an XPS job and what they amount to.</summary>
+    internal sealed class XpsSheetSet
+    {
+        public XpsSheetSet(IReadOnlyList<VectorPage> sheets, int pages, int impressions, int physicalSheets)
+        {
+            Sheets = sheets;
+            Pages = pages;
+            Impressions = impressions;
+            PhysicalSheets = physicalSheets;
+        }
+
+        /// <summary>One sheet-sized page per side, in order.</summary>
+        public IReadOnlyList<VectorPage> Sheets { get; }
+
+        /// <summary>Distinct document pages.</summary>
+        public int Pages { get; }
+
+        /// <summary>Sides carrying a document page, software copies included.</summary>
+        public int Impressions { get; }
+
+        /// <summary>Physical sheets the job emits (copies the queue makes not counted).</summary>
+        public int PhysicalSheets { get; }
     }
 
     /// <summary>A vector document over pages already in memory.</summary>

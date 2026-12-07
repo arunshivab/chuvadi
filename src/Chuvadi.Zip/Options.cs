@@ -70,6 +70,11 @@ public sealed class ZipExtractionResult
     public List<string> SkippedExisting { get; } = new();
     public List<string> SkippedSymlinks { get; } = new();
     public List<string> SkippedFiltered { get; } = new();
+    /// <summary>Tar entries that are neither files, directories nor links (devices, FIFOs) and were not created. Since 1.1.0.</summary>
+    public List<string> SkippedSpecial { get; } = new();
+
+    // Names seen in this extraction, folded to one case: used to catch "A.txt" and "a.txt" on a case-insensitive target.
+    internal Dictionary<string, (string Name, bool IsDirectory)>? FoldedNames;
 }
 
 /// <summary>Per-entry options for writing.</summary>

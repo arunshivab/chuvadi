@@ -43,7 +43,7 @@ public static class MarkdownExportTests
             File.WriteAllText(Path.Combine(outDir, "md-export.md"), md);
             AssertContains(md, "# Report \\*2026\\*", "heading with escaped asterisks");
             AssertContains(md, "## Section", "h2");
-            AssertContains(md, "Plain **bold** and *italic* and `code` [site](<https://example.com>) 1 \\* 2 = 2 \\[x\\]", "inline");
+            AssertContains(md, "Plain **bold** and *italic* and `code` [site](https://example.com) 1 \\* 2 = 2 \\[x\\]", "inline");
             AssertContains(md, "- first\n  - nested\n- second", "nested bullets");
             AssertContains(md, "1. one\n2. two", "ordered");
             AssertContains(md, "> A quote", "quote");
@@ -52,7 +52,7 @@ public static class MarkdownExportTests
             AssertContains(md, "<sub>2</sub>", "subscript as html");
             AssertContains(md, "Note\\[1\\]", "note reference (literal text, escaped)");
             AssertContains(md, "\\[1\\] Footnote text", "note at the end");
-            AssertContains(md, "](<data:image/png;base64,", "picture as data URI");
+            AssertContains(md, "](data:image/png;base64,", "picture as data URI (Markup 2.0.0 writes a safe destination bare)");
             // What we write parses back to the same structure.
             var ast = MarkdownParser.Parse(md);
             AssertEqual(2, ast.Descendants().OfType<Heading>().Count(), "headings parse back");
@@ -71,7 +71,7 @@ public static class MarkdownExportTests
             var md = MarkdownConversion.Export(d, o);
             AssertContains(md, "1\\. one", "label written as text (escaped so it stays text)");
             AssertContains(md, "<u>under</u>", "underline as html");
-            AssertContains(md, "](<img1.png>)", "resolver url");
+            AssertContains(md, "](img1.png)", "resolver url");
             AssertContains(md, "_italic_", "emphasis char");
             AssertContains(md, "Keep new", "final view");
             var markup = MarkdownConversion.Export(d, new MarkdownExportOptions { TrackedChanges = TrackedChangesView.Markup, Images = ImageExportMode.Omit });
@@ -93,7 +93,7 @@ public static class MarkdownExportTests
             var md = MarkdownConversion.Export(loaded, new MarkdownExportOptions { IncludeHeadersFooters = true });
             AssertContains(md, "Header text", "header included");
             AssertContains(md, "Anchor 1 Jan 2026", "field result kept, markers not written");
-            AssertContains(md, "[back](<#top>)", "internal link");
+            AssertContains(md, "[back](#top)", "internal link");
         });
     }
 }

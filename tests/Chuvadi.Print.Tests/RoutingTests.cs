@@ -182,18 +182,25 @@ public class PrintRouterTests
     [Fact]
     public void No_usable_route_fails_with_one_audit_event_and_every_reason()
     {
-        using var printer = new FakeIppPrinter(a => a.Set("printer-is-accepting-jobs", IppValue.Boolean(false)));
+        // Paused: waiting cannot help, so both routes are skipped (a merely busy printer is waited for, D-456).
+        using var printer = new FakeIppPrinter(a =>
+        {
+            a.Set("printer-is-accepting-jobs", IppValue.Boolean(false));
+            a.Set("printer-state-reasons", IppValue.Keyword("paused"));
+        });
         using PrintRouter router = IppRoutes.CreateRouter(printer.Uri);
         var sink = new MemoryAuditSink();
         PrintRouteResult result = router.Print(Job(sink).WithFontsEmbedded());
 
         Assert.Equal(PrintJobStatus.Failed, result.Result.Status);
         Assert.Null(result.Route);
-        Assert.Equal("No print route can print this job: PdfAsIs: the printer is not accepting jobs; Raster: the printer is not accepting jobs.",
+        Assert.Equal("No print route can print this job: PdfAsIs: the printer is not accepting jobs (printer-state-reasons: paused); "
+                     + "Raster: the printer is not accepting jobs (printer-state-reasons: paused).",
                      result.Result.Error);
         PrintAuditEvent audit = Assert.Single(sink.Events);
         Assert.Equal(PrintJobStatus.Failed, audit.Status);
-        Assert.Equal("None (PdfAsIs: the printer is not accepting jobs; Raster: the printer is not accepting jobs)", audit.Route);
+        Assert.Equal("None (PdfAsIs: the printer is not accepting jobs (printer-state-reasons: paused); "
+                     + "Raster: the printer is not accepting jobs (printer-state-reasons: paused))", audit.Route);
         Assert.Equal(printer.Uri, audit.PrinterName);
         Assert.Empty(printer.PrintJobs);
 
@@ -374,7 +381,8 @@ public class IppCapabilityCacheTests
         // One read by the cache; IppDocumentTarget still reads the printer itself for each job (unchanged, D-132 item 4).
         Assert.Equal(1 + 2, AttributeReads(printer));
 
-        printer.FailNextJobWith = IppStatusCode.ServerErrorBusy;
+        // Not "busy": a busy printer is waited for and the job sent again (D-456); this one fails.
+        printer.FailNextJobWith = IppStatusCode.ServerErrorInternalError;
         Assert.Equal(PrintJobStatus.Failed, router.Print(Job()).Result.Status);
         Assert.False(cache.TryGetCached(printer.Uri, out _, out _));
         router.Print(Job());

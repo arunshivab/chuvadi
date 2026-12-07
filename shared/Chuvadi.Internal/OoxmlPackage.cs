@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using System.Threading;
 using System.Xml;
 
 namespace Chuvadi.Internal;
@@ -72,6 +73,12 @@ internal sealed class OoxmlPackage : IDisposable
     /// </summary>
     private readonly Dictionary<string, ZipArchiveEntry>? _entries;
 
+    /// <summary>Hardened read mode only (see <see cref="Open(Stream, PackageReadLimits, CancellationToken, bool)"/>):
+    /// the limits, the cancellation token of the load, and the sources whose relationships have been read.</summary>
+    private readonly PackageReadLimits? _limits;
+    private readonly CancellationToken _ct;
+    private readonly HashSet<string>? _relsLoaded;
+
     // ---- Construction --------------------------------------------------------------
 
     private OoxmlPackage(ZipArchive zip, bool writeMode)
@@ -91,6 +98,21 @@ internal sealed class OoxmlPackage : IDisposable
                 if (key.Length > 1 && !_entries.ContainsKey(key)) _entries[key] = e;
             }
         }
+    }
+
+    /// <summary>Hardened read mode: the entries come from a <see cref="BoundedZip"/> that has already applied the limits.</summary>
+    private OoxmlPackage(BoundedZip zip, PackageReadLimits limits, CancellationToken ct)
+    {
+        _zip = zip.Archive;
+        _writeMode = false;
+        _limits = limits;
+        _ct = ct;
+        _parts = new Dictionary<string, PackagePart>(StringComparer.OrdinalIgnoreCase);
+        _relationships = new Dictionary<string, List<PackageRelationship>>(StringComparer.OrdinalIgnoreCase);
+        _relationshipIds = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        _relsLoaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (string name in zip.Names) _entries["/" + name] = zip.Entries[name];
     }
 
     /// <summary>
@@ -127,6 +149,45 @@ internal sealed class OoxmlPackage : IDisposable
         pkg.LoadContentTypes();
         pkg.LoadAllRelationships();
         return pkg;
+    }
+
+    /// <summary>
+    /// Opens a package from an untrusted source with <paramref name="limits"/> applied, and
+    /// <paramref name="ct"/> observed by every later read:
+    /// <list type="bullet">
+    /// <item>the zip container through <see cref="BoundedZip"/> (entry count from the end record before the entry list
+    /// is built, declared sizes, total and ratio before anything is inflated, letter-case duplicates refused or
+    /// first-wins as <see cref="PackageReadLimits.RefuseCaseDuplicates"/> says);</item>
+    /// <item>[Content_Types].xml and each .rels part through <see cref="BoundedXml"/>, capped at
+    /// <see cref="PackageReadLimits.MaxManifestBytes"/>, counted against the shared element budget;</item>
+    /// <item>relationships read when first asked for unless <see cref="PackageReadLimits.LoadRelationshipsOnDemand"/>
+    /// is false;</item>
+    /// <item>override part names percent-decoded (OPC Part 2 §6.2.2.2); a relationship repeating an earlier Id of the
+    /// same source, or with an empty Id, Type or Target, is skipped (the first one wins).</item>
+    /// </list>
+    /// The stream must be seekable; it is closed with the package unless <paramref name="leaveOpen"/> is true.
+    /// Breaches throw <see cref="PackageReadLimitException"/>; damage throws <see cref="InvalidDataException"/>.
+    /// <see cref="Open(Stream)"/> is unchanged by this method.
+    /// </summary>
+    public static OoxmlPackage Open(Stream input, PackageReadLimits limits, CancellationToken ct, bool leaveOpen = false)
+    {
+        if (input is null) throw new ArgumentNullException(nameof(input));
+        if (limits is null) throw new ArgumentNullException(nameof(limits));
+        BoundedZip zip = BoundedZip.Open(input, limits, ct, leaveOpen);
+        try
+        {
+            var pkg = new OoxmlPackage(zip, limits, ct);
+            pkg.LoadContentTypesBounded();
+            if (!limits.LoadRelationshipsOnDemand)
+                foreach (string name in zip.Names)
+                    if (name.EndsWith(".rels", StringComparison.OrdinalIgnoreCase)) pkg.LoadRelationshipsBounded(RelsPathToSourceUri(name));
+            return pkg;
+        }
+        catch
+        {
+            zip.Dispose();
+            throw;
+        }
     }
 
     // ---- Write API -----------------------------------------------------------------
@@ -241,7 +302,85 @@ internal sealed class OoxmlPackage : IDisposable
 
         if (!_entries!.TryGetValue(key, out var entry))
             throw new InvalidDataException($"Part '{uri}' is declared in [Content_Types].xml but missing from the zip.");
-        return entry.Open();
+        return _limits is null ? entry.Open() : BoundedZip.OpenEntry(entry, key[1..], null, _ct);
+    }
+
+    /// <summary>
+    /// Hardened read mode: opens the zip entry for a part name (matched as in <see cref="HasEntry"/>, whether or not
+    /// [Content_Types].xml declares it), capped at <paramref name="maxBytes"/> (null: no cap) and observing the load's
+    /// cancellation. Returns null when there is no such entry.
+    /// </summary>
+    public Stream? OpenEntry(string uri, long? maxBytes)
+    {
+        EnsureHardened();
+        string key = NormalizePartName(uri);
+        return _entries!.TryGetValue(key, out var entry) ? BoundedZip.OpenEntry(entry, key[1..], maxBytes, _ct) : null;
+    }
+
+    /// <summary>The declared uncompressed size of a part's zip entry, or -1 when there is none (read mode).</summary>
+    public long EntryLength(string uri)
+    {
+        EnsureReadMode();
+        return _entries!.TryGetValue(NormalizePartName(uri), out var entry) ? entry.Length : -1;
+    }
+
+    /// <summary>The normalised names ("/a/b.xml") of every zip entry, folders left out, in central-directory order (read mode).</summary>
+    public IEnumerable<string> EntryNames
+    {
+        get
+        {
+            EnsureReadMode();
+            return _entries!.Keys;
+        }
+    }
+
+    /// <summary>
+    /// Resolves a relationship target against its source part (OPC Part 2 §9.3): the fragment is dropped, '\' becomes
+    /// '/', percent-escapes are decoded, "." and ".." segments are applied. Returns the part name ("/a/b.xml"), or null
+    /// for an empty target, an absolute URI, or a target that climbs above the package root. Use "/" as the source
+    /// for package relationships.
+    /// </summary>
+    public static string? ResolveTarget(string sourceUri, string target)
+    {
+        if (target is null) return null;
+        int hash = target.IndexOf('#');
+        if (hash >= 0) target = target[..hash];
+        if (target.Length == 0) return null;
+        target = UnescapePartName(target.Replace('\\', '/'));
+        if (target.Contains("://", StringComparison.Ordinal)) return null;
+        var segments = new List<string>();
+        if (!target.StartsWith('/'))
+        {
+            string source = (sourceUri ?? "/").Replace('\\', '/').TrimStart('/');
+            int slash = source.LastIndexOf('/');
+            if (slash > 0) segments.AddRange(source[..slash].Split('/', StringSplitOptions.RemoveEmptyEntries));
+        }
+        foreach (string seg in target.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (seg == ".") continue;
+            if (seg == "..")
+            {
+                if (segments.Count == 0) return null;
+                segments.RemoveAt(segments.Count - 1);
+                continue;
+            }
+            segments.Add(seg);
+        }
+        return segments.Count == 0 ? null : "/" + string.Join('/', segments);
+    }
+
+    /// <summary>Percent-decoding of a part name (OPC Part 2 §6.2.2.2). A malformed escape is left as it is.</summary>
+    public static string UnescapePartName(string s)
+    {
+        if (s.IndexOf('%') < 0) return s;
+        try
+        {
+            return Uri.UnescapeDataString(s);
+        }
+        catch (UriFormatException)
+        {
+            return s;
+        }
     }
 
     /// <summary>
@@ -285,6 +424,7 @@ internal sealed class OoxmlPackage : IDisposable
     {
         EnsureReadMode();
         if (sourceUri.Length > 1) sourceUri = NormalizePartName(sourceUri);
+        if (_relsLoaded is not null && sourceUri.Length > 0 && !_relsLoaded.Contains(sourceUri)) LoadRelationshipsBounded(sourceUri);
         return _relationships.TryGetValue(sourceUri, out var list)
             ? (IEnumerable<PackageRelationship>)list
             : Array.Empty<PackageRelationship>();
@@ -597,6 +737,115 @@ internal sealed class OoxmlPackage : IDisposable
         if (file.EndsWith(".rels", StringComparison.OrdinalIgnoreCase))
             file = file.Substring(0, file.Length - 5);
         return "/" + dir + "/" + file;
+    }
+
+    // ---- Internal: hardened read helpers --------------------------------------------
+
+    /// <summary>A bounded reader for a manifest part ([Content_Types].xml or a .rels part); null when it is missing.</summary>
+    private XmlReader? OpenManifest(string key)
+    {
+        if (!_entries!.TryGetValue(key, out var entry)) return null;
+        Stream s = BoundedZip.OpenEntry(entry, key[1..], _limits!.MaxManifestBytes, _ct);
+        try
+        {
+            return BoundedXml.Create(s, key[1..], _limits.MaxXmlDepth, _limits.Elements, _limits.Attributes,
+                _limits.MaxXmlAttributesPerElement, _ct);
+        }
+        catch
+        {
+            s.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>[Content_Types].xml with the limits applied; the same rules as <see cref="LoadContentTypes"/>, with
+    /// override part names percent-decoded.</summary>
+    private void LoadContentTypesBounded()
+    {
+        const string key = "/" + ContentTypesPath;
+        var defaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var overrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using XmlReader? reader = OpenManifest(key);
+            if (reader is null)
+                throw new InvalidDataException("Package is missing [Content_Types].xml; not a valid OOXML package.");
+            while (reader.Read())
+            {
+                if (reader.NodeType != XmlNodeType.Element) continue;
+                if (reader.LocalName == "Default")
+                {
+                    var ext = reader.GetAttribute("Extension");
+                    var ct = reader.GetAttribute("ContentType");
+                    if (ext is not null && ct is not null) defaults.TryAdd(ext.TrimStart('.'), ct);
+                }
+                else if (reader.LocalName == "Override")
+                {
+                    var partName = reader.GetAttribute("PartName");
+                    var contentType = reader.GetAttribute("ContentType");
+                    if (!string.IsNullOrEmpty(partName) && contentType is not null)
+                        overrides.TryAdd(NormalizePartName(UnescapePartName(partName)), contentType);
+                }
+            }
+        }
+        catch (XmlException ex)
+        {
+            throw new InvalidDataException("Malformed XML in '[Content_Types].xml': " + ex.Message, ex);
+        }
+
+        foreach (var (partName, contentType) in overrides)
+        {
+            if (contentType.Length == 0 || partName.Length <= 1) continue;
+            _parts[partName] = new PackagePart(partName, contentType);
+        }
+        foreach (string partName in _entries!.Keys)
+        {
+            if (_parts.ContainsKey(partName)) continue;
+            if (partName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.Equals(partName, key, StringComparison.OrdinalIgnoreCase)) continue;
+            var dot = partName.LastIndexOf('.');
+            if (dot < 0) continue;
+            if (defaults.TryGetValue(partName[(dot + 1)..], out var ct)) _parts[partName] = new PackagePart(partName, ct);
+        }
+    }
+
+    /// <summary>
+    /// The relationships of one source, with the limits applied. The source is marked as read first, so a damaged
+    /// .rels part throws once (<see cref="InvalidDataException"/>) and then reads as having no relationships.
+    /// </summary>
+    private void LoadRelationshipsBounded(string sourceUri)
+    {
+        if (!_relsLoaded!.Add(sourceUri)) return;
+        string key = "/" + GetRelsPathFor(sourceUri);
+        var list = new List<PackageRelationship>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            using XmlReader? reader = OpenManifest(key);
+            if (reader is null) return;
+            while (reader.Read())
+            {
+                if (reader.NodeType != XmlNodeType.Element || reader.LocalName != "Relationship") continue;
+                var id = reader.GetAttribute("Id");
+                var type = reader.GetAttribute("Type");
+                var target = reader.GetAttribute("Target");
+                if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(type) || string.IsNullOrEmpty(target) || !ids.Add(id)) continue;
+                var isExternal = string.Equals(reader.GetAttribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase);
+                if (!isExternal && target.IndexOf('\\') >= 0) target = target.Replace('\\', '/');
+                list.Add(new PackageRelationship(id, type, target, isExternal));
+            }
+        }
+        catch (XmlException ex)
+        {
+            throw new InvalidDataException("Malformed XML in '" + key[1..] + "': " + ex.Message, ex);
+        }
+        if (list.Count > 0) _relationships[sourceUri] = list;
+    }
+
+    private void EnsureHardened()
+    {
+        EnsureReadMode();
+        if (_limits is null) throw new InvalidOperationException("This method needs a package opened with PackageReadLimits.");
     }
 
     // ---- Guards --------------------------------------------------------------------

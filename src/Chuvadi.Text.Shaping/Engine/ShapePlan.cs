@@ -33,8 +33,10 @@ internal sealed class ShapePlan
     internal static readonly Tag Numr = Tag.Parse("numr");
     internal static readonly Tag Dnom = Tag.Parse("dnom");
 
-    private ShapePlan(PlannedLookup[] gsub, PlannedLookup[] gpos, RangedBit[] ranges, ulong kernMask, ulong fracBit, ulong numrBit, ulong dnomBit)
+    private ShapePlan(PlannedLookup[] gsub, PlannedLookup[] gpos, RangedBit[] ranges, ulong kernMask, ulong fracBit, ulong numrBit, ulong dnomBit, Chuvadi.Text.Shaping.Engine.Indic.IndicPlan? indic, int[] zwjStops)
     {
+        Indic = indic;
+        ZwjStopsMarkLookups = zwjStops;
         Gsub = gsub;
         Gpos = gpos;
         Ranges = ranges;
@@ -48,6 +50,13 @@ internal sealed class ShapePlan
 
     internal PlannedLookup[] Gpos { get; }
 
+    /// <summary>
+    /// The GPOS lookups, sorted by index, whose mark-to-base or mark-to-ligature attachment a ZWJ before the mark stops
+    /// (R-TS-0076): in Indic text other than Devanagari, those of the 'mark' feature that 'abvm' and 'blwm' don't also
+    /// use. Empty elsewhere.
+    /// </summary>
+    internal int[] ZwjStopsMarkLookups { get; }
+
     /// <summary>The feature settings that cover only part of the text.</summary>
     internal RangedBit[] Ranges { get; }
 
@@ -60,6 +69,9 @@ internal sealed class ShapePlan
     internal ulong NumrBit { get; }
 
     internal ulong DnomBit { get; }
+
+    /// <summary>The Indic stages for the five north Indic scripts (R-TS-0052); null on the default path.</summary>
+    internal Chuvadi.Text.Shaping.Engine.Indic.IndicPlan? Indic { get; }
 
     internal static ShapePlan Build(OpenTypeFont font, ShapeOptions options)
     {
@@ -93,6 +105,9 @@ internal sealed class ShapePlan
         }
 
         // Bits: global settings share GlobalBit; each ranged setting and the three fraction features get their own.
+        // The Indic engine keeps bits 60 to 63 for its positional features.
+        Chuvadi.Text.Shaping.Engine.Indic.IndicScript? indicScript = Chuvadi.Text.Shaping.Engine.Indic.IndicScript.For(options.Script);
+        int bitLimit = indicScript is null ? 64 : Chuvadi.Text.Shaping.Engine.Indic.IndicPlan.FirstReservedBit;
         int nextBit = 1;
         List<RangedBit> ranges = new List<RangedBit>();
         Dictionary<Tag, List<(uint Value, ulong Bit)>> byTag = new Dictionary<Tag, List<(uint, ulong)>>();
@@ -102,7 +117,7 @@ internal sealed class ShapePlan
             bool global = start <= 0 && end == int.MaxValue;
             if (!global)
             {
-                if (nextBit >= 64)
+                if (nextBit >= bitLimit)
                 {
                     continue; // more than 63 ranged settings: the rest are dropped (documented in R-TS-0017)
                 }
@@ -131,7 +146,7 @@ internal sealed class ShapePlan
         // Automatic fraction (E7 a): on unless a global 'frac' setting of 0 turns it off.
         bool fracOff = settings.FindLastIndex(s => s.Tag == Frac && s.Start <= 0 && s.End == int.MaxValue && s.Value == 0) >= 0;
         ulong fracBit = 0, numrBit = 0, dnomBit = 0;
-        if (!fracOff && nextBit <= 61)
+        if (!fracOff && nextBit <= bitLimit - 3)
         {
             fracBit = 1UL << nextBit++;
             numrBit = 1UL << nextBit++;
@@ -152,8 +167,51 @@ internal sealed class ShapePlan
 
         PlannedLookup[] gsub = Collect(font.Gsub, options, byTag);
         PlannedLookup[] gpos = Collect(font.Gpos, options, byTag);
-        return new ShapePlan(gsub, gpos, ranges.ToArray(), kernMask, fracBit, numrBit, dnomBit);
+        Chuvadi.Text.Shaping.Engine.Indic.IndicPlan? indic = indicScript is null ? null : Chuvadi.Text.Shaping.Engine.Indic.IndicPlan.Build(font, options, indicScript, byTag);
+        int[] zwjStops = indicScript is null || indicScript == Chuvadi.Text.Shaping.Engine.Indic.IndicScript.Devanagari
+            ? Array.Empty<int>()
+            : MarkOnlyLookups(font.Gpos, options);
+        return new ShapePlan(gsub, gpos, ranges.ToArray(), kernMask, fracBit, numrBit, dnomBit, indic, zwjStops);
     }
+
+    // TRACE R-TS-0076
+    // The lookups the 'mark' feature lists and 'abvm' and 'blwm' don't (statement 7 K2: positions from 'mark' are
+    // stopped by a ZWJ, positions from 'abvm' and 'blwm' aren't).
+    private static int[] MarkOnlyLookups(LayoutTable? table, ShapeOptions options)
+    {
+        if (table is null || !TryFindLanguageSystem(table, options, out LanguageSystem ls))
+        {
+            return Array.Empty<int>();
+        }
+
+        SortedSet<int> mark = new SortedSet<int>();
+        HashSet<int> other = new HashSet<int>();
+        for (int i = 0; i < ls.FeatureIndices.Count; i++)
+        {
+            int fi = ls.FeatureIndices[i];
+            Tag tag = table.Features.GetTag(fi);
+            bool isMark = tag == MarkTag;
+            if (!isMark && tag != AbvmTag && tag != BlwmTag)
+            {
+                continue;
+            }
+
+            LayoutFeature feature = table.GetFeatureAtDefaultInstance(fi);
+            for (int k = 0; k < feature.LookupIndices.Count; k++)
+            {
+                (isMark ? (ISet<int>)mark : other).Add(feature.LookupIndices[k]);
+            }
+        }
+
+        mark.ExceptWith(other);
+        int[] result = new int[mark.Count];
+        mark.CopyTo(result);
+        return result;
+    }
+
+    private static readonly Tag MarkTag = Tag.Parse("mark");
+    private static readonly Tag AbvmTag = Tag.Parse("abvm");
+    private static readonly Tag BlwmTag = Tag.Parse("blwm");
 
     // TRACE R-TS-0016
     internal static bool TryFindLanguageSystem(LayoutTable table, ShapeOptions options, out LanguageSystem languageSystem)

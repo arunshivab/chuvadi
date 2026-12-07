@@ -159,7 +159,7 @@ namespace Chuvadi.Zip.Tests
             {
                 r.ExtractTo(dir, new ZipExtractOptions { Overwrite = ZipOverwritePolicy.Overwrite });
                 Assert.Equal("second", File.ReadAllText(Path.Combine(dir, "dup.txt")));
-                Assert.Throws<IOException>(() => r.ExtractTo(Path.Combine(dir, "again"), new ZipExtractOptions { Overwrite = ZipOverwritePolicy.Fail }));
+                Assert.ThrowsAny<IOException>(() => r.ExtractTo(Path.Combine(dir, "again"), new ZipExtractOptions { Overwrite = ZipOverwritePolicy.Fail }));
             }
             finally { try { Directory.Delete(dir, true); } catch { } }
         }

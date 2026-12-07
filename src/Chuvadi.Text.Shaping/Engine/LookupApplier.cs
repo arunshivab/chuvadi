@@ -22,10 +22,13 @@ internal readonly struct GlyphFilter
         _positioning = positioning;
     }
 
+    internal bool Positioning => _positioning;
+
     // TRACE R-TS-0020
     internal bool Skip(in GlyphInfo g)
     {
-        // Default ignorables are invisible to positioning; substitution still sees ZWJ and ZWNJ (E8 a).
+        // Default ignorables are invisible to positioning; substitution still sees ZWJ and ZWNJ (E8 a), but looks past a
+        // ZWJ that a rule does not name (LooksPast, R-TS-0062).
         if (g.Ignorable && (_positioning || (g.CodePoint != 0x200C && g.CodePoint != 0x200D)))
         {
             return true;
@@ -75,7 +78,42 @@ internal sealed class LookupApplier
         _budget = limits.BudgetFor(run.Count);
         _ligatureIds = 0;
         LimitHit = null;
+        LookPastZwj = true;
+        NoLigatureLookPastMask = 0;
+        WithinSyllable = false;
+        ZwjStopsMarkLookups = Array.Empty<int>();
+        _syllable = -1;
+        _zwjStops = false;
     }
+
+    /// <summary>
+    /// Gets or sets whether substitution looks past a ZWJ a rule doesn't name (R-TS-0062). On after every Reset; the
+    /// Indic engine leaves it on and blocks ligatures at halant + ZWJ through <see cref="NoLigatureLookPastMask"/>.
+    /// </summary>
+    internal bool LookPastZwj { get; set; }
+
+    /// <summary>
+    /// Gets or sets the mask bits that keep a ligature from looking past a ZWJ: a ZWJ whose mask has one of them is
+    /// looked past by contextual matching only (R-TS-0065). Zero after every Reset.
+    /// </summary>
+    internal ulong NoLigatureLookPastMask { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a GSUB lookup matches only inside the syllable of the glyph it starts on: its input,
+    /// lookahead and backtrack stop at the syllable's edges (R-TS-0073). Off after every Reset; the Indic engine turns
+    /// it on for the basic and presentation forms.
+    /// </summary>
+    internal bool WithinSyllable { get; set; }
+
+    private int _syllable = -1;
+
+    /// <summary>
+    /// Gets or sets the GPOS lookups (sorted by index) whose mark-to-base or mark-to-ligature attachment stops at a ZWJ
+    /// before the mark, instead of looking past it (R-TS-0076). Empty after every Reset.
+    /// </summary>
+    internal int[] ZwjStopsMarkLookups { get; set; } = Array.Empty<int>();
+
+    private bool _zwjStops;
 
     /// <summary>Gets which limit stopped shaping early, or null.</summary>
     internal string? LimitHit { get; private set; }
@@ -98,6 +136,7 @@ internal sealed class LookupApplier
                 {
                     if ((_run[i].Mask & p.Mask) != 0 && digest.MayStart(p.Index, lookup, _run[i].Glyph))
                     {
+                        _syllable = WithinSyllable ? _run[i].Syllable : -1;
                         Substitute(table, lookup, i, p.Value, 0);
                     }
                 }
@@ -114,9 +153,12 @@ internal sealed class LookupApplier
                     continue;
                 }
 
+                _syllable = WithinSyllable ? _run[pos].Syllable : -1;
                 pos = Substitute(table, lookup, pos, p.Value, 0) is int next ? next : pos + 1;
             }
         }
+
+        _syllable = -1;
     }
 
     internal void ApplyGpos(LayoutTable table, PlannedLookup[] lookups, LookupDigest digest)
@@ -129,6 +171,7 @@ internal sealed class LookupApplier
             }
 
             Lookup lookup = table.Lookups.GetLookup(p.Index);
+            _zwjStops = ZwjStopsMarkLookups.Length > 0 && Array.BinarySearch(ZwjStopsMarkLookups, p.Index) >= 0;
             int pos = 0;
             while (pos < _run.Count && LimitHit is null)
             {
@@ -141,6 +184,8 @@ internal sealed class LookupApplier
                 pos = Position(table, lookup, pos, 0) is int next ? next : pos + 1;
             }
         }
+
+        _zwjStops = false;
     }
 
     // ---- Substitution ----
@@ -253,6 +298,11 @@ internal sealed class LookupApplier
             for (int c = 1; c < comps && ok; c++)
             {
                 at = Next(at, filter);
+                while (at >= 0 && _run[at].Glyph != lig.FollowingComponents[c - 1] && LooksPast(at, filter, ligature: true))
+                {
+                    at = Next(at, filter);
+                }
+
                 ok = at >= 0 && _run[at].Glyph == lig.FollowingComponents[c - 1];
                 if (ok)
                 {
@@ -282,6 +332,22 @@ internal sealed class LookupApplier
             cluster = Math.Min(cluster, _run[k].Cluster);
         }
 
+        for (int k = first; k <= last; k++)
+        {
+            _run.UnionClusters(cluster, _run[k].Cluster);
+        }
+
+        // TRACE R-TS-0047
+        // Indic: a ligature that takes in the base consonant is the base (needed for final reordering).
+        byte position = _run[first].IndicPosition;
+        for (int c = 0; c < matched.Length; c++)
+        {
+            if (_run[matched[c]].IndicPosition == Indic.IndicPosition.Base)
+            {
+                position = Indic.IndicPosition.Base;
+            }
+        }
+
         int id = ++_ligatureIds;
         // Marks between components keep their place and learn which component they belong to (for mark-to-ligature).
         int component = 0;
@@ -304,13 +370,18 @@ internal sealed class LookupApplier
             _run.RemoveAt(matched[k]);
         }
 
+        // The ligature's characters become one cluster, together with every glyph that shares any of their clusters
+        // (R-TS-0022, R-TS-0047).
         int end = last - (matched.Length - 1);
         for (int k = first; k <= end; k++)
         {
+            _run.UnionClusters(cluster, _run[k].Cluster);
             _run[k].Cluster = cluster;
         }
 
         SetGlyph(first, ligatureGlyph);
+        _run[first].Ligated = true;
+        _run[first].IndicPosition = position;
         _run[first].LigatureId = id;
         _run[first].Component = 0;
         _run[first].Ignorable = false;
@@ -330,6 +401,11 @@ internal sealed class LookupApplier
         for (int b = 0; b < st.BacktrackCount; b++)
         {
             at = Previous(at, filter);
+            while (at >= 0 && st.GetBacktrack(b).GetIndex(_run[at].Glyph) < 0 && LooksPast(at, filter))
+            {
+                at = Previous(at, filter);
+            }
+
             if (at < 0 || st.GetBacktrack(b).GetIndex(_run[at].Glyph) < 0)
             {
                 return null;
@@ -340,6 +416,11 @@ internal sealed class LookupApplier
         for (int a = 0; a < st.LookaheadCount; a++)
         {
             at = Next(at, filter);
+            while (at >= 0 && st.GetLookahead(a).GetIndex(_run[at].Glyph) < 0 && LooksPast(at, filter))
+            {
+                at = Next(at, filter);
+            }
+
             if (at < 0 || st.GetLookahead(a).GetIndex(_run[at].Glyph) < 0)
             {
                 return null;
@@ -443,7 +524,11 @@ internal sealed class LookupApplier
         {
             // Mark to mark: the preceding mark, after the lookup's own skipping.
             j = Previous(i, filter);
-            if (j < 0 || _run[j].Class != (byte)GlyphClass.Mark || _run[j].LigatureId != _run[i].LigatureId || _run[j].Component != _run[i].Component)
+            // Both marks must belong to the same ligature component; a mark glyph that is itself a ligature (for example
+            // halant + consonant as one below-base mark) belongs to no other ligature.
+            int jLigature = _run[j < 0 ? i : j].Ligated ? 0 : _run[j < 0 ? i : j].LigatureId;
+            int iLigature = _run[i].Ligated ? 0 : _run[i].LigatureId;
+            if (j < 0 || _run[j].Class != (byte)GlyphClass.Mark || jLigature != iLigature || (iLigature != 0 && _run[j].Component != _run[i].Component))
             {
                 return null;
             }
@@ -457,6 +542,13 @@ internal sealed class LookupApplier
             j = i - 1;
             while (j >= 0 && (_run[j].Class == (byte)GlyphClass.Mark || _run[j].Ignorable))
             {
+                // TRACE R-TS-0076
+                // A ZWJ stops the search for the lookups that ask for it (statement 7 K2); ZWNJ never does.
+                if (_zwjStops && _run[j].Ignorable && _run[j].CodePoint == 0x200D)
+                {
+                    return null;
+                }
+
                 j--;
             }
 
@@ -548,6 +640,11 @@ internal sealed class LookupApplier
         for (int k = 1; k < inputs; k++)
         {
             at = Next(at, filter);
+            while (at >= 0 && !Matches(st, rule, 1, k, _run[at].Glyph) && LooksPast(at, filter))
+            {
+                at = Next(at, filter);
+            }
+
             if (at < 0 || !Matches(st, rule, 1, k, _run[at].Glyph))
             {
                 return null;
@@ -560,6 +657,11 @@ internal sealed class LookupApplier
         for (int k = 0; k < rule.LookaheadCount; k++)
         {
             at = Next(at, filter);
+            while (at >= 0 && !Matches(st, rule, 2, k, _run[at].Glyph) && LooksPast(at, filter))
+            {
+                at = Next(at, filter);
+            }
+
             if (at < 0 || !Matches(st, rule, 2, k, _run[at].Glyph))
             {
                 return null;
@@ -570,6 +672,11 @@ internal sealed class LookupApplier
         for (int k = 0; k < rule.BacktrackCount; k++)
         {
             at = Previous(at, filter);
+            while (at >= 0 && !Matches(st, rule, 0, k, _run[at].Glyph) && LooksPast(at, filter))
+            {
+                at = Previous(at, filter);
+            }
+
             if (at < 0 || !Matches(st, rule, 0, k, _run[at].Glyph))
             {
                 return null;
@@ -665,10 +772,28 @@ internal sealed class LookupApplier
 
     // ---- Helpers ----
 
+    // TRACE R-TS-0062
+    // TRACE R-TS-0065
+    /// <summary>
+    /// True when the glyph at <paramref name="at"/> is a ZWJ that a substitution may look past: a ligature or context
+    /// whose next glyph doesn't match a ZWJ there skips it and tries the glyph after it. ZWNJ is never looked past, and
+    /// positioning skips both joiners anyway (R-TS-0020). A ligature never looks past a ZWJ whose mask has a bit of
+    /// <see cref="NoLigatureLookPastMask"/> (the Indic halant + ZWJ, R-TS-0065).
+    /// </summary>
+    private bool LooksPast(int at, GlyphFilter filter, bool ligature = false) =>
+        LookPastZwj && !filter.Positioning && _run[at].Ignorable && _run[at].CodePoint == 0x200D
+        && !(ligature && (_run[at].Mask & NoLigatureLookPastMask) != 0);
+
+    // TRACE R-TS-0073
     private int Next(int i, GlyphFilter filter)
     {
         for (int k = i + 1; k < _run.Count; k++)
         {
+            if (_syllable >= 0 && _run[k].Syllable != _syllable)
+            {
+                return -1;
+            }
+
             if (!filter.Skip(_run[k]))
             {
                 return k;
@@ -682,6 +807,11 @@ internal sealed class LookupApplier
     {
         for (int k = i - 1; k >= 0; k--)
         {
+            if (_syllable >= 0 && _run[k].Syllable != _syllable)
+            {
+                return -1;
+            }
+
             if (!filter.Skip(_run[k]))
             {
                 return k;

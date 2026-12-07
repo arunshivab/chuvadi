@@ -1,5 +1,196 @@
 # Changelog
 
+## 2.3.0 (2026-12-08)
+
+Two new formats and two fixes to what a save keeps (D-424, D-425, D-427), Audit B's re-check items and the Excel-check
+fixes (D-436), and the password to modify (D-437). Additive API; existing calls compile. The behaviour changes are listed first. Sheets folders only; the
+shared temp-file helper is used as it is.
+
+### Behaviour change
+
+Read this section before upgrading.
+
+- **Line breaks round-trip and are the same on every OS** (R1, replacing D-414's narrower fix). Every writer now uses
+  `NewLineHandling.Entitize` with `NewLineChars = "\n"`:
+  - a carriage return in any text node (cell text, rich runs, comments, headers and footers, validation texts,
+    hyperlink texts, table columns, formula text) is written `&#xD;` and reads back unchanged; `"a\rb"` and
+    `"a\r\nb"` read back as `"a\nb"` in 2.2.1 and earlier;
+  - a line feed is written `\n` on every OS. 2.2.1 wrote `Environment.NewLine`, so a file saved on Windows had
+    `\r\n`; values were the same either way.
+  - Text without a carriage return writes the same bytes as 2.2.1 on Linux (21 parts of two test workbooks compared).
+  - **The fixed parts no longer depend on the source checkout** (D-459). The built-in theme (`xl/theme/theme1.xml`)
+    and `docProps/core.xml` were written from multi-line C# string literals, which take the source file's own line
+    ending: a build from a CRLF checkout (GitHub's Windows runner) wrote a CR byte into both parts. They now put an
+    explicit `\n` after the XML declaration, so every build writes the same bytes. The packages built on Linux, as
+    every released one is, are byte-identical to before; only a build from a CRLF checkout changes (its CR is gone).
+    A new test (`SourceLineEndingTests`) fails on any checkout if a multi-line string literal appears in the Sheets
+    or Sheets.Legacy source, and the `newlines` group now checks every part from every writer path.
+- **Load → save keeps every style it reads** (C1). The writer now writes the `CellStyle` properties added in 1.2.0
+  for reading, which it dropped before: underline kind, strikethrough, super/subscript, font family, charset and
+  scheme, pattern and gradient fills, diagonal borders, indent, text rotation, shrink-to-fit, reading order,
+  justify-last-line, cell protection (unlocked, formula hidden), quote prefix, and built-in number formats with no
+  code (`NumberFormatId`, e.g. 44). Styles set in code with these properties are written too (they were silently
+  dropped). Styles that use only the 2.2.1 properties write the same bytes as before. Named cell styles
+  (`StyleName`) are still not written.
+- **`MaxPartBytes` is `XlsxLimitExceededException`** (NEW-B and S-03, Audit B D-408; D-436). It was a bare
+  `InvalidDataException`, the only limit with its own type, which callers (Chuvadi.Layout.Sheets among them) took for
+  a damaged file. Both derive from `IOException`, so `catch (IOException)` is unchanged; code that catches
+  `InvalidDataException` for this limit must catch `XlsxLimitExceededException` (`LimitName` "MaxPartBytes"). The
+  `Data["Chuvadi.Sheets.ReadLimit"]` marker is gone with it. In .ods it is `OdsLimitExceededException`.
+- **Every read-limit message names the option, the value found, the limit and how to raise it**, for xlsx, .ods,
+  CSV and .xls, e.g. "XlsxReaderOptions.MaxCells exceeded (4,000,001 > 4,000,000): ... To read this file, raise
+  XlsxReaderOptions.MaxCells, or set it to null; for a file you trust, use XlsxReaderOptions.ForTrustedInput(), which
+  lifts every limit." (`LimitName`, `Limit` and `Actual` are unchanged.)
+- **A workbook over `MaxCells` is refused before its cells are kept** (SEC-01). `Workbook.Load` counts the cells it
+  would keep in one forward pass with flat memory when the sheet XML could hold more than `MaxCells` cells (at 10
+  bytes for the smallest cell; with the default, sheets of about 40 MB of XML or more), so smaller files cost nothing
+  more. A 6-million-cell file is refused in 2 s with a 183 MB peak (2.2.1: 4.1 s and 699 MB). `LoadOds` counts first
+  whenever `MaxCells` is set, because repeat counts let a few KB stand for millions of cells (a 6 KB file of 6 million
+  cells: refused after 1.2 MB). The count takes only cells the load certainly keeps, so it never refuses a file the
+  load would accept.
+- **A conditional-format formula's text is capped at 32,767 characters** (NEW-A), Excel's limit per cell: a `&` that
+  would build longer text gives `#VALUE!`, as in Excel, and the text built counts against `MaxCellsVisited`. Audit B's
+  rule (a 30,000-character cell joined 2,000 times) took 36 s and 1.3 GB; it now takes 44 ms. Rules that build shorter
+  text are unchanged.
+- **A sheet name a worksheet can't have is refused at load** (NEW-E): `Workbook.Load` and `LoadOds` throw their
+  format exception for a name over 31 characters, starting or ending with `'`, or holding `: \ / ? * [ ]`. Such a
+  file loaded and then failed at `SaveTo` with an `ArgumentException`; Excel and LibreOffice refuse these names too.
+- **New tree limits `MaxElements` and `MaxAttributes`** (F2, the Sheets side of the Slides review's S4; D-436) are on
+  by default: see New API.
+- **`MaxAttributesPerElement` (default 1,000) is on**: one start tag with more attributes, in any part, is
+  `XlsxLimitExceededException` (`OdsLimitExceededException` for .ods). It is counted on the raw text by the shared
+  `BoundedXml` reader (train-base 5, layer 1e) before the XML reader holds the tag: a 12 MB file with 3,000,000
+  attributes on one tag is refused after 0.3 MB (it took about 1 GB). With it on, a part whose XML declaration names
+  an encoding other than UTF-8 or UTF-16 is refused (`XlsxFormatException`), as OPC requires; .NET already refused
+  most such encodings. It costs about 8 % on a million-cell load. Null turns it off; `ForTrustedInput()` lifts it.
+- **Encrypted xlsx on the shared S1–S3 fix** (F1; train-base 5, layer 1f, Docs chat's patch):
+  - The container is read by the hardened compound-file reader, and the declared content size is checked before
+    anything is allocated. A 9.7 KB file with a self-pointing DIFAT sector, with any password, took 4.1 GB and 6.8 s;
+    it is now `XlsxFormatException` at once.
+  - Agile encryption with AES-128/192/256 and SHA-1, SHA-256, SHA-384, SHA-512 or MD5 opens (some Office 2010 saves
+    use AES-128 with SHA-1; they were reported as a wrong password).
+  - An encryption Chuvadi doesn't read (Standard encryption as Office 2007 wrote it, another cipher, a key encrypted
+    only for a certificate) is `XlsxFormatException` saying so, not `XlsxPasswordRequiredException`. A damaged
+    encryption header is `XlsxFormatException` too.
+- **Time-only values are written so Excel shows just the time** (Arun's Excel check, D-436). An unstyled `TimeOnly`
+  (written as text before) and a `DateTime` or `DateTimeOffset` on 30 December 1899 (how Excel and the .ods reader hold a
+  time with no date) get the new `XlsxWriterOptions.DefaultTimeFormat`, `hh:mm:ss`; they got `DefaultDateTimeFormat`,
+  which Excel shows as `1900-01-00 18:00:00`.
+- **en-GB shows `Sep`** for September in `mmm`, as Excel does (Arun's Excel check, D-436); .NET says `Sept`. The same
+  table as en-IN (2.2.0). Display text only, en-GB only.
+
+### New: CSV and TSV (`Chuvadi.Sheets.Csv`, R3, R4)
+
+- **`CsvReader`**: a streaming reader, one pass and linear time. RFC 4180, with Excel's reading of broken quotes
+  (`CsvQuoteMode.Lenient`, each case listed in `Irregularities`) or `Strict`. Fields are text exactly as written:
+  never trimmed, converted or evaluated.
+  - The delimiter is detected: Excel's `sep=` line, `.tsv` and `.tab` paths, then comma, TAB, semicolon or bar.
+  - So is the encoding: a byte-order mark, else valid UTF-8, else `FallbackEncoding` (Windows-1252). Bad bytes become
+    U+FFFD and are counted in `InvalidBytes`.
+  - Limits on by default: `MaxInputBytes` 256 MB, `MaxRows` 1,048,576, `MaxColumns` 16,384, `MaxFieldLength` 32,767,
+    `MaxCells` 4,000,000; `ForTrustedInput()`; `CancellationToken`.
+- **`Workbook.LoadCsv`**: a CSV file as a one-sheet workbook, every non-empty field a text cell as written.
+- **`CsvWriter`** and the one-liners `items.ToCsv`, `dataTable.ToCsv`, `sheet.ToCsv`, each returning a
+  `CsvWriteReport`. Values, never formulas: a formula cell writes its saved result.
+  - Raw values by default (D-427): exact numbers (shortest round-trip form, never rounded), ISO 8601 dates, TRUE and
+    FALSE; `CsvValueMode.Displayed` writes the shown text instead.
+  - Formula-like text (D-425, D-427): text starting with `=`, `+`, `-`, `@`, TAB or CR is written exactly as it is
+    and listed in `FormulaLikeCells` (first 1,000; `FormulaLikeCount`). `FormulaLikeText.PrefixApostrophe` writes an
+    apostrophe before it; off by default, because it changes the data.
+  - UTF-8 with a byte-order mark by default (Excel needs it for Tamil and ₹). A character the encoding can't hold
+    throws `ArgumentException` naming the row and column; it is never written as `?`.
+  - A path is replaced only when `Save` succeeds.
+
+### New: .ods read-only (R5)
+
+- **`Workbook.LoadOds(path or stream, XlsxReaderOptions)`**: OpenDocument spreadsheets as LibreOffice, Excel and
+  others save them. Values only (D-424): the stored result of each cell, never the formula, nothing evaluated.
+  Also read:
+  - the text the file shows (`DisplayText`), sheet names and hidden sheets;
+  - merges, keeping the content of covered cells;
+  - column widths, custom row heights, hidden rows and columns;
+  - comments, hyperlinks (stored, never followed), and `HasMacros` (never run).
+- The `XlsxReaderOptions` limits apply and are on by default. Repeat counts are checked against `MaxCells` and
+  `MaxRowsPerSheet` before anything is expanded, and empty repeats are never expanded. Cells beyond the grid are left
+  out and reported in `LoadWarnings`.
+- A password-protected .ods is a clear `OdsFormatException` (not supported in this version).
+
+### New API
+
+- **Exception bases (R7):** `SpreadsheetFormatException` (an `Exception`) and `SpreadsheetLimitExceededException` (an
+  `IOException`, with `LimitName`, `Limit`, `Actual`). `XlsxFormatException` and `XlsxLimitExceededException` now
+  derive from them (binary compatible; their own members are unchanged). New: `OdsFormatException`,
+  `OdsLimitExceededException`, `CsvFormatException` (with `LineNumber`), `CsvLimitExceededException`.
+- `Chuvadi.Sheets.Csv`: `CsvReader`, `CsvRow`, `CsvReaderOptions`, `CsvQuoteMode`, `CsvIrregularity`,
+  `CsvIrregularityKind`, `CsvWriter`, `CsvWriterOptions`, `CsvValueMode`, `FormulaLikeText`, `CsvWriteReport`,
+  `CsvCellRef`, `CsvExtensions`.
+- `Workbook.LoadCsv`, `Workbook.LoadOds`.
+- `NumberFormatter.FromSerial(serial, date1904)`, the reverse of `ToSerial`: an Excel date serial as a `DateTime`, as
+  the readers convert date cells.
+- `XlsxReaderOptions.MaxAttributesPerElement` (default 1,000; the family's name and default, D-436).
+- `XlsxReaderOptions.MaxElements` (default 2,000,000) and `MaxAttributes` (default 4,000,000): the elements and
+  attributes (namespace declarations included) of the XML parts one load builds into trees: styles, theme, drawings,
+  charts and the sheet extras kept as elements. One budget per load, as Chuvadi.Docs' `MaxElements` and Chuvadi.Slides'
+  `MaxAttributes` (the family's names, D-436). Parts read in one pass (sheet data, shared strings) are not counted.
+  `ForTrustedInput()` lifts both. A 66 MB styles.xml with 3,000,000 attributes loaded at 878 MB before.
+- `XlsxWriterOptions.DefaultTimeFormat` (default `hh:mm:ss`), and `TimeOnly` values in the writers.
+- `SpreadsheetLimitExceededException.OptionsTypeName` (e.g. "XlsxReaderOptions"), and a protected constructor that
+  takes it, which builds the message with the option, the values and how to raise it.
+- **The password to modify** (D-437): Excel's `<fileSharing>` (File > Save As > Tools > General Options: "Password
+  to modify" and "Read-only recommended"). 2.2.1 and earlier dropped it on load, so a load -> save removed the
+  protection. Now:
+  - a loaded workbook keeps it exactly as the file has it, every attribute's text, and saving writes it back (first in
+    workbook.xml, as the schema orders it);
+  - the same names and first two parameters as Chuvadi.Docs' `Document` (D-440): `Workbook.WriteProtection`
+    (read-only; null when none), `Workbook.SetWriteProtection(password, readOnlyRecommended = false, userName =
+    null)` (a null password with `readOnlyRecommended` sets the read-only suggestion alone; `userName` is Excel's
+    "reserved by" name, which Word doesn't have), `Workbook.CheckWriteProtection(password, maxSpinCount =
+    500,000)` and
+    `Workbook.RemoveWriteProtection()`; plus `Workbook.SetWriteProtection(WriteProtection)` for a prepared setting
+    or another workbook's, written exactly;
+  - `WriteProtection`: `ReadOnlyRecommended`, `UserName`, `AlgorithmName`, `HashValue`, `SaltValue`, `SpinCount`,
+    `ReservationPassword`, `HasPassword`, `Create(password, readOnlyRecommended, userName, spinCount)`,
+    `ReadOnlyRecommendedOnly(userName)`, `Matches(password, maxSpinCount = 500,000)` and
+    `DefaultCheckMaxSpinCount` (500,000);
+  - the hash is Office's: SHA-512, a random 16-byte salt, 100,000 iterations ([MS-OFFCRYPTO] 2.4.2.4, as sheet
+    protection). `Matches` also checks SHA-1, SHA-256, SHA-384 and MD5 when a file names them, and the 16-bit
+    `reservationPassword` hash of older files;
+  - **the check is bounded (D-449, as Chuvadi.Docs):** a file that declares a spin count over `maxSpinCount` (500,000
+    by default; Office writes 100,000) throws `SpreadsheetLimitExceededException` ("MaxSpinCount", an `IOException`)
+    before any hashing, so a crafted file can't stall the check. Pass a higher `maxSpinCount`, or null for no bound,
+    to check such a file you trust. A damaged hash, a negative spin count or an unknown algorithm is "no match";
+  - `XlsxReader.WriteProtection` and `XlsxWriter.WriteProtection` for the streaming reader and writer.
+  It is not encryption: the content stays readable and Chuvadi.Sheets itself reads and writes such files freely.
+- **Chuvadi.Sheets.Legacy may use three internal members** (D-431, through `InternalsVisibleTo`, a recorded exception
+  to "public API only" under Rule 6): `HasMacros`' setter, `Workbook.AddLoadWarning` and the `LoadWarning` constructor.
+  They stay internal, so nothing callers shouldn't use is public.
+
+### Tests
+
+- New manual groups (also xUnit facts): `newlines` (7), `csv` (34), `ods` (16), `styles` (4), `fixes230` (24, D-436, D-437, D-440 and D-449; its msoffcrypto-tool check runs when `CHUVADI_MSOFFCRYPTO_INPUTS` names msoffcrypto-tool's `tests` folder, as the Internal tests read it). The
+  D-437 checks work out Office's hash independently, keep four `<fileSharing>` shapes byte for byte through two
+  load -> save rounds, and check the 16-bit hash against Excel's known value ("password" is 83AF).
+- The groups that expected `InvalidDataException` for `MaxPartBytes` (`ErrorsTest`, `ReadSafetyTest`,
+  `HardeningTest`, `FormulaPrintTest`, `security`) now expect `XlsxLimitExceededException`; the regional group's en-GB
+  rows expect `Sep`.
+- The `security` group's byte-for-byte check now expects `\n` on every OS.
+- The key-derivation cancellation checks in `layout17` (D-465, D-466) no longer use a timer. Before, they cancelled
+  after a fixed 100 ms and assumed the derivation was still running, and the macOS arm64 runner finished 3,000,000
+  rounds first. Now they use the shared derivation's test seam `AgileEncryption.SpinCheckHook`, an internal
+  `AsyncLocal<Action<int>?>` called at every 4,096-round cancellation check. They cancel at round 8,192 and prove that
+  `SaveAsync`, `Workbook.Load` and `XlsxReader.Open` stop at the very next check: no later round runs, and the
+  derivation never completes. This holds on any CPU speed. A new check shows the seam is scoped to the flow that sets
+  it. No library behaviour, output or public API changes.
+- Fixtures: the test workbook saved by LibreOffice 24.2 as .ods, plain and password-protected, under
+  `samples/Chuvadi.Sheets.ManualTests/Fixtures` (README there); Excel-saved files are added when Arun sends them.
+
+### Documentation
+
+- Guide: 4.13, 8.1, 9.2, 20.2, 24.3 (the password to modify), 27.1, 31.3, 32, and a new Part VI: 34 CSV and TSV, 35 OpenDocument spreadsheets, 36
+  Excel 97-2003 workbooks with the new Chuvadi.Sheets.Legacy package ("About this guide" is now 37). All 66 examples
+  pass.
+- README: capabilities, examples, errors, what round-trips.
+
 ## 2.2.1 (2026-11-25)
 
 A security patch (D-406, D-410), from Audit B's security pass. Reading a hostile file could kill the process, hang
@@ -91,7 +282,7 @@ Read this section before upgrading.
 
 - A carriage return (`\r`) in text does not round-trip: `"a\rb"` and `"a\r\nb"` read back as `"a\nb"`, as in 2.2.0
   and earlier (XML normalises line breaks). Excel writes `\r` as `_x000D_`; the next version will too (D-414). Until
-  then, text that must keep its carriage returns can't rely on this.
+  then, text that must keep its carriage returns can't rely on this. **Fixed in 2.3.0** (written as `&#xD;`, see there).
 
 ### New API
 

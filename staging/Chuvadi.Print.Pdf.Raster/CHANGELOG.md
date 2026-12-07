@@ -1,5 +1,28 @@
 # Chuvadi.Print.Pdf.Raster — Changelog
 
+## 0.2.2 (2026-12-08)
+
+**A per-page pixel budget, and trimming and NativeAOT declared (D-436, Audit B P-13).** Chuvadi.Pdf floor unchanged
+(3.32.0). It depends on Chuvadi.Print **1.0.0-rc.8** or later: the package takes the Print version in the same tree.
+
+- **New: `PdfPageRasterizer.MaxPagePixels`** (default `DefaultMaxPagePixels` = 300,000,000, about 1.2 GB as 32-bit
+  pixels; 1 to `MaxPagePixelsLimit` = 536,870,911, the most 32-bit pixels one .NET array holds).
+  - Before rendering, the adapter counts the pixels of the buffer the renderer will draw (the whole media box at the
+    render resolution, times `SuperSample` squared) and of the page handed to the target. Either one over the budget
+    fails with `NotSupportedException` ("Page N needs … pixels to render, more than PdfPageRasterizer.MaxPagePixels
+    (…)."), before anything is allocated. Through a print job that is a Failed result with that message.
+  - **Rule 5, behaviour change for oversized pages only:** a page whose box is huge (a 14,400 pt square at 600 dpi
+    needs 14.4 billion pixels) used to try to allocate it; it is now refused. Ordinary pages render exactly as before:
+    A3 at 1,200 dpi needs 278 million, A4 at 600 dpi with SuperSample 4 about 139 million, A0 at 300 dpi about 139
+    million.
+  - A value out of range is refused when the document is opened (`InvalidOperationException`), as the other settings.
+- **`IsTrimmable` and `IsAotCompatible`** are now set (item 19). Checked with a trimmed self-contained publish and a
+  NativeAOT publish of a console that renders a page: no warnings, and the page renders. Chuvadi.Pdf declares the
+  same.
+- **Tests: 61** (52 + 9): the default, a 14,400 pt page refused before rendering (and with little allocated), an
+  ordinary page unchanged, the budget with super-sampling and with the page handed on at exactly the limit and one
+  under it, out-of-range values, and a print job ending Failed with the message.
+
 ## 0.2.1 (2026-11-15)
 
 **Fix: with `IncludeAnnotations` and `IncludeFormFields` both off, annotations and form fields no longer print.**

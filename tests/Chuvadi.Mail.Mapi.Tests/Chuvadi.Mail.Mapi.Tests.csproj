@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <!-- Test files: spec-derived samples and files made with test-only builders (fictional content only, D-60). -->
+  <ItemGroup>
+    <None Include="TestData\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- NOTE: the SHIPPED LIBRARY remains strictly pure-BCL (no PackageReference).
+       Test tooling above is dev-time only and never ships. -->
+  <!-- Test-only: the shared compound-file WRITER, used by the test builders to make .msg files. Not in the library. -->
+  <ItemGroup>
+    <Compile Include="..\..\shared\Chuvadi.Internal\Crypto\CfbContainer.cs" Link="TestSupport\Shared\CfbContainer.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Chuvadi.Mail.Mapi\Chuvadi.Mail.Mapi.csproj" />
+  </ItemGroup>
+
+</Project>

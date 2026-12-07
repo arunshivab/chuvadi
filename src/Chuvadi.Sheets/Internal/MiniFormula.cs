@@ -159,9 +159,29 @@ internal sealed class MiniFormula
         for (int k = spine.Count - 1; k >= 0; k--)
         {
             var step = spine[k];
-            acc = ApplyBinary(step.Op, acc, Scalar(Eval(step.Right, c), c));
+            var right = Scalar(Eval(step.Right, c), c);
+            acc = step.Op == "&" ? Join(acc, right, c) : ApplyBinary(step.Op, acc, right);
         }
         return acc;
+    }
+
+    /// <summary>Excel's longest text value: 32,767 characters, its limit per cell.</summary>
+    internal const int MaxTextLength = 32_767;
+
+    /// <summary>
+    /// 2.3.0 (NEW-A, Audit B D-408): the &amp; operator. A result longer than Excel's 32,767 characters is #VALUE!, as
+    /// in Excel, and the text built counts against the evaluation budget (one unit per 256 characters), so a rule that
+    /// joins a long cell to itself many times stays small and quick (2.2.1 built ever longer strings: 36 s, 1.3 GB).
+    /// </summary>
+    private static object? Join(object? l, object? r, EvalContext c)
+    {
+        if (l is FormulaError) return l;
+        if (r is FormulaError) return r;
+        string a = Text(l), b = Text(r);
+        long length = (long)a.Length + b.Length;
+        if (length > MaxTextLength) return FormulaError.Value;
+        c.CountWork(length >> 8);
+        return a + b;
     }
 
     private static object? ApplyBinary(string op, object? l, object? r)
@@ -170,7 +190,7 @@ internal sealed class MiniFormula
         if (r is FormulaError) return r;
         switch (op)
         {
-            case "&": return Text(l) + Text(r);
+            // "&" is Join (2.3.0, NEW-A): it needs the context for the length cap and the budget.
             case "=": return Compare(l, r) == 0;
             case "<>": return Compare(l, r) != 0;
             case "<": return Compare(l, r) < 0;

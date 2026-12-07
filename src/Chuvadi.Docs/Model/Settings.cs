@@ -267,11 +267,12 @@ public sealed class CompatibilitySetting
 {
     /// <summary>Creates a compatibility setting.</summary>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">An argument holds a character XML 1.0 can't hold (2.5.0).</exception>
     public CompatibilitySetting(string name, string uri, string value)
     {
-        Name = name ?? throw new ArgumentNullException(nameof(name));
-        Uri = uri ?? throw new ArgumentNullException(nameof(uri));
-        Value = value ?? throw new ArgumentNullException(nameof(value));
+        Name = Internal.ValueChecks.TextRequired(name, nameof(name));
+        Uri = Internal.ValueChecks.TextRequired(uri, nameof(uri));
+        Value = Internal.ValueChecks.TextRequired(value, nameof(value));
     }
 
     /// <summary>The setting's name (<c>w:name</c>).</summary>
@@ -294,14 +295,17 @@ public sealed class CompatibilitySetting
 /// </summary>
 public sealed class ThemeFontLanguages
 {
+    private string? _latinV;
     /// <summary>The language for the Latin theme fonts (<c>w:val</c>).</summary>
-    public string? Latin { get; set; }
+    public string? Latin { get => _latinV; set => _latinV = Internal.ValueChecks.Text(value, nameof(Latin)); }
 
+    private string? _eastAsiaV;
     /// <summary>The language for the East Asian theme fonts (<c>w:eastAsia</c>).</summary>
-    public string? EastAsia { get; set; }
+    public string? EastAsia { get => _eastAsiaV; set => _eastAsiaV = Internal.ValueChecks.Text(value, nameof(EastAsia)); }
 
+    private string? _complexScriptV;
     /// <summary>The language for the complex-script theme fonts (<c>w:bidi</c>).</summary>
-    public string? ComplexScript { get; set; }
+    public string? ComplexScript { get => _complexScriptV; set => _complexScriptV = Internal.ValueChecks.Text(value, nameof(ComplexScript)); }
 
     internal bool IsEmpty => Latin is null && EastAsia is null && ComplexScript is null;
 }

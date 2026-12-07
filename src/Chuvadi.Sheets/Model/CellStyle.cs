@@ -114,8 +114,8 @@ public readonly record struct CellStyle(
     // -----------------------------------------------------------------------------------------
     // Extended properties (1.2.0). Init-only, outside the positional list, so existing
     // constructor calls keep compiling and binding. The read side populates them from a loaded
-    // file. The WRITER DOES NOT YET EMIT THEM (except the new BorderStyle values): a load → save
-    // round-trip keeps only the positional properties above. See CHANGELOG 1.2.0.
+    // file. Since 2.3.0 the writer emits them too, so a load → save round-trip keeps them;
+    // only StyleName (named cell styles) is not written. See CHANGELOG 2.3.0.
     // -----------------------------------------------------------------------------------------
 
     /// <summary>

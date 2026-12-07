@@ -32,7 +32,7 @@ namespace Chuvadi.Sheets.Model;
 /// intended for ordinary dense sheets; for huge or very sparse data, use the streaming
 /// <see cref="XlsxWriter"/> instead.
 /// </summary>
-public sealed class Workbook
+public sealed partial class Workbook
 {
     private readonly List<Sheet> _sheets = new();
 
@@ -62,6 +62,8 @@ public sealed class Workbook
     /// True if the loaded file contains macros (a VBA project or Excel 4.0 macro sheets).
     /// Detection only: macros are never run, and saving writes a macro-free .xlsx.
     /// </summary>
+    // Set by the readers. internal set: also used by Chuvadi.Sheets.Legacy through InternalsVisibleTo (D-431); keep the
+    // name and shape, or release Sheets.Legacy with the change.
     public bool HasMacros { get; internal set; }
 
     private readonly List<LoadWarning> _loadWarnings = new();
@@ -80,7 +82,9 @@ public sealed class Workbook
     /// </summary>
     public IReadOnlyList<ChartSheet> ChartSheets { get; internal set; } = Array.Empty<ChartSheet>();
 
-    internal void AddLoadWarning(LoadWarning w) => _loadWarnings.Add(w);
+    // Also used by Chuvadi.Sheets.Legacy through InternalsVisibleTo (D-431); keep the name and shape, or release
+    // Sheets.Legacy with the change.
+    internal void AddLoadWarning(LoadWarning warning) => _loadWarnings.Add(warning ?? throw new ArgumentNullException(nameof(warning)));
 
     /// <summary>
     /// True when the file was an ISO/IEC 29500 Strict workbook (http://purl.oclc.org/ooxml/...
@@ -107,6 +111,77 @@ public sealed class Workbook
 
     /// <summary>Loaded names the model could not keep; formulas using them are saved as their cached values.</summary>
     internal HashSet<string> UnkeptNames { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 2.3.0 (D-437): the password to modify and "read-only recommended" setting (Excel's &lt;fileSharing&gt;). A
+    /// loaded workbook keeps it exactly as the file had it, and saving writes it back; null when there is none. Set it
+    /// with <see cref="SetWriteProtection(string?, bool, string?)"/> and remove it with
+    /// <see cref="RemoveWriteProtection"/> (D-440: the same names as Chuvadi.Docs' <c>Document</c>). It is not
+    /// encryption: Excel asks for the password before it allows changes, and anyone can read the content (use
+    /// <see cref="SaveTo(string, EncryptionOptions)"/> for that).
+    /// </summary>
+    public WriteProtection? WriteProtection { get; private set; }
+
+    /// <summary>
+    /// Sets a password to modify, hashed the way Office does (SHA-512, a random 16-byte salt, 100,000 iterations), as
+    /// Excel's General Options do. It replaces any the workbook has. The first two parameters are Chuvadi.Docs'
+    /// <c>Document.SetWriteProtection</c>'s (D-440).
+    /// </summary>
+    /// <param name="password">1 to 255 characters. Null with <paramref name="readOnlyRecommended"/> sets "read-only
+    /// recommended" alone, with no password.</param>
+    /// <param name="readOnlyRecommended">Excel also suggests opening the file read-only.</param>
+    /// <param name="userName">Excel only: the name Excel shows when it asks for the password ("reserved by"); at most
+    /// 54 characters. Null for none.</param>
+    /// <exception cref="ArgumentException">The password is empty or over 255 characters; or it is null and
+    /// <paramref name="readOnlyRecommended"/> is false (nothing to set: use <see cref="RemoveWriteProtection"/>).</exception>
+    public Workbook SetWriteProtection(string? password, bool readOnlyRecommended = false, string? userName = null)
+    {
+        if (password is null)
+        {
+            if (!readOnlyRecommended)
+                throw new ArgumentException("Give a password, or readOnlyRecommended: true for the read-only suggestion alone. To remove the protection, call RemoveWriteProtection().", nameof(password));
+            WriteProtection = WriteProtection.ReadOnlyRecommendedOnly(userName);
+        }
+        else
+        {
+            WriteProtection = WriteProtection.Create(password, readOnlyRecommended, userName);
+        }
+        return this;
+    }
+
+    /// <summary>
+    /// Sets a prepared password-to-modify setting: one made with <see cref="WriteProtection.Create"/> (another spin
+    /// count, say) or taken from another workbook, which is then written exactly as it is.
+    /// </summary>
+    public Workbook SetWriteProtection(WriteProtection protection)
+    {
+        WriteProtection = protection ?? throw new ArgumentNullException(nameof(protection));
+        return this;
+    }
+
+    /// <summary>Removes the password to modify and "read-only recommended", so the next save writes none. Nothing
+    /// happens when there is none.</summary>
+    public Workbook RemoveWriteProtection()
+    {
+        WriteProtection = null;
+        return this;
+    }
+
+    /// <summary>
+    /// True when <paramref name="password"/> is this workbook's password to modify (false when none is set). The same
+    /// shape as Chuvadi.Docs' <c>Document.CheckWriteProtection</c> (D-449). See <see cref="WriteProtection.Matches"/>.
+    /// </summary>
+    /// <param name="password">The password to check.</param>
+    /// <param name="maxSpinCount">The highest spin count that is hashed, 500,000 by default; a file that declares
+    /// more throws <see cref="SpreadsheetLimitExceededException"/> ("MaxSpinCount") before any hashing. Null for no
+    /// bound.</param>
+    public bool CheckWriteProtection(string password, int? maxSpinCount = WriteProtection.DefaultCheckMaxSpinCount)
+    {
+        if (password is null) throw new ArgumentNullException(nameof(password));
+        if (maxSpinCount is < 0)
+            throw new ArgumentOutOfRangeException(nameof(maxSpinCount), maxSpinCount, "maxSpinCount can't be negative; pass null for no bound.");
+        return WriteProtection?.Matches(password, maxSpinCount) ?? false;
+    }
 
     internal bool IsStructureProtected { get; private set; }
     internal string? StructureProtectionPassword { get; private set; }
@@ -304,8 +379,9 @@ public sealed class Workbook
     /// supports. Formulas that refer to other workbooks, to tables or to defined names the model
     /// could not keep, and data-table (TABLE()) cells, are saved as their cached values, since
     /// those targets are not saved. It does NOT keep: tables, charts, pivots, drawings (read into
-    /// <see cref="Sheet.Drawings"/> but not written), comments, or the extended
-    /// <see cref="CellStyle"/> properties added in 1.2.0.
+    /// <see cref="Sheet.Drawings"/> but not written), comments, or named cell styles
+    /// (<see cref="CellStyle.StyleName"/>). Since 2.3.0 the extended <see cref="CellStyle"/> properties added in 1.2.0
+    /// are saved too.
     ///
     /// For read-only access to large files, prefer <see cref="XlsxReader"/> directly.
     /// </summary>
@@ -1063,7 +1139,7 @@ public sealed class Cell
         set
         {
             if (value is RichText rt) { RichText = rt; return; }
-            _value = value; _formula = null; _arrayRange = null; _rich = null;
+            _value = value; _formula = null; _arrayRange = null; _rich = null; StoredDisplayText = null;
         }
     }
 
@@ -1080,7 +1156,7 @@ public sealed class Cell
         set
         {
             _rich = value;
-            _value = value?.Text;
+            _value = value?.Text; StoredDisplayText = null;
             _formula = null; _arrayRange = null;
         }
     }
@@ -1094,7 +1170,7 @@ public sealed class Cell
     public string? Formula
     {
         get => _formula;
-        set { _formula = value; _value = null; _arrayRange = null; _rich = null; }
+        set { _formula = value; _value = null; _arrayRange = null; _rich = null; StoredDisplayText = null; }
     }
 
     /// <summary>
@@ -1110,6 +1186,7 @@ public sealed class Cell
         {
             if (_formula is null) throw new InvalidOperationException("CachedValue can only be set on a formula cell; set Formula first.");
             _value = value;
+            StoredDisplayText = null;
         }
     }
 
@@ -1147,7 +1224,7 @@ public sealed class Cell
     public CellStyle? Style
     {
         get => _style?.Value;
-        set { _style = value is CellStyle st ? new CellStyleBox(st) : null; StyleIndex = -1; }
+        set { _style = value is CellStyle st ? new CellStyleBox(st) : null; StyleIndex = -1; StoredDisplayText = null; }
     }
 
     /// <summary>
@@ -1191,9 +1268,16 @@ public sealed class Cell
     /// </summary>
     public string DisplayText => GetDisplayText(null);
 
+    /// <summary>
+    /// The text the file itself shows for the cell, when its format can't carry it (2.3.0: an .ods cell's own text).
+    /// <see cref="GetDisplayText"/> returns it as is; setting the value, formula, cached value or style clears it.
+    /// </summary>
+    internal string? StoredDisplayText { get; set; }
+
     /// <summary>As <see cref="DisplayText"/>, with explicit culture and date-system options.</summary>
     public string GetDisplayText(NumberFormatOptions? options)
     {
+        if (StoredDisplayText is not null) return StoredDisplayText;
         var v = _value;
         if (v is null) return string.Empty;
         var wb = Owner?.Owner;

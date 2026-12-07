@@ -33,6 +33,55 @@ namespace Chuvadi.Layout.Engine.Flow
         public double HorizontalScale { get; init; } = 1;
         public MGlyph[] Glyphs { get; init; } = Array.Empty<MGlyph>();
 
+        // 0 = not checked yet, 1 = clusters never decrease along Glyphs, 2 = they do somewhere. Computed once, on the
+        // first emitted line; a race computes the same value twice, which is harmless.
+        private int _clusterOrder;
+
+        /// <summary>
+        /// True when the glyph clusters never decrease along <see cref="Glyphs"/> (logical order, the normal case),
+        /// so a line's glyphs are one contiguous range that can be found by binary search (SEC-04).
+        /// </summary>
+        public bool ClustersAscending
+        {
+            get
+            {
+                if (_clusterOrder == 0)
+                {
+                    int order = 1;
+                    for (int i = 1; i < Glyphs.Length; i++)
+                    {
+                        if (Glyphs[i].Cluster < Glyphs[i - 1].Cluster)
+                        {
+                            order = 2;
+                            break;
+                        }
+                    }
+                    _clusterOrder = order;
+                }
+                return _clusterOrder == 1;
+            }
+        }
+
+        /// <summary>Index of the first glyph whose cluster is at least <paramref name="cluster"/> (requires <see cref="ClustersAscending"/>).</summary>
+        public int FirstGlyphAtOrAfter(int cluster)
+        {
+            int lo = 0;
+            int hi = Glyphs.Length;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) >>> 1;
+                if (Glyphs[mid].Cluster < cluster)
+                {
+                    lo = mid + 1;
+                }
+                else
+                {
+                    hi = mid;
+                }
+            }
+            return lo;
+        }
+
         /// <summary>Ascent above the baseline (positive) including any raise.</summary>
         public double Ascent { get; init; }
 
@@ -93,6 +142,34 @@ namespace Chuvadi.Layout.Engine.Flow
         public CancellationToken Cancellation { get; init; }
 
         public double Width(int start, int end) => Prefix[end] - Prefix[start];
+
+        // For each index i: the first j > i where a line may or must break (or Text.Length). Built once, on the first
+        // line fitted, so finding the end of a very long unbreakable word costs O(1) per line (SEC-04). A race builds
+        // the same table twice, which is harmless.
+        private int[]? _nextOpportunity;
+
+        /// <summary>The first index after <paramref name="i"/> where a line may or must break, or the text length.</summary>
+        public int NextOpportunity(int i)
+        {
+            int[]? next = _nextOpportunity;
+            if (next is null)
+            {
+                int n = Text.Length;
+                next = new int[n + 1];
+                int j = n;
+                next[n] = n;
+                for (int k = n - 1; k >= 0; k--)
+                {
+                    next[k] = j;
+                    if (k > 0 && Breaks[k] != LineBreakOpportunity.NoBreak)
+                    {
+                        j = k;
+                    }
+                }
+                _nextOpportunity = next;
+            }
+            return next[i];
+        }
 
         public long ApproximateBytes => (Text.Length * 24L) + (Segments.Count * 96L) + GlyphCount() * 40L;
 
@@ -426,7 +503,7 @@ namespace Chuvadi.Layout.Engine.Flow
                 prefix[k + 1] = prefix[k] + advance[k];
             }
 
-            LineBreakOpportunity[] breaks = LineBreaker.GetOpportunities(text);
+            LineBreakOpportunity[] breaks = LineBreaker.GetOpportunities(text, ctx.Cancellation);
             // Never break inside a grapheme cluster (UAX #14 already ensures this for conformant text; enforce for safety).
             for (int k = 1; k < n; k++)
             {

@@ -122,7 +122,7 @@ internal static class ErrorsTest
             Format<XmlException>(() => r.Sheet(1).ReadComments(), "ReadComments");
         });
 
-        Check("unchanged: StrictXml off still skips a malformed theme; MaxPartBytes is still InvalidDataException", () =>
+        Check("unchanged: StrictXml off still skips a malformed theme; MaxPartBytes is XlsxLimitExceededException since 2.3.0 (NEW-B)", () =>
         {
             var badTheme = Zip(new Dictionary<string, string>
             {
@@ -134,8 +134,11 @@ internal static class ErrorsTest
                 ["xl/theme/theme1.xml"] = "<a:theme xmlns:a=\"x\"><broken>",
             });
             if (Workbook.Load(Mem(badTheme)).StyleTable.Theme.IsPresent) throw new Exception("theme should be skipped");
-            var ex = Throws<InvalidDataException>(() => ReadAll(good, null, new XlsxReaderOptions { MaxPartBytes = 50, TreatFirstRowAsHeaders = false }), "MaxPartBytes");
+            var ex = Throws<XlsxLimitExceededException>(() => ReadAll(good, null, new XlsxReaderOptions { MaxPartBytes = 50, TreatFirstRowAsHeaders = false }), "MaxPartBytes");
             if (ex is null) throw new Exception("no exception");
+            if (ex.LimitName != "MaxPartBytes" || ex.Limit != 50) throw new Exception($"limit {ex.LimitName} {ex.Limit}");
+            if (!ex.Message.Contains("XlsxReaderOptions.MaxPartBytes exceeded") || !ex.Message.Contains("ForTrustedInput()"))
+                throw new Exception("message: " + ex.Message);
         });
 
         var encrypted = Encrypted("pw");

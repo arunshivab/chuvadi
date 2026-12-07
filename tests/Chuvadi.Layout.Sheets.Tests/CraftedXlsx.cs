@@ -43,6 +43,37 @@ internal static class CraftedXlsx
         return Workbook("<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>", "<drawing r:id=\"rId1\"/>", d.ToString());
     }
 
+    /// <summary>
+    /// Audit B NEW-A: A1 holds <paramref name="cellChars"/> letters, and a conditional format joins A1 to itself
+    /// <paramref name="terms"/> times (<c>LEN($A$1&amp;$A$1&amp;…)&gt;0</c>). Fixed by Chuvadi.Sheets 2.3.0 (text values
+    /// capped at 32,767 characters, text length charged to the evaluation budget).
+    /// </summary>
+    internal static byte[] JoinedText(int cellChars, int terms)
+    {
+        string formula = "LEN(" + string.Join("&amp;", Enumerable.Repeat("$A$1", terms)) + ")&gt;0";
+        return Workbook("<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>" + new string('a', cellChars) + "</t></is></c></row>",
+            "<conditionalFormatting sqref=\"A1\"><cfRule type=\"expression\" dxfId=\"0\" priority=\"1\"><formula>" + formula
+            + "</formula></cfRule></conditionalFormatting>", null);
+    }
+
+    /// <summary>
+    /// Audit B NEW-B: a sheet part of at least <paramref name="partBytes"/> bytes once decompressed, of numbers that
+    /// compress poorly (about 2:1), so a small source limit is passed by the part and not by the ratio.
+    /// </summary>
+    internal static byte[] LargePart(int partBytes)
+    {
+        StringBuilder rows = new StringBuilder(partBytes + 256);
+        Random rnd = new Random(436);
+        int r = 1;
+        while (rows.Length < partBytes)
+        {
+            rows.Append("<row r=\"").Append(r).Append("\"><c r=\"A").Append(r).Append("\"><v>").Append(rnd.NextInt64(1_000_000_000_000, 9_999_999_999_999))
+                .Append("</v></c></row>");
+            r++;
+        }
+        return Workbook(rows.ToString(), "", null);
+    }
+
     private static byte[] Workbook(string sheetData, string extra, string? drawing)
     {
         string sheet = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"" + Main + "\" xmlns:r=\"" + Rel + "\"><sheetData>"

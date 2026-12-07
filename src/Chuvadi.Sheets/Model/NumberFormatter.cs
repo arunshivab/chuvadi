@@ -82,4 +82,13 @@ public static class NumberFormatter
     /// </summary>
     public static double ToSerial(DateTime value, bool date1904 = false)
         => NumberFormatEngine.ToSerial(value, date1904);
+
+    /// <summary>
+    /// Since 2.3.0: the reverse of <see cref="ToSerial"/>, as the readers convert a date cell: an Excel date serial to a
+    /// <see cref="DateTime"/> in the given date system. Null for a negative serial, a serial beyond 9999-12-31, and
+    /// serial 60 in the 1900 system (Excel's fictitious 29 February 1900). Serials below 1 are times of day on
+    /// 30 December 1899, as a time-only cell loads. For importers of other formats (Chuvadi.Sheets.Legacy uses it).
+    /// </summary>
+    public static DateTime? FromSerial(double serial, bool date1904 = false)
+        => Chuvadi.Sheets.Internal.SerialDate.ToDateTime(serial, date1904);
 }

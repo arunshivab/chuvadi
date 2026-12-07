@@ -1,6 +1,6 @@
 # Chuvadi.Zip: platform readiness
 
-What is verified and what is not, for a consumer that runs on more than Windows or trims or AOT-compiles its app. Status as of 1.0.2. The 1.0.0 package on the release page does not carry the trim and AOT metadata; 1.0.1 and later do (D-227). Since 1.0.2 the resource limits are on by default; on Windows, extraction also refuses device names, names ending in a dot or space, and invalid characters.
+What is verified and what is not, for a consumer that runs on more than Windows or trims or AOT-compiles its app. Status as of 1.1.0 (the verification below was run on 1.0.2; 1.1.0 adds only managed code, no P/Invoke and no `unsafe`, and needs a re-run of the trim and AOT checks by CI). The 1.0.0 package on the release page does not carry the trim and AOT metadata; 1.0.1 and later do (D-227). Since 1.0.2 the resource limits are on by default; on Windows, extraction also refuses device names, names ending in a dot or space, and invalid characters.
 
 ## Verified
 

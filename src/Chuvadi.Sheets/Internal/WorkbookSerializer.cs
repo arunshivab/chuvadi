@@ -18,6 +18,9 @@ internal static class WorkbookSerializer
         foreach (var n in wb.DefinedNames.Entries)
             writer.AddDefinedName(n.Name, n.Formula, n.Scope, n.Hidden, n.Comment);
 
+        // 2.3.0 (D-437): the password to modify, as loaded or set.
+        writer.WriteProtection = wb.WriteProtection;
+
         // Workbook-level structure protection.
         if (wb.IsStructureProtected && wb.StructureProtectionPassword is not null)
             writer.ProtectWorkbook(wb.StructureProtectionPassword, wb.LockStructure, wb.LockWindows);

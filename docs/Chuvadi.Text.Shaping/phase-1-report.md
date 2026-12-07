@@ -213,8 +213,8 @@ identical, file by file, to the tree built and tested on Linux.
 ## The engine (feat/shaping-engine, phase-1 exit)
 
 Branch `feat/shaping-engine`, from main 055d258 (after the font reader, #124, and `opentype-v0.1.0`). One PR at the
-phase-1 exit (D-323), nothing on main in between: the engine commit, then one commit with D-361, D-363 and the
-corrected mark centring.
+phase-1 exit (D-323), nothing on main in between. It went in as one commit, `53a2895`, carrying the engine together with
+D-361, D-363 and the corrected mark centring (merged as #131, `a5fb7d4`).
 
 Decisions:
 
@@ -240,8 +240,14 @@ normalisation against the font; automatic fractions; default ignorables; legacy 
 `ShapingLimits` with `LimitReached`; the D-354 fallbacks; per-lookup glyph sets so a lookup is not tried at a glyph it
 cannot start at (E11, R-TS-0042). The Indic scripts keep the phase 0 path (E1).
 
-Speed here (Linux container, gate `--bench 200`, Latin words, microseconds per call): 7.74 with the font cached,
-28.34 when the font is loaded on every call. The comparison with Chuvadi.Pdf 3.31.0 (D-73, D-190) is on Arun's machine.
+Speed (gate `--bench 200`, Latin words, microseconds per call):
+
+| Machine | Font cached | Font loaded on every call |
+|---|---|---|
+| Linux container | 7.74 | 28.34 |
+| Arun's machine (Windows) | 6.04 | 20.72 |
+
+The comparison with Chuvadi.Pdf 3.31.0 (D-73, D-190) is in the phase-2 report.
 
 ### First measurement of the D-354 fallbacks
 

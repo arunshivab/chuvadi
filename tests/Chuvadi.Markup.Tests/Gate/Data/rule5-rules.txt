@@ -3,7 +3,8 @@
 #   R5-0004 B, R5-0025 C and R5-0027 as is (D-157), label normalization per the spec (D-174), R5-0030 as built
 #   (D-193), and the author's spec-silent cases R5-0003 to R5-0024, R5-0026, R5-0028, R5-0029 and R5-0031 accepted as
 #   built (D-199), and the patch-7 rulings (D-232, D-237: groups G1 to G6, N1 to N12, C1 to C4 and the heading-id
-#   rules), and D-242 (the domain start of extended links). None of these needs a rule below: the expected outputs were frozen under them and are compared exactly.
+#   rules), and D-242 (the domain start of extended links), and D-431 (the writer's bare link destinations: the
+#   changed writer outputs were refrozen, see NOTICE.txt). None of these needs a rule below: the expected outputs were frozen under them and are compared exactly.
 #
 # R5-0001 / R5-0002 B (follow the spec: U+000B, U+000C, U+00A0 and U+2028 are not blank; a paragraph made only of
 #   them is kept, and an ATX heading does not drop a leading or trailing U+000B or U+000C) need no rule here: 15 cases

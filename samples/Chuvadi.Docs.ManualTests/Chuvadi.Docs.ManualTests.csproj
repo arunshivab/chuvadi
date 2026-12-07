@@ -15,4 +15,9 @@
     <ProjectReference Include="..\..\src\Chuvadi.Docs\Chuvadi.Docs.csproj" />
   </ItemGroup>
 
+  <!-- Password-protected .odt files made with LibreOffice 24.2 from fictional text (Q-ODT1); password Chuvadi-Fixture-1. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Fixtures\*.odt" LogicalName="Fixtures.%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

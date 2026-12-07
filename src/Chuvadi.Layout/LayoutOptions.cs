@@ -141,10 +141,11 @@ namespace Chuvadi.Layout
         public bool UseEmbeddedFonts { get; set; } = true;
 
         /// <summary>
-        /// Use the built-in fonts: the LiPi Sans faces of the Chuvadi.Fonts package (Latin and nine Indic scripts),
-        /// searched after <see cref="FontSources"/>. They are the default script fallback and last resort, so text is
-        /// never left without a font. Default true; false lays out with only the document's, the app's and (if
-        /// allowed) the installed fonts.
+        /// Use the built-in fonts, searched after <see cref="FontSources"/>: the LiPi Sans faces of the Chuvadi.Fonts
+        /// package (Latin and nine Indic scripts), the default script fallback and last resort, so text is never left
+        /// without a font; and, since 0.3.2, the Liberation Sans, Serif and Mono faces of Chuvadi.Fonts.Liberation,
+        /// metric-compatible with Arial, Times New Roman and Courier New (plain text's font). Default true; false lays
+        /// out with only the document's, the app's and (if allowed) the installed fonts.
         /// </summary>
         public bool UseBuiltInFonts { get; set; } = true;
 
@@ -198,6 +199,10 @@ namespace Chuvadi.Layout
             if (UseBuiltInFonts)
             {
                 sources.Add(FontPackSource.For(Chuvadi.Fonts.FontPack.Instance));
+                // D-436 (Audit B L-03): the 12 Liberation faces of Chuvadi.Fonts.Liberation, metric-compatible with
+                // Arial, Times New Roman and Courier New, so plain text (Courier New) and those families are measured
+                // as in Word even without Chuvadi.Layout.Fonts. Script fallback stays LiPi Sans.
+                sources.Add(FontPackSource.For(Chuvadi.Fonts.Liberation.LiberationPack.Instance));
             }
             if (AllowSystemFonts && PreferBundledFonts)
             {

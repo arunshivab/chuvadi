@@ -22,6 +22,7 @@ public class VerificationGroupTests
     [Fact] public void LayoutScaleModesComputeExpectedFactors() => VerificationGroups.LayoutScaleModesComputeExpectedFactors();
     [Fact] public void LayoutOrientationShapesSheetAndRotation() => VerificationGroups.LayoutOrientationShapesSheetAndRotation();
     [Fact] public void LayoutAutoRotateTurnsMismatchedPages() => VerificationGroups.LayoutAutoRotateTurnsMismatchedPages();
+    [Fact] public void LayoutDefaultsPrintLikeAViewer() => VerificationGroups.LayoutDefaultsPrintLikeAViewer();
     [Fact] public void LayoutMarginReferenceModesDiffer() => VerificationGroups.LayoutMarginReferenceModesDiffer();
     [Fact] public void LayoutFlagsClippingAndRejectsImpossibleMargins() => VerificationGroups.LayoutFlagsClippingAndRejectsImpossibleMargins();
 

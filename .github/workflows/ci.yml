@@ -58,11 +58,23 @@ jobs:
       - name: Unit tests — Chuvadi.Sheets (xUnit)
         run: dotnet test tests/Chuvadi.Sheets.Tests -c Release --no-build --logger "trx;LogFileName=sheets.trx"
 
+      - name: Unit tests — Chuvadi.Sheets.Legacy (xUnit)
+        run: dotnet test tests/Chuvadi.Sheets.Legacy.Tests -c Release --no-build --logger "trx;LogFileName=sheets-legacy.trx"
+
+      - name: Unit tests — Chuvadi.Slides (xUnit)
+        run: dotnet test tests/Chuvadi.Slides.Tests -c Release --no-build --logger "trx;LogFileName=slides.trx"
+
+      - name: Unit tests — Chuvadi.Slides.Legacy (xUnit)
+        run: dotnet test tests/Chuvadi.Slides.Legacy.Tests -c Release --no-build --logger "trx;LogFileName=slides-legacy.trx"
+
       - name: Unit tests — Chuvadi.Docs (xUnit)
         run: dotnet test tests/Chuvadi.Docs.Tests -c Release --no-build --logger "trx;LogFileName=docs.trx"
 
       - name: Unit tests — Chuvadi.Docs.Conversion (xUnit)
         run: dotnet test tests/Chuvadi.Docs.Conversion.Tests -c Release --no-build --logger "trx;LogFileName=docs-conversion.trx"
+
+      - name: Unit tests — Chuvadi.Docs.Legacy (xUnit)
+        run: dotnet test tests/Chuvadi.Docs.Legacy.Tests -c Release --no-build --logger "trx;LogFileName=docs-legacy.trx"
 
       - name: Unit tests — Chuvadi.Print (xUnit)
         run: dotnet test tests/Chuvadi.Print.Tests -c Release --no-build --logger "trx;LogFileName=print.trx"
@@ -73,6 +85,12 @@ jobs:
 
       - name: Unit tests — Chuvadi.Zip (xUnit)
         run: dotnet test tests/Chuvadi.Zip.Tests -c Release --no-build --logger "trx;LogFileName=zip.trx"
+
+      - name: Unit tests — Chuvadi.Zip.SevenZip (xUnit)
+        run: dotnet test tests/Chuvadi.Zip.SevenZip.Tests -c Release --no-build --logger "trx;LogFileName=zip-sevenzip.trx"
+
+      - name: Unit tests — Chuvadi.Zip.Rar (xUnit)
+        run: dotnet test tests/Chuvadi.Zip.Rar.Tests -c Release --no-build --logger "trx;LogFileName=zip-rar.trx"
 
       - name: Unit tests — Chuvadi.Markup (xUnit)
         run: dotnet test tests/Chuvadi.Markup.Tests -c Release --no-build --logger "trx;LogFileName=markup.trx"
@@ -104,8 +122,23 @@ jobs:
       - name: Unit tests — Chuvadi.Text.Shaping (xUnit)
         run: dotnet test tests/Chuvadi.Text.Shaping.Tests -c Release --no-build --logger "trx;LogFileName=text-shaping.trx"
 
+      - name: Unit tests — shared/Chuvadi.Internal (xUnit)
+        run: dotnet test tests/Chuvadi.Internal.Tests -c Release --no-build --logger "trx;LogFileName=internal.trx"
+
+      - name: Unit tests — Chuvadi.Structured (xUnit)
+        run: dotnet test tests/Chuvadi.Structured.Tests -c Release --no-build --logger "trx;LogFileName=structured.trx"
+
+      - name: Unit tests — Chuvadi.Pim (xUnit)
+        run: dotnet test tests/Chuvadi.Pim.Tests -c Release --no-build --logger "trx;LogFileName=pim.trx"
+
+      - name: Unit tests — Chuvadi.Mail.Mapi (xUnit)
+        run: dotnet test tests/Chuvadi.Mail.Mapi.Tests -c Release --no-build --logger "trx;LogFileName=mail-mapi.trx"
+
       - name: Verification suite — Chuvadi.Sheets (end-to-end)
         run: dotnet run -c Release --no-build --project samples/Chuvadi.Sheets.ManualTests
+
+      - name: Verification suite — Chuvadi.Slides (end-to-end)
+        run: dotnet run -c Release --no-build --project samples/Chuvadi.Slides.ManualTests
 
       - name: Verification suite — Chuvadi.Docs (end-to-end)
         run: dotnet run -c Release --no-build --project samples/Chuvadi.Docs.ManualTests
@@ -119,6 +152,12 @@ jobs:
       - name: Verification suite — Chuvadi.Zip (end-to-end)
         run: dotnet run -c Release --no-build --project samples/Chuvadi.Zip.ManualTests
 
+      - name: Verification suite — Chuvadi.Zip.SevenZip (end-to-end)
+        run: dotnet run -c Release --no-build --project samples/Chuvadi.Zip.SevenZip.ManualTests
+
+      - name: Verification suite — Chuvadi.Zip.Rar (end-to-end)
+        run: dotnet run -c Release --no-build --project samples/Chuvadi.Zip.Rar.ManualTests
+
       - name: Verification suite — Chuvadi.Markup (end-to-end)
         run: dotnet run -c Release --no-build --project samples/Chuvadi.Markup.ManualTests
 
@@ -128,17 +167,32 @@ jobs:
       - name: Verification suite — Chuvadi.Layout (end-to-end)
         run: dotnet run -c Release --no-build --project samples/Chuvadi.Layout.ManualTests
 
+      - name: Verification suite — Chuvadi.Structured (end-to-end)
+        run: dotnet run -c Release --no-build --project samples/Chuvadi.Structured.ManualTests
+
+      - name: Verification suite — Chuvadi.Pim (end-to-end)
+        run: dotnet run -c Release --no-build --project samples/Chuvadi.Pim.ManualTests
+
+      - name: Verification suite — Chuvadi.Mail.Mapi (end-to-end)
+        run: dotnet run -c Release --no-build --project samples/Chuvadi.Mail.Mapi.ManualTests
+
       - name: Pack packages
         if: matrix.os == 'ubuntu-latest'
         run: |
           dotnet pack src/Chuvadi.Sheets/Chuvadi.Sheets.csproj -c Release --no-build
+          dotnet pack src/Chuvadi.Sheets.Legacy/Chuvadi.Sheets.Legacy.csproj -c Release --no-build
+          dotnet pack src/Chuvadi.Slides/Chuvadi.Slides.csproj -c Release --no-build
+          dotnet pack src/Chuvadi.Slides.Legacy/Chuvadi.Slides.Legacy.csproj -c Release --no-build
           dotnet pack src/Chuvadi.Docs/Chuvadi.Docs.csproj -c Release --no-build
           dotnet pack src/Chuvadi.Docs.Conversion/Chuvadi.Docs.Conversion.csproj -c Release --no-build
+          dotnet pack src/Chuvadi.Docs.Legacy/Chuvadi.Docs.Legacy.csproj -c Release --no-build
           dotnet pack src/Chuvadi.Print/Chuvadi.Print.csproj -c Release --no-build
           dotnet pack src/Chuvadi.Print.Windows/Chuvadi.Print.Windows.csproj -c Release --no-build
           dotnet pack src/Chuvadi.Print.Ipp/Chuvadi.Print.Ipp.csproj -c Release --no-build
           dotnet pack src/Chuvadi.Print.Remote/Chuvadi.Print.Remote.csproj -c Release --no-build
           dotnet pack src/Chuvadi.Zip/Chuvadi.Zip.csproj -c Release --no-build
+          dotnet pack src/Chuvadi.Zip.SevenZip/Chuvadi.Zip.SevenZip.csproj -c Release --no-build
+          dotnet pack src/Chuvadi.Zip.Rar/Chuvadi.Zip.Rar.csproj -c Release --no-build
           dotnet pack src/Chuvadi.Markup/Chuvadi.Markup.csproj -c Release --no-build
           dotnet pack src/Chuvadi.Fonts/Chuvadi.Fonts.csproj -c Release --no-build
           dotnet pack src/Chuvadi.Fonts.Liberation/Chuvadi.Fonts.Liberation.csproj -c Release --no-build
@@ -150,6 +204,9 @@ jobs:
           dotnet pack src/Chuvadi.Layout.Markup/Chuvadi.Layout.Markup.csproj -c Release --no-build
           dotnet pack src/Chuvadi.OpenType/Chuvadi.OpenType.csproj -c Release --no-build
           dotnet pack src/Chuvadi.Text.Shaping/Chuvadi.Text.Shaping.csproj -c Release --no-build
+          dotnet pack src/Chuvadi.Structured/Chuvadi.Structured.csproj -c Release --no-build
+          dotnet pack src/Chuvadi.Pim/Chuvadi.Pim.csproj -c Release --no-build
+          dotnet pack src/Chuvadi.Mail.Mapi/Chuvadi.Mail.Mapi.csproj -c Release --no-build
 
       - name: Upload package artifacts
         if: matrix.os == 'ubuntu-latest'
@@ -158,13 +215,19 @@ jobs:
           name: nupkgs
           path: |
             artifacts/bin/Chuvadi.Sheets/Release/*.nupkg
+            artifacts/bin/Chuvadi.Sheets.Legacy/Release/*.nupkg
+            artifacts/bin/Chuvadi.Slides/Release/*.nupkg
+            artifacts/bin/Chuvadi.Slides.Legacy/Release/*.nupkg
             artifacts/bin/Chuvadi.Docs/Release/*.nupkg
             artifacts/bin/Chuvadi.Docs.Conversion/Release/*.nupkg
+            artifacts/bin/Chuvadi.Docs.Legacy/Release/*.nupkg
             artifacts/bin/Chuvadi.Print/Release/*.nupkg
             artifacts/bin/Chuvadi.Print.Windows/Release/*.nupkg
             artifacts/bin/Chuvadi.Print.Ipp/Release/*.nupkg
             artifacts/bin/Chuvadi.Print.Remote/Release/*.nupkg
             artifacts/bin/Chuvadi.Zip/Release/*.nupkg
+            artifacts/bin/Chuvadi.Zip.SevenZip/Release/*.nupkg
+            artifacts/bin/Chuvadi.Zip.Rar/Release/*.nupkg
             artifacts/bin/Chuvadi.Markup/Release/*.nupkg
             artifacts/bin/Chuvadi.Fonts/Release/*.nupkg
             artifacts/bin/Chuvadi.Fonts.Liberation/Release/*.nupkg
@@ -176,9 +239,12 @@ jobs:
             artifacts/bin/Chuvadi.Layout.Markup/Release/*.nupkg
             artifacts/bin/Chuvadi.OpenType/Release/*.nupkg
             artifacts/bin/Chuvadi.Text.Shaping/Release/*.nupkg
+            artifacts/bin/Chuvadi.Structured/Release/*.nupkg
+            artifacts/bin/Chuvadi.Pim/Release/*.nupkg
+            artifacts/bin/Chuvadi.Mail.Mapi/Release/*.nupkg
 
-  # D-217 item 2: the shipped libraries must survive trimming and NativeAOT. tests/Chuvadi.TrimSmoke uses Chuvadi.Zip,
-  # Chuvadi.Fonts and Chuvadi.Fonts.Liberation (add the other packages here as they get the same flags). Both publishes treat warnings as errors, and the
+  # D-217 item 2: the shipped libraries must survive trimming and NativeAOT. tests/Chuvadi.TrimSmoke calls every package its
+  # .csproj references (20 after the D-428 train; Layout and its adapters through Chuvadi.Layout.Documents). Both publishes treat warnings as errors, and the
   # published executable is run: it exits non-zero on the first wrong result. The app is not in Chuvadi.slnx, never packed.
   trim-aot:
     runs-on: ubuntu-latest
@@ -233,8 +299,8 @@ jobs:
         run: ./artifacts/r2r-smoke/Chuvadi.TrimSmoke
 
   # D-217 item 3: the shipped libraries must compile for the Android target framework. tests/Chuvadi.AndroidSmoke is a
-  # net10.0-android class library that references Chuvadi.Zip, Chuvadi.Fonts and Chuvadi.Fonts.Liberation and calls their public API (add the other
-  # packages as they are checked). Nothing is run on a device or emulator. Not in Chuvadi.slnx, never packed. It passed on
+  # net10.0-android class library that references the same packages as tests/Chuvadi.TrimSmoke and calls their public
+  # API. Nothing is run on a device or emulator. Not in Chuvadi.slnx, never packed. It passed on
   # the runner in the last six main runs, so it now blocks a merge (C1; it no longer has continue-on-error).
   android-build:
     runs-on: ubuntu-latest
@@ -253,3 +319,47 @@ jobs:
 
       - name: Build the Android smoke library (warnings are errors)
         run: dotnet build tests/Chuvadi.AndroidSmoke -c Release -p:TreatWarningsAsErrors=true
+
+  # Real third-party files, for tests only, fetched at pinned commits by tools/ci/fetch-corpora.sh and never committed
+  # (D-437, D-443): Apache POI test-data/hsmf (Apache-2.0), msoffcrypto-tool tests (MIT), rarfile test/files (ISC),
+  # commons-compress src/test/resources (Apache-2.0). Without these folders the same tests skip, so the build-and-test
+  # job never depends on them. Non-blocking for this train (continue-on-error), as Markup's M-06 job started; it is
+  # made blocking after one train of clean runs. CHUVADI_MSOFFCRYPTO_INPUTS names msoffcrypto-tool's tests folder for
+  # every reader (as Docs' drop 3 documented it; Sheets aligned in 2.3.0 revision 12).
+  third-party-corpus:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Fetch the pinned corpora (test-only, not committed)
+        run: bash tools/ci/fetch-corpora.sh "$RUNNER_TEMP/corpus"
+
+      - name: Build the test projects
+        run: |
+          dotnet build tests/Chuvadi.Internal.Tests -c Release
+          dotnet build tests/Chuvadi.Sheets.Legacy.Tests -c Release
+          dotnet build tests/Chuvadi.Mail.Mapi.Tests -c Release
+          dotnet build tests/Chuvadi.Zip.Rar.Tests -c Release
+          dotnet build tests/Chuvadi.Zip.SevenZip.Tests -c Release
+
+      - name: Real files - shared/Chuvadi.Internal (msoffcrypto-tool)
+        run: CHUVADI_MSOFFCRYPTO_INPUTS="$RUNNER_TEMP/corpus/msoffcrypto-tool/tests" dotnet test tests/Chuvadi.Internal.Tests -c Release --no-build
+
+      - name: Real files - Chuvadi.Sheets.Legacy (msoffcrypto-tool)
+        run: CHUVADI_MSOFFCRYPTO_INPUTS="$RUNNER_TEMP/corpus/msoffcrypto-tool/tests" dotnet test tests/Chuvadi.Sheets.Legacy.Tests -c Release --no-build
+
+      - name: Real files - Chuvadi.Mail.Mapi (Apache POI hsmf)
+        run: CHUVADI_POI_TEST_DATA="$RUNNER_TEMP/corpus/poi/test-data" dotnet test tests/Chuvadi.Mail.Mapi.Tests -c Release --no-build
+
+      - name: Real files - Chuvadi.Zip.Rar (rarfile)
+        run: CHUVADI_RAR_TEST_DATA="$RUNNER_TEMP/corpus/rarfile/test/files" dotnet test tests/Chuvadi.Zip.Rar.Tests -c Release --no-build
+
+      - name: Real files - Chuvadi.Zip.SevenZip (commons-compress)
+        run: CHUVADI_7Z_TEST_DATA="$RUNNER_TEMP/corpus/commons-compress/src/test/resources" dotnet test tests/Chuvadi.Zip.SevenZip.Tests -c Release --no-build

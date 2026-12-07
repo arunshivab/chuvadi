@@ -85,7 +85,7 @@ namespace Chuvadi.Print.ManualTests
                 n += Emit(job, folder, o + ".png");
             }
             var landscape = PageDimensions.FromPaper(PaperSize.A4).Swap();
-            n += Emit(new PrintJob(FakeDocument.Create(landscape)), folder, "LandscapePage-AutoRotateOff.png");
+            n += Emit(new PrintJob(FakeDocument.Create(landscape)).WithAutoRotate(false), folder, "LandscapePage-AutoRotateOff.png");
             n += Emit(new PrintJob(FakeDocument.Create(landscape)).WithAutoRotate(), folder, "LandscapePage-AutoRotateOn.png");
             return n;
         }

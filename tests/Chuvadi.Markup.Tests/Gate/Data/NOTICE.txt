@@ -35,3 +35,9 @@ Frozen test data for the Chuvadi.Markup clean-room gate.
   NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
   POSSIBILITY OF SUCH DAMAGE.
 - The "documents" set is the three bundled spec files, split at their headings.
+- D-431 refreeze (Markup 2.0.0, Audit B M-04): MarkdownWriter writes a link destination in the bare form when that is
+  safe and escapes "&" only where it would start a character reference. 4,743 expected outputs changed (4,741 writer
+  checks and the probes writer-built-tree and writer-output-limit-writer); no other output, input or case changed.
+  Each changed writer output was proved: parsing the new and the 1.2.0 Markdown gives the same HTML under H-Spec and
+  H-Default (one case, fuzz-1574 W-Alt, reviewed by hand: the definition text sits inside an unterminated HTML block
+  in both). The gate configurations start from new MarkupLimits(), the 1.2 defaults (D-429, D-431).

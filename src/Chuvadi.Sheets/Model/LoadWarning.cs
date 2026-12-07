@@ -19,8 +19,11 @@ public enum LoadWarningKind
 /// </summary>
 public sealed class LoadWarning
 {
+    // Also used by Chuvadi.Sheets.Legacy through InternalsVisibleTo (D-431); keep the signature, or release
+    // Sheets.Legacy with the change.
     internal LoadWarning(LoadWarningKind kind, string? sheetName, long count, string? reference, string message)
     {
+        if (message is null) throw new System.ArgumentNullException(nameof(message));
         Kind = kind;
         SheetName = sheetName;
         Count = count;

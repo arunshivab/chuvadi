@@ -58,12 +58,16 @@ namespace Chuvadi.Markup.Text
         /// <summary>Class of the wrapper element (null for none). Default <c>chuvadi-text</c>.</summary>
         public string? WrapperClass { get; set; } = "chuvadi-text";
 
-        /// <summary>Limits (input length, output size). Default <c>new MarkupLimits()</c>.</summary>
-        public MarkupLimits Limits { get; set; } = new MarkupLimits();
+        /// <summary>Limits (input length, output size). Default <see cref="MarkupLimits.Strict"/>, safe for untrusted input (D-429); set <c>new MarkupLimits()</c> for the larger trusted-input limits.</summary>
+        public MarkupLimits Limits { get; set; } = MarkupLimits.Strict();
     }
 
-    /// <summary>Converts plain text (TXT files, text/plain mail) to safe HTML. All text is escaped; the only markup produced is structural.</summary>
-    public static class PlainText
+    /// <summary>
+    /// Plain text (TXT files, text/plain mail): <see cref="Read(ReadOnlySpan{byte}, PlainTextReadOptions?, CancellationToken)"/>
+    /// decodes bytes to the exact text, and <see cref="ToHtml"/> converts text to safe HTML. All text is escaped; the only
+    /// markup produced is structural.
+    /// </summary>
+    public static partial class PlainText
     {
         private readonly record struct Line(int Depth, string Text, bool Flowed);
 

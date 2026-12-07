@@ -1067,8 +1067,9 @@ internal static class DocumentSerializer
 
     /// <summary>
     /// Writes run content as <c>w:t</c> segments, turning line feeds (<c>\n</c>, <c>\r\n</c>,
-    /// <c>\r</c>) into <c>w:br</c> and tab characters into <c>w:tab</c> — the elements Word
-    /// itself uses. A literal control character inside <c>w:t</c> would render as a space.
+    /// <c>\r</c>) and U+000B (vertical tab, Word's manual line break; D-429 Q16) into <c>w:br</c> and tab
+    /// characters into <c>w:tab</c> — the elements Word itself uses. XML 1.0 cannot hold U+000B, and a literal
+    /// control character inside <c>w:t</c> would render as a space.
     /// </summary>
     internal static void WriteText(XmlWriter x, string text) => WriteText(x, text, false);
 
@@ -1079,7 +1080,7 @@ internal static class DocumentSerializer
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            if (c != '\n' && c != '\r' && c != '\t') continue;
+            if (c != '\n' && c != '\r' && c != '\t' && c != '\v') continue;
             if (i > start) WriteTextSegment(x, text.Substring(start, i - start), deleted);
             if (c == '\t')
             {
@@ -1157,11 +1158,13 @@ internal static class DocumentSerializer
     private static void WriteRunPr(XmlWriter x, Run run, string? characterStyleId, PartContext? ctx)
     {
         // N4 (D-343): a caller-built run with a complex-script font and complex-script text gets w:cs, so Word uses that font.
+        // D-01 (b): with only Font set, Tamil and other complex-script text gets that font in the complex-script slot.
         bool implied = ComplexScriptText.ImpliesFlag(run.Format, run.TextContent);
+        var impliedFont = ComplexScriptText.ImpliedFont(run.Format, run.TextContent);
         if (run.FormatChange is { } change && ctx is not null)
             RunProperties.Write(x, run.Format, characterStyleId, null,
-                w => ParagraphProperties.WriteRunFormatChange(w, change, ctx.State.NextRevisionId()), implied);
-        else RunProperties.Write(x, run.Format, characterStyleId, null, null, implied);
+                w => ParagraphProperties.WriteRunFormatChange(w, change, ctx.State.NextRevisionId()), implied, impliedFont);
+        else RunProperties.Write(x, run.Format, characterStyleId, null, null, implied, impliedFont);
     }
 
     /// <summary>The instruction runs of a field: text as w:instrText, nested fields as complete fields with their cached result.</summary>
@@ -1375,6 +1378,19 @@ internal static class DocumentSerializer
 
     // ---- settings.xml (+ documentProtection) ----------------------------------------------
 
+    /// <summary>An element kept from a file (or built in Word's form): every attribute, value and order (D-437, D-441).</summary>
+    private static void WriteKeptElement(XmlWriter x, string localName,
+        IReadOnlyList<(string? Prefix, string LocalName, string NamespaceUri, string Value)> attributes)
+    {
+        x.WriteStartElement("w", localName, W);
+        foreach (var (prefix, local, ns, value) in attributes)
+        {
+            if (ns.Length == 0) x.WriteAttributeString(local, value);
+            else x.WriteAttributeString(prefix ?? x.LookupPrefix(ns), local, ns, value);
+        }
+        x.WriteEndElement();
+    }
+
     private static void WriteSettings(XmlWriter x, Document doc)
     {
         x.WriteStartDocument(standalone: true);
@@ -1384,7 +1400,8 @@ internal static class DocumentSerializer
         // documentProtection, …, defaultTabStop, autoHyphenation, consecutiveHyphenLimit, hyphenationZone, doNotHyphenateCaps, …,
         // evenAndOddHeaders, bookFoldRevPrinting, bookFoldPrinting, bookFoldPrintingSheets, …, noPunctuationKerning,
         // characterSpacingControl, …, updateFields, …, footnotePr, endnotePr, compat, …, themeFontLang, clrSchemeMapping, …,
-        // decimalSymbol, listSeparator.
+        // decimalSymbol, listSeparator. writeProtection comes first of all (D-437).
+        if (doc.WriteProtection is { } wp) WriteKeptElement(x, "writeProtection", wp.Attributes);
         if (doc.DisplayBackgroundShape) OnOffElement(x, "displayBackgroundShape");
         if (doc.EmbedTrueTypeFonts) { x.WriteStartElement("embedTrueTypeFonts", W); x.WriteEndElement(); }
         if (doc.SaveSubsetFonts) { x.WriteStartElement("saveSubsetFonts", W); x.WriteEndElement(); }
@@ -1392,33 +1409,8 @@ internal static class DocumentSerializer
         if (doc.GutterAtTop) { x.WriteStartElement("gutterAtTop", W); x.WriteEndElement(); }
         if (doc.TrackRevisions) { x.WriteStartElement("trackRevisions", W); x.WriteEndElement(); }
 
-        if (doc.IsProtected)
-        {
-            // Same iterated-SHA-512 hash family as Excel's sheet protection ([MS-OFFCRYPTO] §2.4.2.4).
-            var salt = Chuvadi.Internal.Crypto.PasswordHasher.GenerateSalt();
-            var hash = Chuvadi.Internal.Crypto.PasswordHasher.ComputeHashBase64(
-                doc.ProtectionPassword!, salt, Chuvadi.Internal.Crypto.PasswordHasher.DefaultSpinCount);
-
-            x.WriteStartElement("documentProtection", W);
-            x.WriteAttributeString("edit", W, doc.ProtectionMode switch
-            {
-                DocumentProtectionMode.ReadOnly => "readOnly",
-                DocumentProtectionMode.Comments => "comments",
-                DocumentProtectionMode.TrackedChanges => "trackedChanges",
-                DocumentProtectionMode.Forms => "forms",
-                _ => "readOnly",
-            });
-            x.WriteAttributeString("enforcement", W, "1");
-            x.WriteAttributeString("cryptProviderType", W, "rsaAES");
-            x.WriteAttributeString("cryptAlgorithmClass", W, "hash");
-            x.WriteAttributeString("cryptAlgorithmType", W, "typeAny");
-            x.WriteAttributeString("cryptAlgorithmSid", W, "14"); // SHA-512
-            x.WriteAttributeString("cryptSpinCount", W,
-                Chuvadi.Internal.Crypto.PasswordHasher.DefaultSpinCount.ToString(CultureInfo.InvariantCulture));
-            x.WriteAttributeString("hash", W, hash);
-            x.WriteAttributeString("salt", W, Convert.ToBase64String(salt));
-            x.WriteEndElement();
-        }
+        // documentProtection: exactly as the file had it, or as Protect() made it (D-441).
+        if (doc.DocumentProtection is { } dp) WriteKeptElement(x, "documentProtection", dp.Attributes);
 
         if (doc.DefaultTabStopPt is double tab)
         {
@@ -1801,9 +1793,6 @@ internal static class DocumentSerializer
         ParagraphStyle.Heading9 => "Heading9",
         _ => "Normal",
     };
-
-    private static string PtToTwips(double pt)
-        => ((int)Math.Round(pt * 20)).ToString(CultureInfo.InvariantCulture);
 
     private static XmlWriter CreateXml(Stream s)
         => XmlWriter.Create(s, new XmlWriterSettings

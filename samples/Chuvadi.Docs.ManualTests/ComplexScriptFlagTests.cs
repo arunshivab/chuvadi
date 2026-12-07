@@ -45,14 +45,16 @@ public static class ComplexScriptFlagTests
             AssertTrue(Flag(bytes, "on English") == "cs", "explicit true");
         });
 
-        Check("no complex-script font, or FontForAllScripts with English text: no flag; FontForAllScripts with Tamil text: flagged", () =>
+        Check("Font with Tamil text: flagged since 2.5.0 (D-01 b); FontForAllScripts with English text: no flag; with Tamil text: flagged", () =>
         {
             var d = new Document();
             d.AddParagraph("").Text(Tamil + " 1", new TextFormat { Font = "Latha" });
             d.AddParagraph("").Text("All scripts English", new TextFormat { FontForAllScripts = "Arial" });
             d.AddParagraph("").Text(Tamil + " 2", new TextFormat { FontForAllScripts = "Latha" });
             var bytes = Save(d);
-            AssertTrue(Flag(bytes, Tamil + " 1") == "none", "no complex-script font");
+            // 2.2.0 to 2.4.1 wrote no flag here (Font filled only the Latin slots); D-01 (b) writes the font to the
+            // complex-script slot as well, and the flag with it.
+            AssertTrue(Flag(bytes, Tamil + " 1") == "cs", "Font with Tamil text (D-01 b)");
             AssertTrue(Flag(bytes, "All scripts English") == "none", "FontForAllScripts, English");
             AssertTrue(Flag(bytes, Tamil + " 2") == "cs", "FontForAllScripts, Tamil");
         });

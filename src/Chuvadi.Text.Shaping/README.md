@@ -3,9 +3,10 @@
 The clean-room OpenType shaper (D-52, decisions D-74 to D-81). Depends only on Chuvadi.OpenType.
 Tag: `text-shaping-vX.Y.Z`.
 
-Status: phase 1 of design note v1 (unreleased 0.1.0; tag `text-shaping-v0.1.0` only after the gate passes,
-D-206 P13(a)). The phase 1 engine shapes Latin and every other non-Indic script with GSUB and GPOS (D-319 E1);
-the nine Indic scripts still map characters to glyphs with their default advances until phases 2 and 3 (plan
+Status: phase 2 of design note v1 (unreleased 0.1.0; tag `text-shaping-v0.1.0` only after the gate passes,
+D-206 P13(a)). The default engine shapes Latin and every other non-Indic script with GSUB and GPOS (phase 1, D-319
+E1); the Indic engine shapes Devanagari, Gujarati, Gurmukhi, Bengali and Odia (phase 2, D-386). Tamil, Telugu,
+Kannada and Malayalam still map characters to glyphs with their default advances until phase 3 (plan
 P2(b): 1 views + engine + Latin, 2 north Indic, 3 south Indic, 4 words to 100%, 5 helpers, 6 hardening,
 7 hand-over). The helpers H1–H4 and H6 are approved (D-155) and come in phase 5.
 
@@ -25,10 +26,28 @@ When the font lacks a glyph (D-354): a space character takes the space glyph wit
 (en, em, thin, hair and so on); in a font with no GPOS table, a combining mark is drawn as .notdef with zero
 advance, centred on its base and stacked by its combining class. Neither applies when the font has the glyph.
 
+## The Indic engine (phase 2)
+
+For Devanagari, Gujarati, Gurmukhi, Bengali and Odia, built from the Microsoft script development specs, the Unicode
+Standard chapter 12 and black-box statements (trace R-TS-0043 to R-TS-0078). In order: the default engine's first
+steps (clusters, normalisation, character map); the two-part matras split; syllables found; a dotted circle (U+25CC,
+when the font has it) inserted as the base of marks that have none; base and reph found, with the consonant forms the
+font gives (read from its rphf, half, pref, blwf and pstf features, once per font); initial reordering by position;
+GSUB in the spec's stages (locl and ccmp, then the basic forms one feature at a time, then final reordering of the
+reph and pre-base matras, then the presentation forms, then the other features); then GPOS as on the default path.
+The model follows the script tag GSUB chose: dev2-style tags the new model, deva-style tags the old one.
+
+Clusters start as on the default path and merge only where glyphs combine into a ligature or move past each other, so
+a reordered syllable is one cluster and an unchanged one keeps its character clusters. The basic and presentation
+forms (nukt, akhn, rphf, rkrf, pref, blwf, abvf, half, pstf, vatu, cjct, init, pres, abvs, blws, psts, haln) are
+always on for these scripts; a setting of 0 for them is ignored (C4).
+
 ## API (approved shape A3, core part)
 
 - `ShapingFont.Get(OpenTypeFont)`: one shaping font per font, cached; safe to share between threads.
-- `ShapeOptions`: `Script` (ISO 15924), `Language` (OpenType language system), `Direction`
+- `ShapeOptions`: `Script` (ISO 15924; the default, `Script.Detect`, takes the script of the run's first letter, or
+  Latin when the run has none), `Language` (OpenType language system; `Language.FromBcp47("mr-IN")` gives
+  the system for a BCP 47 tag, or the default where the registry has no single answer), `Direction`
   (right-to-left refused until D-57d), `Features` (tag, value, UTF-16 range), `UseDefaultFeatures`.
 - `TextShaper.Shape(font, text, start, length, options, GlyphBuffer)`: shapes the run [start, start+length)
   of `text`; the rest of `text` is context. Plus overloads for the whole text and an allocating
@@ -42,13 +61,15 @@ advance, centred on its base and stacked by its combining class. Neither applies
 - `ShapingLimits` (`ShapeOptions.Limits`): `MaxNestingDepth` (16), `MaxOperationsPerGlyph` (64) and
   `MinOperations` (16,384) bound the work a broken or hostile font can cause (D-319 E12).
 
-Not yet in the API: `Language.FromBcp47` (phase 2, P12(a)) and the helpers (phase 5).
+Not yet in the API: the helpers (phase 5).
 
 `IsTrimmable` and `IsAotCompatible` are set (D-217).
 
 ## Unicode data
 
-Own tables generated from the pinned UCD 18.0.0 by `tools/Chuvadi.Text.Shaping.UcdGen` (S7). The
+Own tables generated from the pinned UCD 18.0.0 by `tools/Chuvadi.Text.Shaping.UcdGen` (S7). The language table
+behind `Language.FromBcp47` (about 9 KB) is generated from the OpenType language tag registry and the ISO 639-2 code
+list by `tools/Chuvadi.Text.Shaping.LangGen`. The
 Unicode License v3 notice ships in the package as `UnicodeLicense.txt`. Normalisation (NFC/NFD) is our
 own, checked against the whole of NormalizationTest.txt, so results don't depend on the operating
 system or the .NET runtime.

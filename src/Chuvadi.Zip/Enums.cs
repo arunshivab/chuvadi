@@ -111,4 +111,14 @@ public enum ZipLimit
     BufferedBytes,
     /// <summary>The archive would require Zip64 but Zip64 is disabled.</summary>
     Zip64Required,
+    /// <summary>Uncompressed/compressed ratio summed over all entries read from one reader (since 1.1.0).</summary>
+    TotalCompressionRatio,
+    /// <summary>Size of the dictionary window an LZMA stream needs (since 1.1.0).</summary>
+    DictionaryBytes,
+    /// <summary>Size of an extended-header record block of a tar entry (pax or GNU long name) (since 1.1.0).</summary>
+    ExtendedHeaderBytes,
+    /// <summary>Number of concatenated members in a gzip stream (since 1.1.0).</summary>
+    MemberCount,
+    /// <summary>Size of one gzip header field (extra field, name or comment) (since 1.1.0).</summary>
+    HeaderFieldBytes,
 }

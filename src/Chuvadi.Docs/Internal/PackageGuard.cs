@@ -148,6 +148,13 @@ internal static class PackageGuard
         {
             throw new DocxSecurityLimitException(DocxLimit.SpinCount, ex.Actual, ex.Allowed);
         }
+        catch (InvalidDataException ex) when (PackageEncryption.IsNotSupported(ex))
+        {
+            // S3 (Slides review, D-436): Standard (Office 2007) or extensible encryption, a cipher or hash outside the
+            // supported set, or a certificate-only key. The same type and wording as Chuvadi.Docs.Legacy for .doc,
+            // the type callers already catch for encryption problems. Before 2.5.0 most of these said "Incorrect password".
+            throw new DocxPasswordRequiredException("The document's encryption is not supported: " + ex.Message, ex);
+        }
         catch (PackagePasswordException) when (ct.IsCancellationRequested)
         {
             // A cancel is not a password problem.

@@ -1,0 +1,2 @@
+# Fixture files must stay byte-exact (SHA256.tsv): files saved by Excel and LibreOffice, CSVs with CRLF or a BOM.
+* -text

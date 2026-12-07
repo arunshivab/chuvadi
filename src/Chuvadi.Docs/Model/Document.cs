@@ -81,11 +81,27 @@ public sealed partial class Document
     /// fonts and colours that <see cref="ThemeFont"/> / <see cref="ThemeColor"/> references
     /// resolve against. Carried through unchanged from a loaded document so theme-based
     /// formatting survives load → save; null for new documents (none is written).
+    /// <para>Bytes you set must be well-formed XML whose root is <c>a:theme</c> in the DrawingML namespace
+    /// (<c>http://schemas.openxmlformats.org/drawingml/2006/main</c>); anything else throws
+    /// <see cref="ArgumentException"/> at the setter, so no file Word refuses is written (2.5.0, D-13). Null is allowed.
+    /// A loaded document's theme is kept exactly as the file has it and is not checked.</para>
     /// </summary>
     public byte[]? ThemeXml
     {
         get => _themeXml;
-        set { _themeXml = value; _theme = null; }
+        set
+        {
+            if (value is not null) Internal.ValueChecks.ThemePart(value, nameof(ThemeXml));
+            _themeXml = value;
+            _theme = null;
+        }
+    }
+
+    /// <summary>Sets the theme from a file, unchecked: a loaded document keeps its theme exactly (data integrity, D-13).</summary>
+    internal void SetThemeXmlFromFile(byte[]? value)
+    {
+        _themeXml = value;
+        _theme = null;
     }
 
     private byte[]? _themeXml;
@@ -524,11 +540,13 @@ public sealed partial class Document
     /// <summary>Which colour-scheme slot each logical theme colour uses (<c>w:clrSchemeMapping</c>); used by <see cref="GetThemeColorHex(ThemeColor, byte?, byte?)"/>.</summary>
     public ColorSchemeMapping ColorSchemeMapping { get; } = new();
 
+    private string? _decimalSymbolV;
     /// <summary>The decimal symbol fields use to compute and format numbers (<c>w:decimalSymbol</c>). Null = not stated.</summary>
-    public string? DecimalSymbol { get; set; }
+    public string? DecimalSymbol { get => _decimalSymbolV; set => _decimalSymbolV = Internal.ValueChecks.Text(value, nameof(DecimalSymbol)); }
 
+    private string? _listSeparatorV;
     /// <summary>The list separator fields use between arguments (<c>w:listSeparator</c>). Null = not stated.</summary>
-    public string? ListSeparator { get; set; }
+    public string? ListSeparator { get => _listSeparatorV; set => _listSeparatorV = Internal.ValueChecks.Text(value, nameof(ListSeparator)); }
 
     /// <summary>
     /// The optional parts <see cref="Load(Stream, string?)"/> could not use and left out (D-310, Layout's B11): a header,
@@ -560,9 +578,6 @@ public sealed partial class Document
         }
     }
 
-    internal bool IsProtected { get; private set; }
-    internal string? ProtectionPassword { get; private set; }
-    internal DocumentProtectionMode ProtectionMode { get; private set; }
 
     /// <summary>Document blocks in order. Items are <see cref="Paragraph"/> or <see cref="DocTable"/>.</summary>
     public IReadOnlyList<object> Blocks => _blocks;
@@ -662,18 +677,103 @@ public sealed partial class Document
     }
 
     /// <summary>
-    /// Applies "restrict editing" protection. COOPERATIVE locking only — content stays
-    /// readable; use <see cref="EncryptionOptions"/> for confidentiality. The password is
-    /// hashed (iterated SHA-512), never stored in plaintext.
+    /// Applies Word's "restrict editing" protection. COOPERATIVE locking only: content stays readable, and
+    /// Chuvadi.Docs does not enforce it; use <see cref="EncryptionOptions"/> for confidentiality. The password is stored
+    /// as Word stores it (2.5.0, D-441): Word's legacy password key, bytes reversed, as hex, then iterated SHA-512
+    /// (100,000 rounds) with a random 16-byte salt (ECMA-376 Part 1, §17.15.1.29). Before 2.5.0 the plain password was
+    /// hashed, which Word does not accept. Replaces any protection the document had.
     /// </summary>
     public Document Protect(string password, DocumentProtectionMode mode = DocumentProtectionMode.ReadOnly)
     {
         if (string.IsNullOrEmpty(password)) throw new ArgumentException("Password required.", nameof(password));
-        IsProtected = true;
-        ProtectionPassword = password;
-        ProtectionMode = mode;
+        Internal.ValueChecks.Text(password, nameof(password));
+        DocumentProtection = Model.DocumentProtection.Create(password, mode, Chuvadi.Internal.Crypto.PasswordHasher.DefaultSpinCount);
         return this;
     }
+
+    /// <summary>
+    /// Word's "restrict editing" (2.5.0, D-441), or null when the document has none. A loaded document keeps it exactly
+    /// as the file has it; see <see cref="Model.DocumentProtection"/>.
+    /// </summary>
+    public DocumentProtection? DocumentProtection { get; private set; }
+
+    /// <summary>
+    /// True when <paramref name="password"/> lifts the document's "restrict editing" (2.5.0, D-441), checked as Word checks
+    /// it (through Word's legacy password key). A password Chuvadi.Docs 2.4 or earlier set is accepted too. The hash's
+    /// iteration count is bounded by <paramref name="maxSpinCount"/> (null: no bound), since a file chooses it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The document has no restrict-editing password.</exception>
+    /// <exception cref="NotSupportedException">The stored hash uses an algorithm .NET does not provide (MD2, MD4, RIPEMD).</exception>
+    /// <exception cref="DocxSecurityLimitException">The stored iteration count is above <paramref name="maxSpinCount"/>.</exception>
+    public bool CheckDocumentProtection(string password, int? maxSpinCount = DocxReaderOptions.DefaultMaxSpinCount)
+    {
+        if (password is null) throw new ArgumentNullException(nameof(password));
+        if (DocumentProtection is not { } dp) throw new InvalidOperationException("The document has no restrict-editing password.");
+        return dp.Check(password, maxSpinCount);
+    }
+
+    /// <summary>Removes "restrict editing" (2.5.0, D-441).</summary>
+    public Document RemoveDocumentProtection()
+    {
+        DocumentProtection = null;
+        return this;
+    }
+
+    /// <summary>The element exactly as a file has it (the loader).</summary>
+    internal void SetDocumentProtectionFromFile(DocumentProtection? value) => DocumentProtection = value;
+
+    /// <summary>
+    /// Word's "password to modify" and "read-only recommended" (2.5.0, D-437), or null when the document has neither.
+    /// A loaded document keeps it exactly as the file has it; see <see cref="Model.WriteProtection"/>.
+    /// </summary>
+    public WriteProtection? WriteProtection { get; private set; }
+
+    /// <summary>
+    /// Sets Word's "password to modify" (Word asks for it before allowing edits, and otherwise opens the document
+    /// read-only) and, with <paramref name="readOnlyRecommended"/>, "read-only recommended" (2.5.0, D-437; names as in
+    /// Chuvadi.Sheets, D-440). The password is stored as Word stores it: iterated SHA-512 (100,000 rounds) of the password
+    /// with a random 16-byte salt, never in plain text. A null <paramref name="password"/> with
+    /// <paramref name="readOnlyRecommended"/> sets "read-only recommended" alone.
+    /// <para>This is cooperative, like <see cref="Protect"/>: anyone can read the file. Use <see cref="EncryptionOptions"/>
+    /// for a password to open.</para>
+    /// </summary>
+    /// <exception cref="ArgumentException">The password is empty, or it is null and <paramref name="readOnlyRecommended"/> is false
+    /// (use <see cref="RemoveWriteProtection"/>).</exception>
+    public Document SetWriteProtection(string? password, bool readOnlyRecommended = false)
+    {
+        if (password is not null && password.Length == 0) throw new ArgumentException("The password to modify is empty; pass null for none.", nameof(password));
+        if (password is null && !readOnlyRecommended)
+            throw new ArgumentException("Neither a password nor read-only recommended: call RemoveWriteProtection to remove it.", nameof(password));
+        if (password is not null) Internal.ValueChecks.Text(password, nameof(password));
+        WriteProtection = Model.WriteProtection.Create(password, readOnlyRecommended, Chuvadi.Internal.Crypto.PasswordHasher.DefaultSpinCount);
+        return this;
+    }
+
+    /// <summary>Removes the password to modify and read-only recommended (2.5.0, D-437).</summary>
+    public Document RemoveWriteProtection()
+    {
+        WriteProtection = null;
+        return this;
+    }
+
+    /// <summary>
+    /// True when <paramref name="password"/> is the document's password to modify (2.5.0, D-437; named as in
+    /// Chuvadi.Sheets, D-440), checked against the stored hash as Word checks it; works for documents Word saved and for
+    /// <see cref="SetWriteProtection"/>. The hash's iteration count is bounded by <paramref name="maxSpinCount"/>
+    /// (null: no bound), since a file chooses it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The document has no password to modify.</exception>
+    /// <exception cref="NotSupportedException">The stored hash uses an algorithm .NET does not provide (MD2, MD4, RIPEMD).</exception>
+    /// <exception cref="DocxSecurityLimitException">The stored iteration count is above <paramref name="maxSpinCount"/>.</exception>
+    public bool CheckWriteProtection(string password, int? maxSpinCount = DocxReaderOptions.DefaultMaxSpinCount)
+    {
+        if (password is null) throw new ArgumentNullException(nameof(password));
+        if (WriteProtection is not { } wp) throw new InvalidOperationException("The document has no password to modify.");
+        return wp.Check(password, maxSpinCount);
+    }
+
+    /// <summary>The element exactly as a file has it (the loader).</summary>
+    internal void SetWriteProtectionFromFile(WriteProtection? value) => WriteProtection = value;
 
     // ---- Saving ---------------------------------------------------------------------
 

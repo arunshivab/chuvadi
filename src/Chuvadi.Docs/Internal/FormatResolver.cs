@@ -174,6 +174,7 @@ internal static class FormatResolver
     /// <summary>Effective table format: table style chain (root first), then the table's direct format. Borders/margins merge per side.</summary>
     public static TableFormat ResolveTable(Document doc, DocTable t)
     {
+        using var fileValues = ValueChecks.FromFile(); // colours from the file (or already in the model) are kept as they are (D-03)
         var result = new TableFormat();
         TableBorders? borders = null;
         CellMargins? margins = null;
@@ -374,6 +375,7 @@ internal static class FormatResolver
 
     private static RunBag ChainRunBag(Document doc, string? styleId, StyleType type)
     {
+        using var fileValues = ValueChecks.FromFile(); // colours from the file (or already in the model) are kept as they are (D-03)
         var bag = new RunBag();
         foreach (var s in Chain(doc, styleId, type)) bag.Overlay(RunBag.From(s.RunFormat));
         return bag;
@@ -400,6 +402,7 @@ internal static class FormatResolver
         /// <summary>A level's values, with the writer's own complex-script mirroring applied so what is resolved is what Word reads.</summary>
         public static RunBag From(TextFormat? f)
         {
+            using var fileValues = ValueChecks.FromFile(); // colours from the file (or already in the model) are kept as they are (D-03)
             var b = new RunBag();
             if (f is null) return b;
             bool mirror = f.MirrorToComplexScript;
@@ -481,6 +484,7 @@ internal static class FormatResolver
 
         public TextFormat ToFormat()
         {
+            using var fileValues = ValueChecks.FromFile(); // colours from the file (or already in the model) are kept as they are (D-03)
             var off = RunToggles.None;
             if (Bold == false) off |= RunToggles.Bold;
             if (Italic == false) off |= RunToggles.Italic;

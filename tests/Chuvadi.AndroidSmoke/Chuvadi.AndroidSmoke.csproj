@@ -23,6 +23,19 @@
     <ProjectReference Include="..\..\src\Chuvadi.Print.Ipp\Chuvadi.Print.Ipp.csproj" />
     <ProjectReference Include="..\..\src\Chuvadi.Print.Remote\Chuvadi.Print.Remote.csproj" />
     <ProjectReference Include="..\..\src\Chuvadi.Print.Windows\Chuvadi.Print.Windows.csproj" />
+    <ProjectReference Include="..\..\src\Chuvadi.Zip.SevenZip\Chuvadi.Zip.SevenZip.csproj" />
+    <ProjectReference Include="..\..\src\Chuvadi.Zip.Rar\Chuvadi.Zip.Rar.csproj" />
+    <ProjectReference Include="..\..\src\Chuvadi.Pim\Chuvadi.Pim.csproj" />
+    <ProjectReference Include="..\..\src\Chuvadi.Structured\Chuvadi.Structured.csproj" />
+    <ProjectReference Include="..\..\src\Chuvadi.Layout.Documents\Chuvadi.Layout.Documents.csproj" />
+    <ProjectReference Include="..\..\src\Chuvadi.Sheets\Chuvadi.Sheets.csproj" />
+    <ProjectReference Include="..\..\src\Chuvadi.Sheets.Legacy\Chuvadi.Sheets.Legacy.csproj" />
+    <ProjectReference Include="..\..\src\Chuvadi.Slides\Chuvadi.Slides.csproj" />
+    <ProjectReference Include="..\..\src\Chuvadi.Slides.Legacy\Chuvadi.Slides.Legacy.csproj" />
+    <ProjectReference Include="..\..\src\Chuvadi.Docs\Chuvadi.Docs.csproj" />
+    <ProjectReference Include="..\..\src\Chuvadi.Docs.Legacy\Chuvadi.Docs.Legacy.csproj" />
+    <ProjectReference Include="..\..\src\Chuvadi.Mail.Mapi\Chuvadi.Mail.Mapi.csproj" />
+    <ProjectReference Include="..\..\src\Chuvadi.Markup\Chuvadi.Markup.csproj" />
   </ItemGroup>
 
 </Project>

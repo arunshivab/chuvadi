@@ -401,14 +401,14 @@ namespace Chuvadi.Markup.Sanitization
                     return true;
                 }
                 case "id":
-                    a.Value = PrefixId(a.Value);
+                    a.Value = PrefixId(a.Value, el, "id");
                     return a.Value.Length > 0;
                 case "name" when el is "a" or "map" or "img":
-                    a.Value = PrefixId(a.Value);
+                    a.Value = PrefixId(a.Value, el, "name");
                     return true;
                 case "usemap":
                     if (!a.Value.StartsWith('#')) return false;
-                    a.Value = "#" + PrefixId(a.Value.Substring(1));
+                    a.Value = "#" + PrefixId(a.Value.Substring(1), el, "usemap");
                     return true;
                 case "href" when el is "a" or "area":
                     return SanitizeLink(e, a);
@@ -438,7 +438,7 @@ namespace Chuvadi.Markup.Sanitization
             }
             if (s_idRefAttributes.Contains(a.Name))
             {
-                a.Value = PrefixIdList(a.Value);
+                a.Value = PrefixIdList(a.Value, el, a.Name);
                 return true;
             }
             return true;
@@ -453,15 +453,15 @@ namespace Chuvadi.Markup.Sanitization
                 bool navigable = hasHref && !(e.GetAttribute("href") ?? string.Empty).StartsWith('#');
                 if (navigable && _p.LinksOpenInNewWindow && _p.Links != LinkHandling.Rewrite)
                 {
-                    e.SetAttribute("target", "_blank");
-                    e.SetAttribute("rel", "noopener noreferrer");
+                    Force(e, "target", "_blank");
+                    Force(e, "rel", "noopener noreferrer");
                 }
                 else
                 {
                     if (e.HasAttribute("target") && !navigable) e.RemoveAttribute("target");
                     if (navigable && e.GetAttribute("target") is { } t && !t.Equals("_blank", StringComparison.OrdinalIgnoreCase) && !t.Equals("_self", StringComparison.OrdinalIgnoreCase))
                         e.RemoveAttribute("target");
-                    if (e.GetAttribute("target") is not null) e.SetAttribute("rel", "noopener noreferrer");
+                    if (e.GetAttribute("target") is not null) Force(e, "rel", "noopener noreferrer");
                 }
             }
             else if (el == "img" && e.GetAttribute("srcset") is not null)
@@ -475,7 +475,7 @@ namespace Chuvadi.Markup.Sanitization
             string u = UrlUtil.Normalize(a.Value);
             if (u.StartsWith('#'))
             {
-                a.Value = "#" + PrefixId(u.Substring(1));
+                a.Value = "#" + PrefixId(u.Substring(1), e.LocalName, "href");
                 return true;
             }
             if (_verification && _p.Links == LinkHandling.Rewrite && _p.InertLinkAttribute is not null && e.HasAttribute(_p.InertLinkAttribute))
@@ -543,7 +543,7 @@ namespace Chuvadi.Markup.Sanitization
             if (u.StartsWith('#'))
             {
                 // local fragment reference (SVG paint servers, filters)
-                return element is "style" or "svg-attr" ? "#" + PrefixId(u.Substring(1)) : null;
+                return element is "style" or "svg-attr" ? "#" + PrefixId(u.Substring(1), element, attribute) : null;
             }
             if (UrlUtil.TryParseData(u, out string mime, out long size))
             {
@@ -603,19 +603,45 @@ namespace Chuvadi.Markup.Sanitization
                 _blocked.Add(new BlockedResource(Short(url), kind, element, attribute));
         }
 
-        private string PrefixId(string id)
+        // Audit B M-03 (D-431): every prefixed id is reported as RewroteAttribute (element, attribute, original value).
+        private string PrefixId(string id, string element, string? attribute)
+        {
+            string? prefix = _p.IdPrefix;
+            if (string.IsNullOrEmpty(prefix) || id.Length == 0 || id.StartsWith(prefix, StringComparison.Ordinal)) return id;
+            Record(SanitizerActionKind.RewroteAttribute, element, attribute, Short(id));
+            return prefix + id;
+        }
+
+        private string PrefixIdList(string list, string element, string attribute)
+        {
+            if (string.IsNullOrEmpty(_p.IdPrefix)) return list;
+            var parts = list.Split(new[] { ' ', '\t', '\n', '\f', '\r' }, StringSplitOptions.RemoveEmptyEntries);
+            bool changed = false;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string p = PrefixIdQuiet(parts[i]);
+                if (!ReferenceEquals(p, parts[i])) changed = true;
+                parts[i] = p;
+            }
+            string result = string.Join(" ", parts);
+            if (changed) Record(SanitizerActionKind.RewroteAttribute, element, attribute, Short(list));
+            return result;
+        }
+
+        private string PrefixIdQuiet(string id)
         {
             string? prefix = _p.IdPrefix;
             if (string.IsNullOrEmpty(prefix) || id.Length == 0 || id.StartsWith(prefix, StringComparison.Ordinal)) return id;
             return prefix + id;
         }
 
-        private string PrefixIdList(string list)
+        /// <summary>Sets an attribute the policy forces (link target and rel), reporting it when the value changes.</summary>
+        private void Force(HtmlElement e, string attribute, string value)
         {
-            if (string.IsNullOrEmpty(_p.IdPrefix)) return list;
-            var parts = list.Split(new[] { ' ', '\t', '\n', '\f', '\r' }, StringSplitOptions.RemoveEmptyEntries);
-            for (int i = 0; i < parts.Length; i++) parts[i] = PrefixId(parts[i]);
-            return string.Join(" ", parts);
+            string? old = e.GetAttribute(attribute);
+            if (string.Equals(old, value, StringComparison.Ordinal)) return;
+            e.SetAttribute(attribute, value);
+            Record(SanitizerActionKind.RewroteAttribute, e.LocalName, attribute, old is null ? null : Short(old));
         }
 
         // ---------------- SVG / MathML ----------------
@@ -639,7 +665,7 @@ namespace Chuvadi.Markup.Sanitization
                     string u = UrlUtil.Normalize(a.Value);
                     if (u.StartsWith('#'))
                     {
-                        a.Value = "#" + PrefixId(u.Substring(1));
+                        a.Value = "#" + PrefixId(u.Substring(1), e.LocalName, name);
                         keep = e.LocalName is "use" or "textPath" or "linearGradient" or "radialGradient" or "pattern" or "filter" or "feImage";
                     }
                     else if (e.LocalName == "image")
@@ -664,7 +690,7 @@ namespace Chuvadi.Markup.Sanitization
                 }
                 else if (name == "id")
                 {
-                    a.Value = PrefixId(a.Value);
+                    a.Value = PrefixId(a.Value, e.LocalName, "id");
                     keep = a.Value.Length > 0;
                 }
                 else if (svg && name == "font-family")

@@ -314,7 +314,9 @@ public class IppMappingTests
     {
         var s = new PrintSettings { Alignment = ContentAlignment.TopLeft, Margins = Margins.Wide, AutoRotate = true, Scale = ScaleMode.Custom, Pages = PageSelection.Odd };
         var (job, approx) = Ticket(s);
-        Assert.Equal(5, approx.Count);
+        // Alignment, margins, scale and the page count; AutoRotate is no longer one (D-436).
+        Assert.Equal(4, approx.Count);
+        Assert.DoesNotContain(approx, a => a.Contains("auto-rotate"));
         Assert.Contains(approx, a => a.Contains("needs the page count"));
         Assert.Null(job["page-ranges"]);
         Assert.Equal("fit", job["print-scaling"]!.Value.AsString());
@@ -331,7 +333,9 @@ public class IppMappingTests
         // The fake printer lists 3 to 6 but not "none" (7): the attribute is left out instead of forcing portrait.
         var (omitted, approx) = Ticket(new PrintSettings { AutoRotate = true });
         Assert.Null(omitted["orientation-requested"]);
-        Assert.Contains(approx, a => a == "auto-rotate is chosen by the printer");
+        Assert.Empty(approx); // D-436: the default job carries no note at all
+        // The default settings now do the same (AutoRotate is on by default).
+        Assert.Null(Ticket(new PrintSettings()).Job["orientation-requested"]);
 
         // A printer that lists 7 gets 7.
         IppPrinterCapabilities withNone = Caps(g => g.Set("orientation-requested-supported",
@@ -352,7 +356,7 @@ public class IppMappingTests
             IppValue.Enum(3), IppValue.Enum(4), IppValue.Enum(5), IppValue.Enum(6), IppValue.Enum(7)));
 
         // AutoRotate off: portrait is sent as 3, even when the printer lists 7.
-        Assert.Equal(3, Ticket(new PrintSettings(), withNone).Job["orientation-requested"]!.Value.AsInteger());
+        Assert.Equal(3, Ticket(new PrintSettings { AutoRotate = false }, withNone).Job["orientation-requested"]!.Value.AsInteger());
 
         // AutoRotate on with an orientation other than portrait: that orientation is still sent.
         Assert.Equal(4, Ticket(new PrintSettings { AutoRotate = true, Orientation = PageOrientation.Landscape }, withNone)
@@ -382,7 +386,8 @@ public class IppMappingTests
         Assert.True(result.Status == PrintJobStatus.Printed, result.Error);
         var (request, _) = Assert.Single(printer.PrintJobs);
         Assert.Null(request.Group(IppTag.JobAttributes)!["orientation-requested"]);
-        Assert.Contains(target.LastApproximations, a => a == "auto-rotate is chosen by the printer");
+        // D-436: not an approximation any more; the printer turning the page is what AutoRotate asks for.
+        Assert.DoesNotContain(target.LastApproximations, a => a.Contains("auto-rotate"));
     }
 
     [Fact]
@@ -667,7 +672,10 @@ public class IppPrintingTests
             .SubmitTo(target);
 
         Assert.True(result.Status == PrintJobStatus.Printed, result.Error);
-        Assert.Equal(0, result.PagesPrinted); // no rasteriser: page count unknown
+        Assert.Null(result.PagesPrinted); // no rasteriser: page count not known, so not reported as 0 (D-451)
+        Assert.Null(result.ImpressionsPrinted);
+        Assert.Null(result.SheetsPrinted);
+        Assert.Null(Assert.Single(sink.Events).PageCount);
         var (request, document) = Assert.Single(printer.PrintJobs);
         Assert.Equal(pdf, document);
         Assert.Equal("application/pdf", request.Group(IppTag.OperationAttributes)!["document-format"]!.Value.AsString());

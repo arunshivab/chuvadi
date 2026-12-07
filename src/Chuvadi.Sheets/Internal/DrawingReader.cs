@@ -41,8 +41,8 @@ internal static class DrawingReader
 
         XDocument doc;
         using (var s = book.OpenPartLimited(drawingUri))
-        using (var x = XmlReader.Create(s, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, CloseInput = false }))
-            doc = XDocument.Load(new DepthLimitedXmlReader(x, drawingUri));   // 2.2.1: XLinq trees cost depth squared
+        using (var x = XmlTreeBudget.Open(s, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, CloseInput = false }, drawingUri, book.TreeBudget))
+            doc = XDocument.Load(new DepthLimitedXmlReader(x, drawingUri, book.TreeBudget));   // 2.2.1: XLinq trees cost depth squared
         StrictOoxml.Normalize(doc);
         var root = doc.Root;
         if (root is null) return result;

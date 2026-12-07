@@ -35,12 +35,24 @@ in [PRINTING-REPORTS.md](PRINTING-REPORTS.md).
 | `Orientation` | `Portrait`, `Landscape`, `ReversePortrait`, `ReverseLandscape` |
 | `Scale` | `FitToPage`, `ActualSize`, `ShrinkToFit`, `FitToWidth`, `FitToHeight`, `Custom` (+ `CustomScalePercent`) |
 | `Alignment` | `ContentAlignment.Center` and the other eight (`TopLeft` … `BottomRight`) |
-| `Margins` | `Margins.Default` (0.5 in); `None`, `Narrow`, `Wide`, `Uniform`, `FromMillimetres`, `FromInches` |
-| `AutoRotate` | false: when true, a page whose orientation differs from the printable area is turned 90° |
+| `Margins` | `Margins.None` (the printer's own edge, since 1.0.0-rc.7); `Default` (0.5 in), `Narrow`, `Wide`, `Uniform`, `FromMillimetres`, `FromInches` |
+| `AutoRotate` | true (since 1.0.0-rc.7): a page whose orientation differs from the printable area is turned 90°; false leaves it as it is |
 | `Silent` | false: no dialogs |
 | `PrinterDefaults` | `PrinterDefault.None`; any of `Paper`, `Duplex`, `Color`, `Copies` combined with `\|` (since 1.0.0-rc.4) |
 
 `PrintSettings.Clone()` gives an independent copy.
+
+**The defaults print like a PDF viewer's "Fit" (1.0.0-rc.7, D-436, Audit B P-01 and P-02).** An A4 page on A4 paper
+fills the sheet up to the printer's own unprintable edge: 100 % on a PDF, XPS or image file, about 95 to 97 % on a
+printer with a 4 to 6 mm edge. A landscape page on portrait paper is turned and does the same.
+- On each edge the layout uses the larger of `Margins` and the printer's hard margin (`HardMargins` in the target's
+  capabilities), so `Margins.None` means "only what the printer can't print".
+- Until 1.0.0-rc.7 the defaults were `Margins.Default` (0.5 inch) and `AutoRotate` false, which printed A4 on A4 at
+  87.9 % and a landscape page on portrait paper unturned at 62 %. **Set them explicitly to keep that:**
+  `job.WithMargins(Margins.Default).WithAutoRotate(false)`. Settings set explicitly print exactly as before.
+- Spool files written by earlier versions keep their own values: every version records the margins, and a
+  version 1 envelope, which has no AutoRotate field, reads as AutoRotate off.
+- `Margins.Default` keeps its name and value (0.5 inch) so existing code compiles; it is no longer the default.
 
 `PageSelection.Range` checks its text at once, so a bad range fails fast, and keeps it as intervals (1.0.0-rc.6): a
 range such as "1-2147483647", typed by a user or read from a spool, costs nothing, and `Resolve(pageCount)` lists at
@@ -123,8 +135,35 @@ PrintResult sent = job.SubmitTo(documentTarget);     // the PDF itself to an IDo
   `WithCopyHandling` (`Auto`, `Target`, `Software`), `WithMonochrome` / `WithMonochromeThreshold`
   (`Threshold`, `OrderedDither`, `ErrorDiffusion`), `WithMarginReference`, `WithAnnotations`, `WithFormFields`,
   `WithAntiAlias`, `WithProgress`, `WithThrowOnFailure`, `WithJobId`.
+- **The counts in `PrintResult` are what was really sent, or `null` when that is not known** (1.0.0-rc.8, D-451).
+  `PagesPrinted` (distinct document pages), `ImpressionsPrinted` (sides carrying a page, software copies included,
+  blanks not) and `SheetsPrinted` (physical sheets; copies the printer makes itself not counted) are `int?`. 0 always
+  means nothing was sent, never "don't know". By route:
+
+  | Route | Pages | Impressions | Sheets |
+  |---|---|---|---|
+  | Raster (`PrintTo`: GDI, PWG Raster, image files) | exact | exact | exact |
+  | Windows queue, vector (`WindowsXpsPrinterTarget`) | exact | exact | exact |
+  | IPP / CUPS as-is (`IppDocumentTarget`) | the selected pages when the page count is known (a rasteriser is set) and the printer honours page-ranges; otherwise `null` | `null` | `null` |
+  | Raw (`RawSocketTarget`, `WindowsRawPrinterTarget`) | the whole document's pages when known (raw ignores the page selection); otherwise `null` | `null` | `null` |
+  | A job that fails or is cancelled before reaching the printer | 0 | 0 | 0 |
+  | A job that fails inside a document target | what the target reported before failing, else `null` | | |
+
+  The audit event's `PageCount` is the same as `PagesPrinted` (`FileAuditSink` leaves the column empty for `null`).
+  An `IDocumentTarget` of your own reports what it sent with `submission.ReportPrinted(pages, impressions, sheets)`;
+  one that does not report leaves the selected pages when the job counted them, and `null` otherwise.
 - **Failures and cancellation are reported in the `PrintResult`** (`Status`, `PagesPrinted`,
-  `ImpressionsPrinted`, `SheetsPrinted`, `Error`). They are only thrown when `ThrowOnFailure` is set.
+  `ImpressionsPrinted`, `SheetsPrinted`, `Error`). They are only thrown when `ThrowOnFailure` is set. **Check
+  `Status`**: a job that failed returns normally (Audit B P-05). For an exception instead, call
+  `result.EnsureSuccess()` (1.0.0-rc.7): it returns a printed result, throws `PrintFailedException` (with `Result`)
+  for a failed one and `OperationCanceledException` for a cancelled one. `ThrowOnFailure` throws the original
+  exception instead.
+- **`PrintResult.Warnings`** (1.0.0-rc.7, Audit B P-10) lists what the job could not do although it printed: for
+  example "Pages 4, 7 are past the last page (3) and were not printed." for `Range("1-4, 7")` on a 3-page document. The
+  same list is in the audit event (`PrintAuditEvent.Warnings`; `FileAuditSink` writes it as a column after the printer
+  defaults column, only when there are warnings). Warnings hold page numbers only, so private jobs keep them. A page
+  range sent to a printer that lays the document out itself is checked only when the page count is known (a rasteriser
+  is set on the job).
 - **One audit event per job** (P06), whatever the outcome. `FileAuditSink` writes one tab-delimited line
   per job; implement `IPrintAuditSink` for anything else.
 - **Bounded memory** (P05): one page is rendered at a time, at the device's resolution, and released before
@@ -213,6 +252,32 @@ job.PrintTo(raster);                                       // PWG Raster, laid o
     `ReadFrom(stream, out trailing)` reads the whole stream, for input you trust.
 - **Job ticket mapping**: settings IPP cannot express are listed in `LastApproximations`, or fail the job
   when `IppJobOptions.Strict` is set.
+- **The printer's edge on IPP** (1.0.0-rc.8, D-456). `IppPrinterTarget` lays pages out inside the margins the printer
+  reports for the paper, and asks for exactly those margins in the job, so the printer prints the area the layout
+  used. Before, it took the smallest value the printer listed, and a printer that can print borderless lists 0:
+  the page was laid out to the sheet edge, printed with the printer's normal edge, and clipped all round (found on an
+  HP Ink Tank). The margins come from, in order:
+  1. the printer's loaded media (`media-col-ready`), then its media list (`media-col-database`), for the paper, and
+     the tray and media type when `MediaSource` / `MediaType` are set (bordered entries; the widest edge among them);
+  2. the margins of its default media (`media-col-default`);
+  3. the smallest non-zero value of each `media-*-margin-supported` list;
+  4. 0 when the printer reports none.
+
+  `target.LastMargins` says what was used and where it came from; `caps.MarginsFor(paper, source, type, borderless)`
+  works it out without printing. The job carries the margins in `media-col` when the printer lists the
+  `media-*-margin` members in `media-col-supported`; otherwise it sends `media` as before. A printer that lists only 0
+  is printed with 0, noted in `LastApproximations` (refused when `Strict`).
+- **Borderless** (`IppJobOptions.Borderless`, default false): lay pages out to the sheet edge and ask the printer for 0
+  margins. Used only when the printer offers borderless media for that paper (tray, type) and accepts margins in a job;
+  otherwise the job prints with the edge, and the reason is in `LastApproximations` (refused when `Strict`). With
+  `IppDocumentTarget` it asks the printer to lay the PDF out borderless.
+- **A busy printer** (1.0.0-rc.8, D-456). Many printers say they are not accepting jobs, or answer a job with "busy",
+  while they finish the previous one. Both IPP targets wait for them, up to `AcceptJobsTimeout` (default 5 minutes),
+  polling every `PollInterval` (2 s), then send. The wait honours the job's cancellation token. A printer whose state
+  reasons say it is paused, shut down or deactivated fails at once, as does any printer with
+  `WithAcceptJobsTimeout(TimeSpan.Zero)` (the behaviour before rc.8). `Timeout.InfiniteTimeSpan` waits until
+  cancelled. The IPP routes skip a printer only when waiting cannot help. A target of your own can wait in `StartJob`
+  or `EndJob` with `PrintJobContext.CancellationToken`.
 - **AutoRotate when the printer lays out the PDF** (`IppDocumentTarget`, and the PdfAsIs and CUPS routes, since
   1.0.0-rc.4): with `AutoRotate` set and `Orientation` portrait, the orientation is left to the printer. The ticket
   sends `orientation-requested` "none" (7) when the printer lists it, and otherwise no orientation, instead of
@@ -362,7 +427,8 @@ else XpsWriter.Write(new[] { page }, @"C:\out\report.xps");
 `WindowsXpsPrinterTarget` sends vector pages to an installed Windows printer as XPS, through the Print Document
 Package API (Windows 8 and later). The driver draws vectors: text and lines stay sharp at any resolution, and the
 spool file is small. Pages come from an `IVectorPageSource` (core), the vector counterpart of `IPageRasterizer`.
-The PDF converter (Phase 4 part d) will be one; an application can also print pages it drew itself.
+For PDF documents that is **`PdfVectorPageSource`**, in the separate **Chuvadi.Print.Pdf.Vector** package (Chuvadi.Print
+has no PDF reader of its own; Audit B P-06); an application can also print pages it drew itself.
 
 ```csharp
 var target = new WindowsXpsPrinterTarget("Ward-3 Laser");
@@ -373,7 +439,7 @@ Console.WriteLine(target.LastJobStatus);                          // job 42: Com
 
 // In a router, after the IPP routes and before raster (D-96 position 4):
 using var router = new PrintRouter(
-    new WindowsQueueRoute(new WindowsXpsPrinterTarget("Ward-3 Laser", pdfVectorSource)),
+    new WindowsQueueRoute(new WindowsXpsPrinterTarget("Ward-3 Laser", new PdfVectorPageSource())),
     new RasterRoute(new WindowsPrinterTarget("Ward-3 Laser")));
 PrintRouteResult result = router.Print(job);   // a page XPS cannot express falls back to raster, with the reason in the audit
 ```

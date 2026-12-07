@@ -287,11 +287,13 @@ public sealed record Shading
     /// <summary>The pattern (ST_Shd). <see cref="ShadingPattern.Clear"/> = plain fill.</summary>
     public ShadingPattern Pattern { get; init; } = ShadingPattern.Clear;
 
+    private string? _colorHexV;
     /// <summary>Pattern (foreground) color as 6-digit hex without '#'; null = auto.</summary>
-    public string? ColorHex { get; init; }
+    public string? ColorHex { get => _colorHexV; init => _colorHexV = Internal.ValueChecks.WordColor(value, nameof(ColorHex)); }
 
+    private string? _fillHexV;
     /// <summary>Background fill as 6-digit hex without '#'; null = auto (none).</summary>
-    public string? FillHex { get; init; }
+    public string? FillHex { get => _fillHexV; init => _fillHexV = Internal.ValueChecks.WordColor(value, nameof(FillHex)); }
 
     /// <summary>Theme color for the fill (w:shd/@w:themeFill). Null = none.</summary>
     public ThemeColor? ThemeFill { get; init; }
@@ -326,8 +328,9 @@ public sealed record BorderSpec
     /// <summary>Line width in points, 0.25–12 (written in eighths of a point, w:sz).</summary>
     public double WidthPt { get; init; } = 0.5;
 
+    private string? _colorHexV;
     /// <summary>Line color as 6-digit hex without '#'; null = auto.</summary>
-    public string? ColorHex { get; init; }
+    public string? ColorHex { get => _colorHexV; init => _colorHexV = Internal.ValueChecks.WordColor(value, nameof(ColorHex)); }
 
     /// <summary>Theme color for the line (w:themeColor). Null = none.</summary>
     public ThemeColor? ThemeColor { get; init; }
@@ -341,11 +344,12 @@ public sealed record BorderSpec
     /// <summary>Draw with a 3-D frame effect (w:frame).</summary>
     public bool Frame { get; init; }
 
+    private string? _rawStyleTokenV;
     /// <summary>
     /// The raw ST_Border token when the file used a style outside <see cref="BorderStyle"/>
     /// (Word's ~160 decorative art borders). Written back verbatim so such borders round-trip.
     /// </summary>
-    public string? RawStyleToken { get; init; }
+    public string? RawStyleToken { get => _rawStyleTokenV; init => _rawStyleTokenV = Internal.ValueChecks.Text(value, nameof(RawStyleToken)); }
 
     /// <summary>A single line of <paramref name="widthPt"/> points.</summary>
     public static BorderSpec Single(double widthPt = 0.5, string? colorHex = null)

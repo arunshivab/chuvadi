@@ -7,9 +7,15 @@ namespace Chuvadi.Markup.ManualTests
         /// <summary>
         /// Runs every verification group. With <c>--preview &lt;folder&gt;</c>, also writes HTML pages
         /// (Markdown, sanitized mail under both policies, plain text) for visual verification in a browser.
+        /// <c>--compare-export|--compare-check|--compare-update &lt;folder&gt;</c> runs the M-06 reference comparison instead
+        /// (see <see cref="ReferenceComparison"/>).
         /// </summary>
         public static int Main(string[] args)
         {
+            // M-06 (D-429 T7): the reference comparison has its own modes and does not run the verification groups.
+            if (args.Length == 2 && args[0].StartsWith("--compare-", StringComparison.Ordinal))
+                return ReferenceComparison.Run(args[0], args[1]);
+
             int passed = 0, failed = 0;
             foreach (var test in VerificationGroups.All())
             {

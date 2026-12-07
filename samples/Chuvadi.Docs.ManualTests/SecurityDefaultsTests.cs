@@ -273,7 +273,7 @@ public static class SecurityDefaultsTests
             var xml = Repeat("<a>", levels) + "x" + Repeat("</a>", levels);
             var (texts, depth) = OnThread(SmallStack, () =>
             {
-                using var outer = GuardedXmlReader.Create(new MemoryStream(Encoding.UTF8.GetBytes(xml)), null, null, CancellationToken.None, "/part.xml");
+                using var outer = GuardedXmlReader.Create(new MemoryStream(Encoding.UTF8.GetBytes(xml)), null, null, null, CancellationToken.None, "/part.xml");
                 outer.Read();
                 var readers = new List<System.Xml.XmlReader>();
                 System.Xml.XmlReader s = outer;

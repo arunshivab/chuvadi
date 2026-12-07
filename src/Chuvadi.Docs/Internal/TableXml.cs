@@ -79,6 +79,7 @@ internal static class TableXml
     /// <summary>tblPr of a table: explicit Format values win; otherwise the pre-1.3 behaviour (column widths → fixed layout at their sum; no widths → autofit at auto width; legacy default grid).</summary>
     private static void WriteTablePr(XmlWriter x, DocTable t)
     {
+        using var fileValues = ValueChecks.FromFile(); // colours from the file (or already in the model) are kept as they are (D-03)
         var f = t.Format;
         bool hasColumnWidths = t.ColumnWidthsPt is { Length: > 0 };
         var width = f.Width ?? (hasColumnWidths ? TableWidth.Points(Sum(t.ColumnWidthsPt!)) : TableWidth.Auto);
@@ -198,6 +199,7 @@ internal static class TableXml
 
     private static void WriteCellPrBody(XmlWriter x, TableCell cell, TableWidth? writeWidth, int span)
     {
+        using var fileValues = ValueChecks.FromFile(); // colours from the file (or already in the model) are kept as they are (D-03)
         x.WriteStartElement("tcPr", W);
         if (writeWidth is TableWidth width) WriteWidth(x, "tcW", width);
 
@@ -544,6 +546,7 @@ internal static class TableXml
     /// <summary>Reads tcPr into <paramref name="cell"/>; returns the grid span.</summary>
     private static int ReadCellPr(XmlReader r, TableCell cell)
     {
+        using var fileValues = ValueChecks.FromFile(); // colours from the file (or already in the model) are kept as they are (D-03)
         int span = 1;
         if (!r.Read()) return span;
         int childDepth = r.Depth + 1;

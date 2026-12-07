@@ -1,0 +1,81 @@
+using Chuvadi.Sheets.Model;
+var path = args[0];
+var bold = new CellStyleBuilder().Bold().Build();
+var wrap = new CellStyleBuilder().WrapText().Build();
+CellStyle F(string f) => new CellStyleBuilder().Format(f).Build();
+using var w = XlsxWriter.Create(path, new XlsxWriterOptions { FullCalculationOnLoad = true });
+
+// 1. Values: one row per case, column A says what the case is.
+using (var s = w.AddSheet("Values"))
+{
+    s.SetColumnWidth(1, 28); s.SetColumnWidth(2, 22); s.SetColumnWidth(3, 30);
+    s.WriteRow(r => r.Cell("Case", bold).Cell("Value", bold).Cell("Note", bold));
+    s.WriteRow("Integer", 42, "");
+    s.WriteRow("Negative", -7, "");
+    s.WriteRow(r => r.Cell("Decimal 2dp").Cell(1234.5, F("#,##0.00")).Cell("#,##0.00"));
+    s.WriteRow("Long fraction", 0.1 + 0.2, "0.30000000000000004 raw");
+    s.WriteRow("Large", 123456789012345.0, "15 digits");
+    s.WriteRow("Tiny", 1.5E-10, "");
+    s.WriteRow(r => r.Cell("Percent").Cell(0.125, F("0.0%")).Cell("0.0%"));
+    s.WriteRow(r => r.Cell("Rupee").Cell(250000, F("\"₹\"#,##,##0.00")).Cell("format \"₹\"#,##,##0.00"));
+    s.WriteRow(r => r.Cell("Date").Cell(new DateTime(2026, 3, 15), F("dd-mm-yyyy")).Cell("dd-mm-yyyy"));
+    s.WriteRow(r => r.Cell("Date and time").Cell(new DateTime(2026, 3, 15, 14, 30, 5), F("yyyy-mm-dd hh:mm:ss")).Cell(""));
+    s.WriteRow(r => r.Cell("Time only").Cell(0.75, F("hh:mm")).Cell("18:00"));
+    s.WriteRow(r => r.Cell("Early date").Cell(new DateTime(1900, 3, 1), F("dd-mm-yyyy")).Cell("after the 1900 leap bug"));
+    s.WriteRow("Boolean true", true, "");
+    s.WriteRow("Boolean false", false, "");
+    s.WriteRow("Empty cell next", null, "B is empty");
+    s.WriteRow("Text", "Plain text", "");
+    s.WriteRow("Leading zeros", "007", "text, not number");
+    s.WriteRow("Digits as text", "12345", "text");
+    s.WriteRow("Spaces kept", "  two  spaces  ", "leading, double, trailing");
+    s.WriteRow("Tamil", "சுவடி தமிழ்", "");
+    s.WriteRow("Mixed script", "Ward 3 – நோயாளி ₹500", "en dash");
+    s.WriteRow("Emoji", "OK 👍", "outside the BMP");
+    s.WriteRow(r => r.Cell("Line break").Cell("line one\nline two", wrap).Cell("LF inside"));
+    s.WriteRow("Comma", "Pune, Maharashtra", "");
+    s.WriteRow("Quote", "He said \"fine\"", "");
+    s.WriteRow("Semicolon", "a;b;c", "");
+    s.WriteRow("Tab inside", "a\tb", "");
+    s.WriteRow("Formula-like =", "=SUM(1,2)", "text, not a formula");
+    s.WriteRow("Formula-like +", "+91 98765 43210", "phone, text");
+    s.WriteRow("Formula-like -", "-not a number", "text");
+    s.WriteRow("Formula-like @", "@ward-3", "text");
+    s.WriteRow("Long text", new string('x', 300), "300 characters");
+}
+
+// 2. Formulas: readers must show the result, never the formula.
+using (var s = w.AddSheet("Formulas"))
+{
+    s.SetColumnWidth(1, 22); s.SetColumnWidth(2, 16);
+    s.WriteRow(r => r.Cell("Case", bold).Cell("Result", bold));
+    s.WriteRow(r => r.Cell("A").Cell(10));
+    s.WriteRow(r => r.Cell("B").Cell(32));
+    s.WriteRow(r => r.Cell("Sum").Formula("B2+B3"));
+    s.WriteRow(r => r.Cell("Text result").Formula("\"Total: \"&TEXT(B4,\"0\")"));
+    s.WriteRow(r => r.Cell("Bool result").Formula("B4>40"));
+    s.WriteRow(r => r.Cell("Div by zero").Formula("B2/0"));
+    s.WriteRow(r => r.Cell("N/A").Formula("NA()"));
+    s.WriteRow(r => r.Cell("Date result").Formula("DATE(2026,11,27)", F("dd-mm-yyyy")));
+    s.WriteRow(r => r.Cell("Other sheet").Formula("Values!B2*2"));
+}
+
+// 3. Layout: merges, widths, heights, a gap row and gap column.
+using (var s = w.AddSheet("Layout"))
+{
+    s.SetColumnWidth(1, 8); s.SetColumnWidth(2, 40); s.SetColumnWidth(4, 4);
+    s.WriteRow(r => r.Cell("Merged A1:C1", bold));
+    s.MergeCells("A1:C1");
+    s.WriteRow(new RowFormat { Height = 40 }, "Tall row", "40 points");
+    s.WriteRow(new RowFormat { Hidden = true }, "Hidden row", "row 3");
+    s.WriteRow();
+    s.WriteRow(r => r.Cell("Row 5").Empty().Empty().Empty().Cell("E5 after gap"));
+    s.WriteRow(r => r.Cell("Merged A6:A8 tall"));
+    s.MergeCells("A6:A8");
+}
+
+// 4. A hidden sheet, and a sheet name with spaces and Tamil.
+using (var s = w.AddSheet("Hidden sheet")) { s.Visibility = SheetVisibility.Hidden; s.WriteRow("on a hidden sheet"); }
+using (var s = w.AddSheet("தரவு 2026")) { s.WriteRow("Name", "Ward", "Bill"); s.WriteRow("Asha Demo", 3, 1500.75); s.WriteRow("Ravi Sample", 5, 220); }
+w.Save();
+Console.WriteLine("ok " + path);

@@ -6,6 +6,7 @@ namespace Chuvadi.Zip.Internal;
 /// <summary>Zip file-format constants and small encoding helpers (APPNOTE 6.3.x).</summary>
 internal static class ZipFormat
 {
+    public const ushort MethodLzma = 14;
     public const uint LocalHeaderSig = 0x04034b50;
     public const uint CentralHeaderSig = 0x02014b50;
     public const uint EndOfCentralDirSig = 0x06054b50;

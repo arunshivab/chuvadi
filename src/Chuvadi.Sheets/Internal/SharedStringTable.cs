@@ -145,6 +145,9 @@ internal sealed class SharedStringTable
     {
         Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
         Indent = false,
+        // 2.3.0: a \r in a text node is written as &#xD; (kept on read) and \n as \n on every OS.
+        NewLineHandling = NewLineHandling.Entitize,
+        NewLineChars = "\n",
         CloseOutput = false,
     };
 

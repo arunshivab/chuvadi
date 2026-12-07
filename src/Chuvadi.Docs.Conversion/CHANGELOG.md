@@ -1,5 +1,52 @@
 # Chuvadi.Docs.Conversion — Changelog
 
+## 2.5.0 (2026-12-08)
+
+Versioned with Chuvadi.Docs 2.5.0 (one `docs-v*` tag): depends on **Chuvadi.Docs 2.5.0** and **Chuvadi.Markup 2.0.0**. Adds RTF import and caps on text import, and moves Markdown onto Markup 2.0.0's Strict limits (Q-M1).
+
+### New
+
+- **`RtfConversion`**: `Import(byte[] / Stream / string, RtfImportOptions?, CancellationToken)`, `Import(byte[], Document target, …)`, `ImportDetailed(…)` giving a `ConversionResult` with warnings and blocked links, and `IsRtf(ReadOnlySpan<byte>)`.
+  - **Read:** text in the document and font code pages (`\ansicpg`, `\fcharset`, `\cpg`, `\uN` with `\ucN` fallback skipping; double-byte pairs stay together; a Symbol font gives symbol runs); character formatting (bold, italic, underline kinds, strike, size, fonts per script, colour, highlight, shading, positions, caps, hidden, spacing, scaling); paragraph formatting (alignment, indents, spacing, line spacing, keeps, page break before, tab stops); styles (built-in names map to Word's styles, others are created, with character styles); tables (`\trowd … \cell \row`, widths from `\cellx`, header rows, heights, horizontal and vertical merges, shading, nesting by `\itap`); lists (`\listtable` and `\listoverridetable` become real Docs lists with Word's labels, and `\listtext` is not duplicated; without a list table the label is kept as text); fields (HYPERLINK becomes a link that is never followed, `\l` an internal link, SYMBOL a symbol, others their result); pictures (PNG and JPEG; EMF and WMF kept as bytes; `\nonshppict` left out); shapes' text boxes and pictures; footnotes and endnotes (`\ftnalt`); headers and footers (first, left, right); sections, page size and margins; `\info` properties.
+  - **Not read:** OLE objects (their result is kept, with a warning). Unknown starred destinations are skipped whole, `\bin` data inside them included.
+  - **Safety:** links with schemes outside `AllowedLinkSchemes` (http, https, mailto, tel, ftp by default) stay plain text and are listed as blocked; `javascript:`, `file:` and UNC paths always are. Characters a document cannot hold are left out with a warning, never a failed save. **Numbers outside Word's range are refused, never clamped** (D-434 Q-RTF1): a measurement past 22 inches either way (31,680 twips; indents, tab stops, top and bottom margins and table measurements may be negative, spacing, left and right margins and header and footer distances may not), a page size of 0, a font size outside 0.5 to 1,638 pt, raising or lowering past 1,584 pt, character scaling outside 1 to 600 %, a list level outside 0 to 8, a colour component past 255, a negative `\uc`, or a picture scale of 0 gives `DocxFormatException` naming the control word, its number, the allowed range and the byte offset. A metafile's negative `\picw`/`\pich` is valid (an aspect ratio only, as in Windows' METAFILEPICT) and is read as no size. Two cases are not numbers in the file and are fitted with a warning instead, as Word does when it opens such a file: a picture whose size multiplies past 1,584 pt (goal × scale, or its own pixels) is scaled to fit with its aspect ratio kept, and a shape whose edges are more than 22 inches apart is made 22 inches. A table with more than Word's 63 columns keeps the first 63 and says so in a warning (before, the extra cells were dropped with no warning). On LibreOffice's 528 Writer RTF import and export test files nothing changes; of its 28 core-test files only one fuzz-crash file (`\trleft64816`) is now refused.
+  - **Limits (`RtfImportOptions`, on by default):** `MaxInputBytes` 64 MiB, `MaxGroupDepth` 256, `MaxTokens` 16 Mi, `MaxParagraphs` 1,000,000, `MaxRuns` 2,000,000, plus the `ImportOptions` limits for pictures and tables. A breach is `DocxLimitExceededException` naming the limit; malformed escapes or parameters are `DocxFormatException` with the byte offset; cancellation is checked throughout. `ForTrustedInput()` raises the limits. The reader never recurses on the input: a million nested groups are refused at `MaxGroupDepth`, and read on a 256 KB stack with no limit.
+  - **Into a target:** the import runs first into a scratch document, so a refused import leaves the target unchanged; the target's own headers and page setup are kept.
+- **`TextImportOptions.MaxParagraphs`** (1,000,000) **and `MaxRuns`** (2,000,000; added beyond the approved `MaxParagraphs` because one paragraph of millions of lines or tabs was otherwise unbounded: 16 million lines or 32 million tabs ran out of memory at a 4.5 GB peak, and are now refused in about 0.5 s). Lines are read one at a time and paragraphs are added to the target only when the whole import fits, so a refused import changes nothing. All Conversion test outputs are unchanged.
+
+### Changed: Markdown on Chuvadi.Markup 2.0.0 (Q-M1)
+
+- **Strict limits by default.** `MarkdownImportOptions.Parser` (`MarkdownOptions.Gfm()`) and `MarkdownExportOptions.Writer` now carry Markup's `MarkupLimits.Strict()`, Markup 2.0.0's default for every options class. HTML import already used Strict limits (`HtmlImportOptions.DefaultPolicy()`), so it doesn't change. For trusted input or very large documents, set `Parser.Limits` or `Writer.Limits` to `new MarkupLimits()`.
+- **Nothing changes silently.** At four limits Markup's parser keeps going instead of throwing, and reports nothing. Markdown import now finds each case and says so in `ConversionResult.Warnings`, naming the limit to raise. The text is kept in every case:
+  - a table wider than `MaxTableColumns` (Strict: 256) is read as text;
+  - table rows past `MaxTableCells` (Strict: 200,000, across the document) are read as text. Conversion's own `MaxTableCells` budget (100,000) still leaves rows out with its own warning, as before;
+  - link reference definitions past `MaxLinkReferenceDefinitions` (Strict: 10,000) are read as text;
+  - blocks or emphasis nested to `MaxNestingDepth` (Strict: 256; was 512): deeper markers are read as text, and deeper emphasis loses its formatting.
+  - Ordinary Markdown gives no such warning: tables, pipes in text, setext headings, quotes and lists were checked.
+- **Markdown export over the writer's `MaxOutputChars`** (Strict: 32 Mi characters) is a `DocxLimitExceededException`, with Markup's exception inside and a message naming `MarkdownExportOptions.Writer.Limits`. Before, it was Markup's own `MarkupLimitExceededException`.
+- **`MarkdownConversion.Import(TextReader)`** reads at most `MaxInputChars + 1` characters, then parses as the string overload does: the same limits, the same refusal, the same warnings.
+- **Exported Markdown text:** Markup 2.0.0 writes a link or picture destination bare when that is safe (`[site](https://example.com)`, not `[site](<https://example.com>)`), and escapes `&` only where it would start a character reference. It parses back to the same document.
+- **HTML import of pathological nesting** (for example 20,000 nested `<div><b>`) no longer runs into the parser's work budget: Markup 2.0.0 builds the tree in linear time, so it imports quickly, with its text.
+- **Rule 5:**
+  - Markdown that fits the Strict limits imports exactly as before. On the test outputs the only differences are the bare destinations, and a 600-deep block quote in a hostile test, now read as text from depth 256 with a warning.
+  - Markdown past a Strict limit now gets a warning, and from 256 levels on (was 512) it is read as text.
+  - A Markdown export over 32 Mi characters now needs the larger limits.
+
+### Documentation
+
+- **README, "Which route to use"** (D-04): to show or print HTML, Markdown or text as pages, use the Layout packages; use Docs.Conversion to produce a .docx, or to turn one into HTML, Markdown or text.
+
+### Shared code
+
+- The RTF tokenizer is the shared `shared/Chuvadi.Internal/Rtf/` piece (drop 2), compiled into this assembly.
+
+### Tests
+
+- **New group `MarkupStrict`** (7 checks, with an xUnit fact): the Strict defaults, each limit warning and its absence on ordinary Markdown, the reader overload, the export limit. Four earlier checks were updated for Markup 2.0.0: the bare link destinations, the 1,000-column table (now text with a warning; a table with the larger limits), and the work-budget checks (now on Markdown's inline budget, since HTML trees are linear).
+- **New group `RtfImport`** (34 checks, with an xUnit fact): text and code pages, formatting, paragraphs, sections, tables and nesting, fields and blocked links, pictures, objects and shapes, notes, headers, styles, lists, hostile input (malformed, truncated, deeply nested, unknown destinations), limits, numbers out of range (refused) and sizes that multiply past Word's range (fitted, with a warning), targets, streams and cancellation, a fuzz check, and a save round trip.
+- **New group `TextLimits250`** (9 checks, with an xUnit fact).
+- **Measured:** all 528 RTF files in LibreOffice's Writer RTF import and export tests import and save; against LibreOffice's text export of the 120 export-test files, 97 are identical and 100 within 5% (the rest are text boxes and frames LibreOffice leaves out, footnote references, and symbol-font bullets).
+
 ## 2.4.1 (2026-11-25)
 
 Versioned with Chuvadi.Docs 2.4.1 (D-15, D-45; the `docs-v*` tag releases both at one version): depends on **Chuvadi.Docs 2.4.1** and Chuvadi.Markup 1.2.0. No Conversion code changed.

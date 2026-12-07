@@ -43,8 +43,17 @@ public static class ReviewFixesTests
             var r = HtmlConversion.ImportDetailed(html);
             AssertTrue(r.Document.Blocks.OfType<DocTable>().Single().Rows.Count == 1 && sw.ElapsedMilliseconds < 10000, $"rows {r.Document.Blocks.OfType<DocTable>().Single().Rows.Count}, {sw.ElapsedMilliseconds} ms");
             var md = "|" + string.Concat(Enumerable.Repeat(" h |", 1000)) + "\n|" + string.Concat(Enumerable.Repeat("---|", 1000)) + "\n" + string.Concat(Enumerable.Repeat("x\n", 5000));
+            // Under the parser's Strict limits (Chuvadi.Markup 2.0.0's default), 1,000 columns is more than
+            // MaxTableColumns (256): the table is read as text, and the import says so (Q-M1: never silently).
+            var strict = MarkdownConversion.ImportDetailed(md);
+            AssertTrue(!strict.Document.Blocks.OfType<DocTable>().Any(), "read as text under Strict");
+            AssertTrue(strict.Warnings.Any(w => w.Contains("1000 columns", StringComparison.Ordinal) && w.Contains("MaxTableColumns", StringComparison.Ordinal)), "warned: " + string.Join(" | ", strict.Warnings));
+            AssertTrue(strict.Document.GetText().Contains(" h ", StringComparison.Ordinal), "the text is kept");
+            // With the parser's larger limits it is a table, and Conversion's own 63-column cap and cell budget apply.
+            var trusted = new MarkdownImportOptions();
+            trusted.Parser.Limits = new Chuvadi.Markup.MarkupLimits();
             sw.Restart();
-            var m = MarkdownConversion.ImportDetailed(md);
+            var m = MarkdownConversion.ImportDetailed(md, null, trusted);
             var t = m.Document.Blocks.OfType<DocTable>().Single();
             AssertTrue(t.Columns == 63 && t.Rows.Count * 63 <= 100_000 && m.Warnings.Count >= 1 && sw.ElapsedMilliseconds < 15000, $"{t.Columns} cols, {t.Rows.Count} rows, {sw.ElapsedMilliseconds} ms");
             var small = MarkdownConversion.ImportDetailed("| a | b |\n|---|---|\n| 1 | 2 |", null, new MarkdownImportOptions { MaxTableCells = 2 });
@@ -62,7 +71,7 @@ public static class ReviewFixesTests
             var md = MarkdownConversion.Export(d, new MarkdownExportOptions { ImageUrlResolver = i => "javascript:x" });
             foreach (var bad in new[] { "javascript", "vbscript", "data:text", "x-emf" }) AssertNotContains(md, bad, "markdown export");
             AssertContains(md, "click", "link text kept");
-            AssertContains(md, "[ok](<https://ok.example>)", "safe link kept");
+            AssertContains(md, "[ok](https://ok.example)", "safe link kept");
             AssertContains(md, "chart", "picture as alt text");
             var imp = MarkdownConversion.ImportDetailed("[a](<\\\\evil.example\\share>) [b](//evil.example/x) [c](file:///etc/passwd)");
             var runs = imp.Document.Blocks.OfType<Paragraph>().Single().Runs;

@@ -361,7 +361,12 @@ public static class ThemeTests
             AssertTrue(d.Theme.MajorFonts.Latin == "Cambria", "first");
             d.ThemeXml = Encoding.UTF8.GetBytes(ThemeXml().Replace("Cambria", "Georgia"));
             AssertTrue(d.Theme.MajorFonts.Latin == "Georgia" && d.GetThemeFontName(ThemeFont.MajorAscii) == "Georgia", "re-parsed");
-            d.ThemeXml = Encoding.UTF8.GetBytes("<a:theme xmlns:a=\"" + A + "\"><a:themeElements><a:fontScheme><a:majorFont><a:latin typeface=\"X\"/>");
+            // D-13 (2.5.0): malformed bytes set by a caller are refused at the setter; a FILE's malformed theme is kept
+            // as it is (the loader's internal path) and gives the defaults, as before.
+            var malformed = Encoding.UTF8.GetBytes("<a:theme xmlns:a=\"" + A + "\"><a:themeElements><a:fontScheme><a:majorFont><a:latin typeface=\"X\"/>");
+            AssertThrows<ArgumentException>(() => d.ThemeXml = malformed, "malformed bytes at the setter");
+            AssertTrue(d.Theme.MajorFonts.Latin == "Georgia", "the refused value changed nothing");
+            d.SetThemeXmlFromFile(malformed);
             AssertTrue(d.Theme.IsBuiltInDefault && d.Theme.MajorFonts.Latin == "Calibri Light", "malformed → defaults");
             d.ThemeXml = Encoding.UTF8.GetBytes(ThemeXml(objectDefaults: "<a:objectDefaults><a:txDef><a:spPr/><a:bodyPr/><a:lstStyle><a:defPPr><a:defRPr><a:latin typeface=\"Comic Sans MS\"/></a:defRPr></a:defPPr></a:lstStyle></a:txDef></a:objectDefaults>"));
             AssertTrue(d.Theme.MinorFonts.Latin == "Calibri", "object defaults ignored: " + d.Theme.MinorFonts.Latin);

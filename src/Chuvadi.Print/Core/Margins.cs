@@ -35,6 +35,11 @@ namespace Chuvadi.Print
 
         public static Margins None => new(0, 0, 0, 0);
         public static Margins Narrow => Uniform(0.25 * PointsPerInch);
+        /// <summary>
+        /// 0.5 inch on every edge. Despite its name this is no longer the default of <see cref="PrintSettings.Margins"/>,
+        /// which is <see cref="None"/> (the printer's own edge) from 1.0.0-rc.7; the name is kept so existing code
+        /// still compiles and prints as before.
+        /// </summary>
         public static Margins Default => Uniform(0.5 * PointsPerInch);
         public static Margins Wide => Uniform(1.0 * PointsPerInch);
 

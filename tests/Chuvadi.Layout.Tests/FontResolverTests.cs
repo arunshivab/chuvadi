@@ -221,16 +221,17 @@ public class FontSearchOrderTests
     {
         LayoutOptions o = new LayoutOptions { AllowSystemFonts = true };
         o.FontSources.Add(FontPackSource.For(SubstituteFontPack.Instance));
-        Assert.Equal(new[] { "Embedded fonts", "System fonts", "Chuvadi.Layout.Fonts", "Chuvadi.Fonts" }, Names(o));
+        // The built-in fonts are Chuvadi.Fonts (LiPi Sans) and, since 0.3.2 (D-436, L-03), Chuvadi.Fonts.Liberation.
+        Assert.Equal(new[] { "Embedded fonts", "System fonts", "Chuvadi.Layout.Fonts", "Chuvadi.Fonts", "Chuvadi.Fonts.Liberation" }, Names(o));
         o.PreferBundledFonts = true;
-        Assert.Equal(new[] { "Embedded fonts", "Chuvadi.Layout.Fonts", "Chuvadi.Fonts", "System fonts" }, Names(o));
+        Assert.Equal(new[] { "Embedded fonts", "Chuvadi.Layout.Fonts", "Chuvadi.Fonts", "Chuvadi.Fonts.Liberation", "System fonts" }, Names(o));
         // Without installed fonts the option changes nothing.
         LayoutOptions off = new LayoutOptions();
         off.FontSources.Add(FontPackSource.For(SubstituteFontPack.Instance));
         List<string> plain = Names(off);
         off.PreferBundledFonts = true;
         Assert.Equal(plain, Names(off));
-        Assert.Equal(new[] { "Embedded fonts", "Chuvadi.Layout.Fonts", "Chuvadi.Fonts" }, plain);
+        Assert.Equal(new[] { "Embedded fonts", "Chuvadi.Layout.Fonts", "Chuvadi.Fonts", "Chuvadi.Fonts.Liberation" }, plain);
     }
 
     [Fact]

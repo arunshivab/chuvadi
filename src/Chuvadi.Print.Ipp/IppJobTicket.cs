@@ -13,6 +13,15 @@ namespace Chuvadi.Print.Ipp
         /// <summary>media-type keyword, e.g. "stationery", "labels", "photographic-glossy". Null = printer default.</summary>
         public string? MediaType { get; set; }
 
+        /// <summary>
+        /// Print borderless (full-bleed, D-456): ask the printer for 0 margins and lay pages out to the sheet edge. Used only
+        /// when the printer offers borderless media for the paper, tray and media type and accepts margins in a job;
+        /// otherwise the job prints with the printer's edge and the reason is listed in the target's LastApproximations
+        /// (refused when <see cref="Strict"/>). Default false: pages stay inside the edge the printer reports for the
+        /// paper.
+        /// </summary>
+        public bool Borderless { get; set; }
+
         /// <summary>print-quality. Null = printer default.</summary>
         public IppPrintQuality? Quality { get; set; }
 
@@ -102,7 +111,10 @@ namespace Chuvadi.Print.Ipp
                     && !media.StartsWith("custom_", StringComparison.Ordinal))
                     approximations.Add("media " + media + " is not listed by the printer");
             }
-            if (options.MediaSource is not null || options.MediaType is not null)
+            // margins (D-456): a raster job asks for the margins its pages were laid out with, so the printer prints exactly
+            // that area; a document job asks only for borderless, when wanted (otherwise the printer lays it out itself).
+            IppMarginChoice? margins = SentMargins(settings, capabilities, options, documentMode, approximations);
+            if (options.MediaSource is not null || options.MediaType is not null || margins is not null)
             {
                 var col = new IppCollection();
                 if (media is not null)
@@ -114,6 +126,13 @@ namespace Chuvadi.Print.Ipp
                 }
                 if (options.MediaSource is not null) col.Add("media-source", IppValue.Keyword(options.MediaSource));
                 if (options.MediaType is not null) col.Add("media-type", IppValue.Keyword(options.MediaType));
+                if (margins is not null)
+                {
+                    col.Add("media-left-margin", IppValue.Integer(margins.Left));
+                    col.Add("media-right-margin", IppValue.Integer(margins.Right));
+                    col.Add("media-top-margin", IppValue.Integer(margins.Top));
+                    col.Add("media-bottom-margin", IppValue.Integer(margins.Bottom));
+                }
                 job.Add("media-col", IppValue.Collection(col));
             }
             else if (media is not null)
@@ -223,8 +242,46 @@ namespace Chuvadi.Print.Ipp
                 job.Add("print-scaling", IppValue.Keyword(scaling));
 
             if (settings.Alignment != ContentAlignment.Center) approximations.Add("alignment " + settings.Alignment + " is chosen by the printer");
-            if (settings.Margins != Margins.Default) approximations.Add("margins are chosen by the printer");
-            if (settings.AutoRotate) approximations.Add("auto-rotate is chosen by the printer");
+            // The printer lays out a document sent as it is, with its own margins: that is the default (Margins.None),
+            // so only margins asked for explicitly are an approximation. AutoRotate is not one: the orientation is left
+            // to the printer above, so it turns landscape pages itself, which is what AutoRotate asks for (D-436).
+            if (settings.Margins != Margins.None) approximations.Add("margins are chosen by the printer");
+        }
+
+        /// <summary>
+        /// The margins a raster job's pages are laid out with on this printer (D-456): <see cref="IppPrinterCapabilities.MarginsFor"/>
+        /// for the paper, tray and media type, borderless only when <see cref="IppJobOptions.Borderless"/> is set and the
+        /// printer can be asked for it. <see cref="IppPrinterTarget"/> uses this as the hard margins, and
+        /// <see cref="Build"/> sends the same values, so the printer and the layout agree.
+        /// </summary>
+        public static IppMarginChoice LayoutMargins(PrintSettings settings, IppPrinterCapabilities capabilities, IppJobOptions? options)
+        {
+            if (settings is null) throw new ArgumentNullException(nameof(settings));
+            if (capabilities is null) throw new ArgumentNullException(nameof(capabilities));
+            options ??= new IppJobOptions();
+            IppMarginChoice choice = capabilities.MarginsFor(settings.Paper, options.MediaSource, options.MediaType, options.Borderless);
+            if (choice.IsBorderless && options.Borderless && !capabilities.SupportsMediaColMargins)
+            {
+                // The printer offers borderless media but a job cannot ask for it: lay out inside its edge.
+                IppMarginChoice bordered = capabilities.MarginsFor(settings.Paper, options.MediaSource, options.MediaType);
+                return new IppMarginChoice(bordered.Left, bordered.Top, bordered.Right, bordered.Bottom, bordered.Origin,
+                                           "borderless printing cannot be requested from this printer (media-col margins not supported)");
+            }
+            return choice;
+        }
+
+        private static IppMarginChoice? SentMargins(PrintSettings settings, IppPrinterCapabilities capabilities, IppJobOptions options,
+                                                    bool documentMode, IList<string> approximations)
+        {
+            IppMarginChoice choice = LayoutMargins(settings, capabilities, options);
+            if (documentMode)
+            {
+                if (!options.Borderless) return null;
+                if (choice.Note is not null) approximations.Add(choice.Note);
+                return choice.IsBorderless ? choice : null;
+            }
+            if (choice.Note is not null) approximations.Add(choice.Note);
+            return capabilities.SupportsMediaColMargins && choice.Origin != IppMarginOrigin.NotReported ? choice : null;
         }
 
         private static IReadOnlyList<int>? ResolvePages(PageSelection selection, string canonical, int? pageCount)

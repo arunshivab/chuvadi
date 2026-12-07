@@ -9,8 +9,10 @@ namespace Chuvadi.Markup
     /// Each property documents whether exceeding it throws or degrades.
     /// </summary>
     /// <remarks>
-    /// A new instance holds the default limits, sized for real-world documents and HTML email.
-    /// <see cref="Strict"/> returns tighter limits suitable for a server handling hostile input.
+    /// A new instance holds the larger limits, sized for trusted real-world documents and HTML email.
+    /// <see cref="Strict"/> returns tighter limits for hostile input; it is the default of every options class
+    /// (Markdown parsing, rendering and writing, HTML parsing and serializing, plain text, the sanitizer) since 2.0.0. Set
+    /// <c>Limits = new MarkupLimits()</c> on an options object to use the larger limits for trusted input.
     /// Instances are mutable; parsers read the values once at the start of a call.
     /// </remarks>
     public sealed class MarkupLimits
@@ -76,6 +78,19 @@ namespace Chuvadi.Markup
         /// <summary>Maximum parse errors recorded per call; later errors are counted but not stored. Default 1000.</summary>
         public int MaxRecordedErrors { get; set; } = 1000;
 
+        /// <summary>
+        /// Maximum number of lines in plain text read by <see cref="Text.PlainText.Read(System.ReadOnlySpan{byte}, Text.PlainTextReadOptions?, System.Threading.CancellationToken)"/>.
+        /// Lines end at LF, CR or CRLF; a final line without a line end counts, an empty one after the last line end does not.
+        /// Throws. Default 4 Mi (4,194,304).
+        /// </summary>
+        public int MaxLines { get; set; } = 4 * 1024 * 1024;
+
+        /// <summary>
+        /// Maximum length of one line, in UTF-16 chars without its line end, in plain text read by
+        /// <see cref="Text.PlainText.Read(System.ReadOnlySpan{byte}, Text.PlainTextReadOptions?, System.Threading.CancellationToken)"/>. Throws. Default 32 Mi.
+        /// </summary>
+        public int MaxLineChars { get; set; } = 32 * 1024 * 1024;
+
         /// <summary>Returns tighter limits for servers that process hostile input (for example mail).</summary>
         public static MarkupLimits Strict() => new MarkupLimits
         {
@@ -91,6 +106,8 @@ namespace Chuvadi.Markup
             MaxTableCells = 200_000,
             MaxLinkReferenceDefinitions = 10_000,
             MaxRecordedErrors = 200,
+            MaxLines = 1_000_000,
+            MaxLineChars = 1024 * 1024,
         };
 
         /// <summary>Returns a copy of these limits.</summary>
@@ -110,6 +127,8 @@ namespace Chuvadi.Markup
             Positive(MaxTableColumns, nameof(MaxTableColumns));
             Positive(MaxTableCells, nameof(MaxTableCells));
             Positive(MaxLinkReferenceDefinitions, nameof(MaxLinkReferenceDefinitions));
+            Positive(MaxLines, nameof(MaxLines));
+            Positive(MaxLineChars, nameof(MaxLineChars));
             if (MaxRecordedErrors < 0)
                 throw new ArgumentOutOfRangeException(nameof(MaxRecordedErrors), MaxRecordedErrors, "Must not be negative.");
         }

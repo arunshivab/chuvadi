@@ -71,7 +71,9 @@ internal static class DocumentLoader
             using var ts = GuardedPartStream.Wrap(themeRaw, options.MaxPartBytes, ct, themeUri);
             using var tm = new MemoryStream();
             ts.CopyTo(tm);
-            doc.ThemeXml = tm.ToArray();
+            var themeBytes = tm.ToArray();
+            AttributeLimitStream.Check(themeBytes, options.MaxAttributesPerElement, themeUri); // kept verbatim, parsed later (D-S4)
+            doc.SetThemeXmlFromFile(themeBytes);
             break;
         }
 
@@ -85,7 +87,7 @@ internal static class DocumentLoader
             numberingRaw = OpenOptional(pkg, numberingUri, doc.SkippedPartsList);
             if (numberingRaw is null) break;
             using var ns = GuardedPartStream.Wrap(numberingRaw, options.MaxPartBytes, ct, numberingUri);
-            using var nr = GuardedXmlReader.Create(ns, options.MaxXmlDepth, options.OperationBudget, ct, numberingUri);
+            using var nr = GuardedXmlReader.Create(ns, options.MaxXmlDepth, options.MaxAttributesPerElement, options.OperationBudget, ct, numberingUri);
             NumberingXml.Read(nr, doc.Numbering);
             EnsureWellFormed(nr, numberingUri);
             // Images that picture bullets refer to (numbering.xml's own relationships).
@@ -122,7 +124,7 @@ internal static class DocumentLoader
             stylesRaw = OpenOptional(pkg, stylesUri, doc.SkippedPartsList);
             if (stylesRaw is null) break;
             using var ss = GuardedPartStream.Wrap(stylesRaw, options.MaxPartBytes, ct, stylesUri);
-            using var sr = GuardedXmlReader.Create(ss, options.MaxXmlDepth, options.OperationBudget, ct, stylesUri);
+            using var sr = GuardedXmlReader.Create(ss, options.MaxXmlDepth, options.MaxAttributesPerElement, options.OperationBudget, ct, stylesUri);
             StylesXml.Read(sr, doc);
             EnsureWellFormed(sr, stylesUri);
             break;
@@ -137,7 +139,7 @@ internal static class DocumentLoader
             settingsRaw = OpenOptional(pkg, settingsUri, doc.SkippedPartsList);
             if (settingsRaw is null) break;
             using var gs = GuardedPartStream.Wrap(settingsRaw, options.MaxPartBytes, ct, settingsUri);
-            using var gr = GuardedXmlReader.Create(gs, options.MaxXmlDepth, options.OperationBudget, ct, settingsUri);
+            using var gr = GuardedXmlReader.Create(gs, options.MaxXmlDepth, options.MaxAttributesPerElement, options.OperationBudget, ct, settingsUri);
             try
             {
                 ReadSettings(gr, doc);
@@ -157,7 +159,7 @@ internal static class DocumentLoader
         (Section, System.Collections.Generic.List<SectionXml.Reference>)? bodySectPr = null;
         using var raw = pkg.OpenPart(documentUri);
         using var s = GuardedPartStream.Wrap(raw, options.MaxPartBytes, ct, documentUri);
-        using var r = GuardedXmlReader.Create(s, options.MaxXmlDepth, options.OperationBudget, ct, documentUri);
+        using var r = GuardedXmlReader.Create(s, options.MaxXmlDepth, options.MaxAttributesPerElement, options.OperationBudget, ct, documentUri);
         var mediaCache = new System.Collections.Generic.Dictionary<string, (byte[] Bytes, string ContentType)?>(StringComparer.Ordinal);
         doc.LoadedMediaCache = mediaCache;
         var bodyImages = new ImageSource(pkg, documentUri, options, ct, mediaCache, doc.SkippedPartsList);
@@ -215,6 +217,22 @@ internal static class DocumentLoader
     internal static string Resolve(string sourceUri, string target)
         => target.StartsWith('/') ? target : sourceUri[..(sourceUri.LastIndexOf('/') + 1)] + target;
 
+    /// <summary>Every attribute of the current element, in order, without namespace declarations.</summary>
+    private static System.Collections.Generic.List<(string?, string, string, string)> AttributesOf(XmlReader r)
+    {
+        var attrs = new System.Collections.Generic.List<(string?, string, string, string)>();
+        if (r.MoveToFirstAttribute())
+        {
+            do
+            {
+                if (r.Prefix == "xmlns" || r.LocalName == "xmlns" && r.Prefix.Length == 0) continue;
+                attrs.Add((r.Prefix.Length == 0 ? null : r.Prefix, r.LocalName, r.NamespaceURI, r.Value));
+            } while (r.MoveToNextAttribute());
+            r.MoveToElement();
+        }
+        return attrs;
+    }
+
     internal static void ReadSettings(XmlReader r, Document doc)
     {
         if (!r.Read()) return;
@@ -226,6 +244,9 @@ internal static class DocumentLoader
             if (r.NodeType != XmlNodeType.Element || r.Depth != childDepth || r.NamespaceURI != W) continue;
             switch (r.LocalName)
             {
+                // D-437 and D-441: the password to modify and restrict editing, kept exactly as the file has them.
+                case "writeProtection": doc.SetWriteProtectionFromFile(new WriteProtection(AttributesOf(r))); break;
+                case "documentProtection": doc.SetDocumentProtectionFromFile(new DocumentProtection(AttributesOf(r))); break;
                 case "evenAndOddHeaders": doc.DifferentOddAndEvenPages = RunProperties.OnOff(r) == true; break;
                 case "mirrorMargins": doc.MirrorMargins = RunProperties.OnOff(r) == true; break;
                 case "gutterAtTop": doc.GutterAtTop = RunProperties.OnOff(r) == true; break;
@@ -454,7 +475,7 @@ internal static class DocumentLoader
             try
             {
                 using var gs = GuardedPartStream.Wrap(raw, options.MaxPartBytes, ct, uri);
-                using var r = GuardedXmlReader.Create(gs, options.MaxXmlDepth, options.OperationBudget, ct, uri);
+                using var r = GuardedXmlReader.Create(gs, options.MaxXmlDepth, options.MaxAttributesPerElement, options.OperationBudget, ct, uri);
                 FontTableXml.Read(r, doc.Fonts, Embed);
                 EnsureWellFormed(r, uri);
             }
@@ -485,7 +506,7 @@ internal static class DocumentLoader
             try
             {
                 using var gs = GuardedPartStream.Wrap(raw, options.MaxPartBytes, ct, uri);
-                using var r = GuardedXmlReader.Create(gs, options.MaxXmlDepth, options.OperationBudget, ct, uri);
+                using var r = GuardedXmlReader.Create(gs, options.MaxXmlDepth, options.MaxAttributesPerElement, options.OperationBudget, ct, uri);
                 var xd = new XmlDocument { XmlResolver = null };
                 xd.Load(r);
                 if (xd.DocumentElement is null) continue;
@@ -615,7 +636,7 @@ internal static class DocumentLoader
         {
             var images = new ImageSource(pkg, commentsUri, options, ct, mediaCache, doc.SkippedPartsList);
             using var gs = GuardedPartStream.Wrap(raw, options.MaxPartBytes, ct, commentsUri);
-            using var r = GuardedXmlReader.Create(gs, options.MaxXmlDepth, options.OperationBudget, ct, commentsUri);
+            using var r = GuardedXmlReader.Create(gs, options.MaxXmlDepth, options.MaxAttributesPerElement, options.OperationBudget, ct, commentsUri);
             if (!r.Read()) return;
             r.MoveToContent();
             int depth = r.Depth + 1;
@@ -681,7 +702,7 @@ internal static class DocumentLoader
         try
         {
             using var gs = GuardedPartStream.Wrap(ext, options.MaxPartBytes, ct, extendedUri);
-            using var r = GuardedXmlReader.Create(gs, options.MaxXmlDepth, options.OperationBudget, ct, extendedUri);
+            using var r = GuardedXmlReader.Create(gs, options.MaxXmlDepth, options.MaxAttributesPerElement, options.OperationBudget, ct, extendedUri);
             while (r.Read())
             {
                 if (r.NodeType != XmlNodeType.Element || r.NamespaceURI != W15 || r.LocalName != "commentEx") continue;
@@ -706,7 +727,7 @@ internal static class DocumentLoader
     {
         {
             using var gs = GuardedPartStream.Wrap(raw, options.MaxPartBytes, ct, uri);
-            using var r = GuardedXmlReader.Create(gs, options.MaxXmlDepth, options.OperationBudget, ct, uri);
+            using var r = GuardedXmlReader.Create(gs, options.MaxXmlDepth, options.MaxAttributesPerElement, options.OperationBudget, ct, uri);
             if (!r.Read()) return;
             r.MoveToContent();
             int noteDepth = r.Depth + 1;
@@ -775,14 +796,14 @@ internal static class DocumentLoader
             bytes = ms.ToArray();
         }
         TextWatermark? watermark;
-        using (var wr = GuardedXmlReader.Create(new MemoryStream(bytes, false), options.MaxXmlDepth, budget: null, ct, uri)) // a scan, no model built: not counted
+        using (var wr = GuardedXmlReader.Create(new MemoryStream(bytes, false), options.MaxXmlDepth, options.MaxAttributesPerElement, budget: null, ct, uri)) // a scan, no model built: not counted
         {
             watermark = FindWatermark(wr);
             EnsureWellFormed(wr, uri);
         }
         var images = new ImageSource(pkg, uri, options, ct, mediaCache, loadContext.Skipped);
         var story = new StoryContext(loadContext, images) { NoNoteReferences = true, PartUri = uri };
-        using var r = GuardedXmlReader.Create(new MemoryStream(bytes, false), options.MaxXmlDepth, options.OperationBudget, ct, uri);
+        using var r = GuardedXmlReader.Create(new MemoryStream(bytes, false), options.MaxXmlDepth, options.MaxAttributesPerElement, options.OperationBudget, ct, uri);
         if (!r.Read()) return (content, watermark);
         while (!r.EOF)
         {
@@ -821,6 +842,7 @@ internal static class DocumentLoader
     /// <summary>The text watermark Word writes in a header: a VML shape whose id starts with PowerPlusWaterMarkObject.</summary>
     private static TextWatermark? FindWatermark(XmlReader r)
     {
+        using var fileValues = ValueChecks.FromFile(); // colours from the file (or already in the model) are kept as they are (D-03)
         while (r.Read())
         {
             if (r.NodeType != XmlNodeType.Element || r.NamespaceURI != DocumentSerializer.Vml || r.LocalName != "shape") continue;

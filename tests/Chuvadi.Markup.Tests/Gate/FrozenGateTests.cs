@@ -23,7 +23,7 @@ namespace Chuvadi.Markup.Tests.Gate
     {
         /// <summary>SHA-256 of Gate/Data/expected.jsonl.gz. A refreeze (an approved rule-5 change only) changes this
         /// value in the same PR, together with the refreeze report.</summary>
-        public const string ExpectedSha256 = "1DFF1664DD27A0006480B4A966178D7C9E949D80D0BAF42673AAA3ABD5E8052E";
+        public const string ExpectedSha256 = "9DFC091875B1DF5EC732BA064F26F7F6F6ACD60D302F4F0E17DA312B6EE096D6";
 
         internal static string DataDir => Path.Combine(AppContext.BaseDirectory, "Gate", "Data");
 

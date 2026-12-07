@@ -47,7 +47,7 @@ public sealed class Bookmark
         if (name.Length > 40) throw new ArgumentException("A bookmark name has at most 40 characters (Word's limit).", nameof(name));
         foreach (var c in name)
             if (char.IsWhiteSpace(c) || char.IsControl(c)) throw new ArgumentException("A bookmark name cannot contain spaces or control characters.", nameof(name));
-        return name;
+        return Internal.ValueChecks.TextRequired(name, nameof(name)); // unpaired surrogates and U+FFFE/U+FFFF
     }
 
     /// <summary>Renames without checking Word's rules (Append keeps loaded names as they were).</summary>
@@ -85,7 +85,7 @@ public sealed class Field
     /// <summary>Creates a field with an instruction, e.g. <c>DATE \@ "d MMMM yyyy"</c> or <c>REF Total \h</c>.</summary>
     public Field(string instruction)
     {
-        _instruction = instruction ?? throw new ArgumentNullException(nameof(instruction));
+        _instruction = Internal.XmlChars.Check(instruction ?? throw new ArgumentNullException(nameof(instruction)), nameof(instruction), allowVerticalTab: false)!;
     }
 
     /// <summary>
@@ -105,7 +105,7 @@ public sealed class Field
         }
         set
         {
-            _instruction = value ?? throw new ArgumentNullException(nameof(value));
+            _instruction = Internal.XmlChars.Check(value ?? throw new ArgumentNullException(nameof(value)), nameof(Instruction), allowVerticalTab: false)!;
             _parts = null;
         }
     }
@@ -118,7 +118,8 @@ public sealed class Field
     public IReadOnlyList<object> InstructionParts => _parts ?? new List<object> { _instruction };
 
     /// <summary>For a field nested in another field's instruction: its cached result text.</summary>
-    public string? CachedResult { get; set; }
+    public string? CachedResult { get => _cachedResult; set => _cachedResult = Internal.XmlChars.Check(value, nameof(CachedResult)); }
+    private string? _cachedResult;
 
     /// <summary>Sets the instruction as parts (strings and nested fields).</summary>
     public void SetInstructionParts(IEnumerable<object> parts)
@@ -129,6 +130,7 @@ public sealed class Field
         {
             if (p is not (string or Field)) throw new ArgumentException("Instruction parts are strings or nested fields.", nameof(parts));
             if (ReferenceEquals(p, this)) throw new ArgumentException("A field cannot contain itself.", nameof(parts));
+            if (p is string text) Internal.XmlChars.Check(text, nameof(parts), allowVerticalTab: false);
             list.Add(p);
         }
         _parts = list.Exists(p => p is Field) ? list : null;
@@ -409,30 +411,42 @@ public sealed record NoteReferenceInfo(Paragraph Paragraph, int RunIndex, Note N
 /// <summary>Document properties (docProps/core.xml, app.xml and custom.xml).</summary>
 public sealed class DocumentProperties
 {
+    private string? _titleV;
     /// <summary>Title (dc:title).</summary>
-    public string? Title { get; set; }
+    public string? Title { get => _titleV; set => _titleV = Internal.ValueChecks.Text(value, nameof(Title)); }
+    private string? _subjectV;
     /// <summary>Subject (dc:subject).</summary>
-    public string? Subject { get; set; }
+    public string? Subject { get => _subjectV; set => _subjectV = Internal.ValueChecks.Text(value, nameof(Subject)); }
+    private string? _authorV;
     /// <summary>Author (dc:creator). Null = "Chuvadi.Docs" is written.</summary>
-    public string? Author { get; set; }
+    public string? Author { get => _authorV; set => _authorV = Internal.ValueChecks.Text(value, nameof(Author)); }
+    private string? _keywordsV;
     /// <summary>Keywords (cp:keywords).</summary>
-    public string? Keywords { get; set; }
+    public string? Keywords { get => _keywordsV; set => _keywordsV = Internal.ValueChecks.Text(value, nameof(Keywords)); }
+    private string? _descriptionV;
     /// <summary>Comments (dc:description).</summary>
-    public string? Description { get; set; }
+    public string? Description { get => _descriptionV; set => _descriptionV = Internal.ValueChecks.Text(value, nameof(Description)); }
+    private string? _categoryV;
     /// <summary>Category (cp:category).</summary>
-    public string? Category { get; set; }
+    public string? Category { get => _categoryV; set => _categoryV = Internal.ValueChecks.Text(value, nameof(Category)); }
+    private string? _contentStatusV;
     /// <summary>Status (cp:contentStatus).</summary>
-    public string? ContentStatus { get; set; }
+    public string? ContentStatus { get => _contentStatusV; set => _contentStatusV = Internal.ValueChecks.Text(value, nameof(ContentStatus)); }
+    private string? _lastModifiedByV;
     /// <summary>Last modified by (cp:lastModifiedBy).</summary>
-    public string? LastModifiedBy { get; set; }
+    public string? LastModifiedBy { get => _lastModifiedByV; set => _lastModifiedByV = Internal.ValueChecks.Text(value, nameof(LastModifiedBy)); }
+    private string? _revisionV;
     /// <summary>Revision number (cp:revision).</summary>
-    public string? Revision { get; set; }
+    public string? Revision { get => _revisionV; set => _revisionV = Internal.ValueChecks.Text(value, nameof(Revision)); }
+    private string? _languageV;
     /// <summary>Language (dc:language).</summary>
-    public string? Language { get; set; }
+    public string? Language { get => _languageV; set => _languageV = Internal.ValueChecks.Text(value, nameof(Language)); }
+    private string? _identifierV;
     /// <summary>Identifier (dc:identifier).</summary>
-    public string? Identifier { get; set; }
+    public string? Identifier { get => _identifierV; set => _identifierV = Internal.ValueChecks.Text(value, nameof(Identifier)); }
+    private string? _versionV;
     /// <summary>Version (cp:version).</summary>
-    public string? Version { get; set; }
+    public string? Version { get => _versionV; set => _versionV = Internal.ValueChecks.Text(value, nameof(Version)); }
     /// <summary>Created (dcterms:created). Null = the time of saving.</summary>
     public DateTime? Created { get; set; }
     /// <summary>Modified (dcterms:modified). Null = the time of saving; a loaded value left unchanged is also replaced by the time of saving.</summary>
@@ -443,14 +457,18 @@ public sealed class DocumentProperties
     /// <summary>Last printed (cp:lastPrinted).</summary>
     public DateTime? LastPrinted { get; set; }
 
+    private string? _companyV;
     /// <summary>Company (app.xml).</summary>
-    public string? Company { get; set; }
+    public string? Company { get => _companyV; set => _companyV = Internal.ValueChecks.Text(value, nameof(Company)); }
+    private string? _managerV;
     /// <summary>Manager (app.xml).</summary>
-    public string? Manager { get; set; }
+    public string? Manager { get => _managerV; set => _managerV = Internal.ValueChecks.Text(value, nameof(Manager)); }
+    private string? _templateV;
     /// <summary>Template the document was based on (app.xml), e.g. "Normal.dotm".</summary>
-    public string? Template { get; set; }
+    public string? Template { get => _templateV; set => _templateV = Internal.ValueChecks.Text(value, nameof(Template)); }
+    private string? _hyperlinkBaseV;
     /// <summary>Hyperlink base (app.xml).</summary>
-    public string? HyperlinkBase { get; set; }
+    public string? HyperlinkBase { get => _hyperlinkBaseV; set => _hyperlinkBaseV = Internal.ValueChecks.Text(value, nameof(HyperlinkBase)); }
 
     /// <summary>
     /// Custom properties (custom.xml) by name: string, bool, int, uint, long, double, float, decimal

@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Chuvadi.Docs.Legacy</RootNamespace>
+    <AssemblyName>Chuvadi.Docs.Legacy</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+
+    <Product>Chuvadi.Docs.Legacy</Product>
+    <Description>Reads legacy Word 97–2003 documents (.doc, .dot) into a Chuvadi.Docs Document, read-only: text, character and paragraph formatting, styles, lists, tables, sections with headers and footers, notes, comments, fields, bookmarks, pictures and tracked changes; RC4 and RC4 CryptoAPI encrypted files with their password. Hardened for untrusted input. Pure BCL; depends only on Chuvadi.Docs.</Description>
+    <Authors>Arun</Authors>
+    <Company>Chuvadi</Company>
+    <Version>0.1.0</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
+    <PackageTags>doc;word;word97;legacy;binary;docx</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Chuvadi.Docs.Legacy.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Chuvadi.Docs\Chuvadi.Docs.csproj" />
+  </ItemGroup>
+
+  <!-- The shared pieces this reader uses (Docs chat, D-429), source-linked: the hardened compound-file reader, Office
+       binary RC4 decryption and the OfficeArt BLIP reader. Internal; the DLL stays a single zero-dependency assembly. -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\Cfb\*.cs" Link="Shared\Cfb\%(Filename)%(Extension)" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\Crypto\Binary\*.cs" Link="Shared\Crypto\Binary\%(Filename)%(Extension)" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\OfficeArt\*.cs" Link="Shared\OfficeArt\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

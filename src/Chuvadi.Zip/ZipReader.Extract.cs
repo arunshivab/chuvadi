@@ -31,10 +31,9 @@ public sealed partial class ZipReader
         var buf = new byte[81920];
         long processed = 0;
 
-        foreach (var entry in list)
+        var plan = PlanAll(list, root, options, result, default);
+        foreach (var (entry, target) in plan)
         {
-            var target = Plan(entry, root, options, result);
-            if (target is null) continue;
             if (entry.IsDirectory)
             {
                 if (!Directory.Exists(target)) { Directory.CreateDirectory(target); result.DirectoriesCreated++; }
@@ -42,6 +41,7 @@ public sealed partial class ZipReader
             }
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             EnsureNoLinkEscape(root, target, entry.Name);
+            if (new FileInfo(target).LinkTarget is not null) { try { File.Delete(target); } catch { } }   // never write through a link
             long written = 0;
             bool complete = false;
             try
@@ -87,11 +87,10 @@ public sealed partial class ZipReader
         var buf = new byte[81920];
         long processed = 0;
 
-        foreach (var entry in list)
+        var plan = PlanAll(list, root, options, result, ct);
+        foreach (var (entry, target) in plan)
         {
             ct.ThrowIfCancellationRequested();
-            var target = Plan(entry, root, options, result);
-            if (target is null) continue;
             if (entry.IsDirectory)
             {
                 if (!Directory.Exists(target)) { Directory.CreateDirectory(target); result.DirectoriesCreated++; }
@@ -99,6 +98,7 @@ public sealed partial class ZipReader
             }
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             EnsureNoLinkEscape(root, target, entry.Name);
+            if (new FileInfo(target).LinkTarget is not null) { try { File.Delete(target); } catch { } }   // never write through a link
             long written = 0;
             bool complete = false;
             try
@@ -127,6 +127,31 @@ public sealed partial class ZipReader
             options.Progress?.Report(new ZipProgress(entry.Name, entry.Index, list.Count, processed));
         }
         return result;
+    }
+
+    /// <summary>
+    /// Plans every entry before anything is written, so a refusal (an unsafe path, a case-only collision, or a file that already
+    /// exists under <see cref="ZipOverwritePolicy.Fail"/>) happens before the first file is created and leaves the folder as it was.
+    /// </summary>
+    private List<(ZipEntryInfo Entry, string Target)> PlanAll(IReadOnlyList<ZipEntryInfo> list, string root, ZipExtractOptions options,
+        ZipExtractionResult result, CancellationToken ct)
+    {
+        var plan = new List<(ZipEntryInfo, string)>(list.Count);
+        var planned = new HashSet<string>(PathSafety.CaseInsensitiveTarget ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var entry in list)
+        {
+            ct.ThrowIfCancellationRequested();
+            var target = Plan(entry, root, options, result);
+            if (target is null) continue;
+            // the same file named twice in one archive: the second is an "existing file" for the policy, as if extracted in order
+            if (!entry.IsDirectory && !planned.Add(target))
+            {
+                if (options.Overwrite == ZipOverwritePolicy.Skip) { result.SkippedExisting.Add(entry.Name); continue; }
+                if (options.Overwrite == ZipOverwritePolicy.Fail) throw new ZipTargetExistsException(entry.Name, target);
+            }
+            plan.Add((entry, target));
+        }
+        return plan;
     }
 
     /// <summary>Returns the full target path, or null if the entry is skipped.</summary>
@@ -168,14 +193,31 @@ public sealed partial class ZipReader
                 $"Refusing to extract entry '{entry.Name}': it resolves outside the target directory (zip-slip).");
         }
 
+        if (PathSafety.CaseInsensitiveTarget)
+        {
+            string key = norm.TrimEnd('/');
+            var seen = result.FoldedNames ??= new Dictionary<string, (string Name, bool IsDirectory)>(StringComparer.OrdinalIgnoreCase);
+            if (seen.TryGetValue(key, out var first))
+            {
+                bool sameName = string.Equals(first.Name, key, StringComparison.Ordinal);
+                bool bothDirectories = first.IsDirectory && entry.IsDirectory;
+                if (!sameName && !bothDirectories)
+                {
+                    if (options.UnsafePaths == ZipUnsafePathPolicy.Skip) { result.SkippedUnsafe.Add(entry.Name); return null; }
+                    throw new ZipUnsafePathException(entry.Name,
+                        $"Refusing to extract entry '{entry.Name}': its name differs from '{first.Name}' only in letter case, and the target file system treats them as one file.");
+                }
+            }
+            else seen[key] = (key, entry.IsDirectory);
+        }
+
         if (!entry.IsDirectory)
         {
             var fi = new FileInfo(full);
-            if (fi.LinkTarget is not null) { try { File.Delete(full); } catch { } }   // never write through a link
-            else if (fi.Exists)
+            if (fi.LinkTarget is null && fi.Exists)                       // an existing link is replaced at write time, never written through
             {
                 if (options.Overwrite == ZipOverwritePolicy.Skip) { result.SkippedExisting.Add(entry.Name); return null; }
-                if (options.Overwrite == ZipOverwritePolicy.Fail) throw new IOException($"File already exists: {full}");
+                if (options.Overwrite == ZipOverwritePolicy.Fail) throw new ZipTargetExistsException(entry.Name, full);
             }
         }
         return full;

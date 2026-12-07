@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Chuvadi.Sheets.Legacy</RootNamespace>
+    <AssemblyName>Chuvadi.Sheets.Legacy</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+
+    <Product>Chuvadi.Sheets.Legacy</Product>
+    <Description>Opt-in reader for Excel 97-2003 workbooks (.xls, BIFF8) into the Chuvadi.Sheets Workbook model. Values only, never formulas. Pure BCL, no NuGet dependencies beyond Chuvadi.Sheets.</Description>
+    <Authors>Arun</Authors>
+    <Company>Chuvadi</Company>
+    <Version>0.1.0</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- CS0436: Chuvadi.Sheets lets this package see its internals (D-431, for three members: HasMacros' setter,
+         Workbook.AddLoadWarning, the LoadWarning constructor). Sheets also compiles shared/Chuvadi.Internal, so its internal
+         copy of the Cfb types becomes visible here too. This package compiles its own copy (below) and the compiler uses it,
+         which is what's wanted: Sheets.Legacy depends on Sheets' internals only for those three members, never on Sheets'
+         build of the shared code. -->
+    <NoWarn>$(NoWarn);CS1591;CS0436</NoWarn>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
+    <PackageTags>xls;excel;biff8;spreadsheet;legacy</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Chuvadi.Sheets.Legacy.Tests" />
+  </ItemGroup>
+
+  <!-- Builds the Workbook through Chuvadi.Sheets' public API (D-427, Q13), except three internal members it reaches through
+       InternalsVisibleTo (D-431, a recorded exception under Rule 6): HasMacros' setter, Workbook.AddLoadWarning and the
+       LoadWarning constructor. Those three are marked in Sheets' source: a change to them needs a Sheets.Legacy release. -->
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\Chuvadi.Sheets\Chuvadi.Sheets.csproj" />
+  </ItemGroup>
+
+  <!-- The shared hardened compound-file reader (owned by the Docs chat), source-linked as Chuvadi.Sheets links
+       shared/: it needs nothing else from shared/. -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\Cfb\*.cs"
+             Link="Shared\Cfb\%(Filename)%(Extension)" />
+    <!-- The shared RC4 and RC4 CryptoAPI decryptor (Docs chat, D-429), for password-protected .xls files. -->
+    <Compile Include="$(MSBuildThisFileDirectory)..\..\shared\Chuvadi.Internal\Crypto\Binary\*.cs"
+             Link="Shared\Crypto\Binary\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

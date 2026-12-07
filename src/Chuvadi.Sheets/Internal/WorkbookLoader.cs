@@ -30,6 +30,7 @@ internal static class WorkbookLoader
             LoadedDefinedNames = reader.DefinedNames,
             DisplayCulture = reader.Options.DisplayCulture ?? System.Globalization.CultureInfo.InvariantCulture,
         };
+        if (reader.WriteProtection is { } wp) wb.SetWriteProtection(wp);   // 2.3.0 (D-437): kept exactly as loaded
 
         // One shared, immutable holder per cell format (see Cell.SetLoadedStyle).
         var boxes = new CellStyleBox?[styles.CellFormats.Count];
@@ -45,12 +46,18 @@ internal static class WorkbookLoader
             return boxes[index];
         }
 
+        // 2.3.0 (SEC-01, D-436): refuse a workbook with too many cells before keeping any of them.
+        if (maxCells < long.MaxValue) CellPreCount.CheckXlsx(reader, maxCells);
+
         var names = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
         foreach (var sheetInfo in reader.Sheets)
         {
             // 2.2.1 (P9, SEC-05): a damaged sheet list is a malformed file, not the caller's InvalidOperationException.
             if (sheetInfo.Name.Length == 0)
                 throw new XlsxFormatException("The file is not a valid xlsx workbook: a sheet in workbook.xml has an empty name.");
+            // 2.3.0 (NEW-E): a name the writer would refuse is refused here, so a workbook that loads can be saved.
+            if (XlsxWriter.SheetNameProblem(sheetInfo.Name) is string problem)
+                throw new XlsxFormatException($"The file is not a valid xlsx workbook: the sheet '{sheetInfo.Name}' has a name a worksheet can't have. {problem}");
             if (!names.Add(sheetInfo.Name))
                 throw new XlsxFormatException($"The file is not a valid xlsx workbook: workbook.xml lists two sheets named '{sheetInfo.Name}' (names are case-insensitive).");
             var sheet = wb.AddSheet(sheetInfo.Name);
@@ -76,8 +83,7 @@ internal static class WorkbookLoader
                     if (cellsBefore + sheet.CellCount > maxCells)
                         throw new XlsxLimitExceededException("MaxCells", maxCells, cellsBefore + sheet.CellCount,
                             $"Sheet '{sheetInfo.Name}', cell {CellAddress.ToA1(row.RowNumber, colIdx + 1)}: the workbook has more cells than "
-                            + "XlsxReaderOptions.MaxCells allows in memory. Read it with the streaming XlsxReader, or raise MaxCells "
-                            + "(or use XlsxReaderOptions.ForTrustedInput()) for a file you trust.");
+                            + "allowed in memory. Read it with the streaming XlsxReader, which keeps constant memory");
                     if (formula is not null)
                         cell.SetLoadedFormula(formula.Text, v, formula.Kind == FormulaKind.Array ? formula.Range : null);
                     else if (row.GetRichText(colIdx) is { } rich && v is string)

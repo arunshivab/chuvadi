@@ -38,6 +38,14 @@ namespace Chuvadi.Print.ManualTests
         /// <summary>When set, the next Print-Job is answered with this status (then cleared).</summary>
         public IppStatusCode? FailNextJobWith { get; set; }
 
+        /// <summary>
+        /// When set, called for each Get-Printer-Attributes with its 1-based number and a copy of
+        /// <see cref="PrinterAttributes"/> that it may change before it is sent (for a printer whose state changes, D-456).
+        /// </summary>
+        public Action<int, IppAttributeGroup>? EachAttributesRead { get; set; }
+
+        private int _attributeReads;
+
         /// <summary>Queues answered to CUPS-Get-Printers, as a CUPS server would. Empty by default.</summary>
         public List<IppAttributeGroup> CupsQueues { get; } = new();
 
@@ -138,6 +146,7 @@ namespace Chuvadi.Print.ManualTests
                 {
                     IppAttributeGroup printer = response.AddGroup(IppTag.PrinterAttributes);
                     foreach (IppAttribute a in PrinterAttributes.Attributes) printer.Add(a);
+                    EachAttributesRead?.Invoke(Interlocked.Increment(ref _attributeReads), printer);
                     break;
                 }
                 case IppOperation.PrintJob:

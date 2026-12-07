@@ -35,6 +35,7 @@ namespace Chuvadi.Print.Ipp
         private IppResolution _resolution;
         private PwgSheetBack _sheetBack;
         private string _mediaName = string.Empty;
+        private TimeSpan _acceptJobsTimeout = IppAcceptWait.DefaultTimeout;
 
         public IppPrinterTarget(string printerUri, IppClientOptions? clientOptions = null)
         {
@@ -112,10 +113,35 @@ namespace Chuvadi.Print.Ipp
         /// <summary>When set, waits up to this long for the printer to finish the job (see <see cref="IppDocumentTarget.WaitForCompletion"/>).</summary>
         public TimeSpan? WaitForCompletion { get; set; }
 
+        /// <summary>How often job state, and a busy printer's state, is polled while waiting. Default 2 seconds.</summary>
         public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(2);
+
+        /// <summary>
+        /// How long to wait for a printer that is not accepting jobs, for example while it finishes the previous job
+        /// (D-456): before the job, and again if the printer answers the Print-Job with "busy" or "not accepting jobs".
+        /// Each wait polls every <see cref="PollInterval"/> and honours the job's cancellation token. A printer whose
+        /// state reasons say it is paused, shut down or deactivated fails at once. Default 5 minutes;
+        /// <see cref="TimeSpan.Zero"/> fails at once, as before 1.0.0-rc.8; <see cref="Timeout.InfiniteTimeSpan"/> waits
+        /// until cancelled.
+        /// </summary>
+        public TimeSpan AcceptJobsTimeout
+        {
+            get => _acceptJobsTimeout;
+            set
+            {
+                IppAcceptWait.Validate(value, nameof(AcceptJobsTimeout));
+                _acceptJobsTimeout = value;
+            }
+        }
 
         /// <summary>Printer job id of the most recent job (0 before the first).</summary>
         public int LastJobId { get; private set; }
+
+        /// <summary>
+        /// The margins the most recent job was laid out with and asked the printer for (D-456), or null before the first
+        /// <see cref="GetCapabilities"/>. See <see cref="IppJobTicket.LayoutMargins"/>.
+        /// </summary>
+        public IppMarginChoice? LastMargins { get; private set; }
 
         /// <summary>Settings that could not be expressed exactly in the most recent job.</summary>
         public IReadOnlyList<string> LastApproximations => _approximations;
@@ -130,6 +156,7 @@ namespace Chuvadi.Print.Ipp
         }
 
         public IppPrinterTarget WithMaxRasterDpi(double? dpi) { MaxRasterDpi = dpi; return this; }
+        public IppPrinterTarget WithAcceptJobsTimeout(TimeSpan timeout) { AcceptJobsTimeout = timeout; return this; }
         public IppPrinterTarget WithSheetBack(PwgSheetBack? sheetBack) { SheetBackOverride = sheetBack; return this; }
         public IppPrinterTarget WithSpool(IppSpoolMode mode, long? memoryLimit = null)
         {
@@ -145,9 +172,10 @@ namespace Chuvadi.Print.Ipp
         public PrintTargetCapabilities GetCapabilities(PrintSettings settings)
         {
             if (settings is null) throw new ArgumentNullException(nameof(settings));
-            IppPrinterCapabilities caps = new(_client.GetPrinterAttributes().Group(IppTag.PrinterAttributes)
-                                              ?? throw new IppException("The printer returned no printer attributes."));
+            IppPrinterCapabilities caps = Query(CancellationToken.None);
             _caps = caps;
+            IppMarginChoice margins = IppJobTicket.LayoutMargins(settings, caps, JobOptions);
+            LastMargins = margins;
             if (!caps.SupportsFormat(PwgRasterFormat))
                 throw new NotSupportedException("The printer does not accept PWG Raster (" + PwgRasterFormat
                                                 + "). Send the PDF with IppDocumentTarget and PrintJob.SubmitTo instead.");
@@ -157,7 +185,7 @@ namespace Chuvadi.Print.Ipp
             {
                 DpiX = resolution.CrossFeedDpi,
                 DpiY = resolution.FeedDpi,
-                HardMargins = caps.MinimumMargins,
+                HardMargins = margins.Margins,
                 SupportsCopies = caps.MaxCopies > 1,
                 SupportsCollate = caps.SupportsCollatedCopies,
                 SupportsDuplex = caps.SupportsDuplex,
@@ -175,7 +203,8 @@ namespace Chuvadi.Print.Ipp
         {
             _context = context ?? throw new ArgumentNullException(nameof(context));
             IppPrinterCapabilities caps = _caps ?? throw new InvalidOperationException("GetCapabilities was not called.");
-            if (!caps.IsAcceptingJobs) throw new IppException("The printer is not accepting jobs.");
+            caps = IppAcceptWait.UntilAccepting(caps, Query, AcceptJobsTimeout, PollInterval, context.CancellationToken);
+            _caps = caps;
 
             _approximations.Clear();
             _resolution = ChooseResolution(caps.PwgRasterResolutions, MaxRasterDpi);
@@ -286,9 +315,12 @@ namespace Chuvadi.Print.Ipp
             {
                 spool.Flush();
                 spool.Position = 0;
-                LastJobId = _client.PrintJob(spool, PwgRasterFormat, _ticket, _context?.DocumentTitle ?? "Chuvadi.Print job");
+                CancellationToken cancellationToken = _context?.CancellationToken ?? CancellationToken.None;
+                LastJobId = IppAcceptWait.Send(
+                    () => _client.PrintJob(spool, PwgRasterFormat, _ticket, _context?.DocumentTitle ?? "Chuvadi.Print job", cancellationToken),
+                    () => spool.Position = 0, Query, AcceptJobsTimeout, PollInterval, cancellationToken);
                 if (WaitForCompletion.HasValue)
-                    IppJobWaiter.Wait(_client, LastJobId, WaitForCompletion.Value, PollInterval, CancellationToken.None);
+                    IppJobWaiter.Wait(_client, LastJobId, WaitForCompletion.Value, PollInterval, cancellationToken);
             }
             finally
             {
@@ -306,6 +338,10 @@ namespace Chuvadi.Print.Ipp
         }
 
         // ------------------------------------------------------------------ helpers
+
+        private IppPrinterCapabilities Query(CancellationToken cancellationToken)
+            => new(_client.GetPrinterAttributes(null, cancellationToken).Group(IppTag.PrinterAttributes)
+                   ?? throw new IppException("The printer returned no printer attributes."));
 
         /// <summary>
         /// Back-side transform for PWG Raster: the CrossFeedTransform and FeedTransform header values

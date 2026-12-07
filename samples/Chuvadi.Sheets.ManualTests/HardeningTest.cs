@@ -185,7 +185,7 @@ internal static class HardeningTest
                 foreach (var _ in reader.Sheet(1).Rows) rows++;
                 throw new Exception($"Expected the part-size cap to trigger; read {rows} rows.");
             }
-            catch (InvalidDataException ex) when (ex.Message.Contains("limit")) { /* expected */ }
+            catch (XlsxLimitExceededException ex) when (ex.LimitName == "MaxPartBytes") { /* expected (InvalidDataException until 2.2.1) */ }
         });
 
         Check("XlsxReaderOptions.MaxPartBytes — generous cap reads normally", () =>

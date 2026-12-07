@@ -355,59 +355,56 @@ public static class HardeningTests
             using var r = DocxReader.Open(path, "pw");
             AssertContains(r.ExtractText(), "spin guarded", "decrypted text");
         });
-        // The encrypted fixture is read into memory BEFORE any timing starts, and every cancellation
-        // check below decrypts from a MemoryStream, never from a path (D-44). On Windows, Microsoft
-        // Defender scans an encrypted Office file inside the OS file-open by trying the default
-        // password, which runs the full key derivation at the file's spin count (about 13 s for
-        // 3,000,000 spins on the first open). That happens before library code runs, so neither
-        // MaxSpinCount nor the CancellationToken can shorten it; these checks time the library's work.
-        //
-        // D-302: the derivation must provably outlast the cancel, on whatever machine runs this. The file is
-        // saved with a small spin count (fast), then its EncryptionInfo is rewritten to a spin count measured
-        // here to take at least 20 s. The cancel comes after 150–200 ms from a dedicated thread, so it always
-        // lands inside the derivation; if the library stopped polling the token, the check would fail after
-        // about 20 s instead of passing by luck. The password no longer matches the rewritten spin count,
-        // which never matters: the derivation is cancelled before any key is checked.
-        var slowPath = Path.Combine(outDir, "hard-spin-slow.docx");
+        // D-466: cancellation inside the key derivation is proved at a known round, with no clock. The shared
+        // AgileEncryption.SpinCheckHook (internal, a test seam, null by default) is called at every
+        // CancellationCheckInterval (4,096) rounds inside the loop, just before the token is checked. The
+        // hook cancels the token at round 8,192; the checks then require OperationCanceledException, that
+        // round 8,192 was reached, that no later round ran, and that the derivation never completed. The
+        // fixture is a small save whose EncryptionInfo is rewritten to 3,000,000 spins, so the loop has far
+        // more rounds than 8,192; the password no longer matches that spin count, so a derivation that ran
+        // to the end would be reported as a wrong password, never as a cancellation.
+        var fastStream = new MemoryStream();
         var slowDoc = new Document();
         slowDoc.AddParagraph("slow");
-        var fastStream = new MemoryStream();
         slowDoc.SaveTo(fastStream, new EncryptionOptions { Password = "pw", SpinCount = 1_000 });
-        var fastBytes = fastStream.ToArray();
-        int slowSpins = SpinsLasting(fastBytes, TimeSpan.FromSeconds(20));
-        var slowBytes = WithSpinCount(fastBytes, slowSpins);
-        File.WriteAllBytes(slowPath, slowBytes);
+        var slowBytes = WithSpinCount(fastStream.ToArray(), SlowSpins);
 
-        Check($"D-302: the slow fixture's key derivation is measured to outlast the cancel ({slowSpins:N0} spins, at least 20 s here)", () =>
-        {
-            AssertTrue(slowSpins >= 3_000_000, "at least the old 3,000,000 spins: " + slowSpins);
-            var info = Chuvadi.Internal.Crypto.CfbContainer.Read(new MemoryStream(slowBytes))["EncryptionInfo"];
-            AssertContains(System.Text.Encoding.UTF8.GetString(info, 8, info.Length - 8), $"spinCount=\"{slowSpins}\"", "rewritten EncryptionInfo");
-        });
-
-        Check("shared crypto: key derivation observes cancellation within ~1 s, never reported as a wrong password", () =>
+        Check("D-466: key derivation cancels inside the loop at a known round, never reported as a wrong password (DocxReader.Open)", () =>
         {
             var opts = new DocxReaderOptions { MaxSpinCount = null };
             using var cts = new CancellationTokenSource();
-            var total = Stopwatch.StartNew();
-            using var cancel = CancelLater.After(cts, 150);
-            AssertThrows<OperationCanceledException>(() => DocxReader.Open(new MemoryStream(slowBytes), "pw", opts, cts.Token).Dispose(), "Open during KDF");
-            long latency = cancel.MillisecondsSinceFired();
-            AssertTrue(latency < 1_000, $"KDF cancellation latency {latency} ms after the token fired");
-            AssertTrue(total.ElapsedMilliseconds < 5_000, $"Open ran {total.ElapsedMilliseconds} ms before stopping");
+            CancelAtKnownRound(cts, () => DocxReader.Open(new MemoryStream(slowBytes), "pw", opts, cts.Token).Dispose(), "Open", SlowSpins);
         });
-        Check("shared crypto: cancellation also stops Document.Load and DocxTemplate.Fill key derivation", () =>
+        Check("D-466: the same for Document.Load and for DocxTemplate.Fill reading an encrypted template; a cancelled Fill writes nothing", () =>
         {
             var opts = new DocxReaderOptions { MaxSpinCount = null };
             using var cts = new CancellationTokenSource();
-            using (var cancel = CancelLater.After(cts, 200))
-                cancel.Expect(() => Document.Load(new MemoryStream(slowBytes), "pw", opts, cts.Token), "Load during KDF");
+            CancelAtKnownRound(cts, () => Document.Load(new MemoryStream(slowBytes), "pw", opts, cts.Token), "Load", SlowSpins);
             using var cts2 = new CancellationTokenSource();
             var filled = new MemoryStream();
-            using (var cancel2 = CancelLater.After(cts2, 200))
-                cancel2.Expect(() => DocxTemplate.Fill(new MemoryStream(slowBytes), filled, new TemplateData(),
-                    new TemplateOptions { Password = "pw", ReadOptions = opts }, cts2.Token), "Fill during KDF");
+            CancelAtKnownRound(cts2, () => DocxTemplate.Fill(new MemoryStream(slowBytes), filled, new TemplateData(),
+                new TemplateOptions { Password = "pw", ReadOptions = opts }, cts2.Token), "Fill (encrypted template)", SlowSpins);
             AssertTrue(filled.Length == 0, "a cancelled fill writes nothing");
+        });
+        Check("D-466: DocxTemplate.Fill writing encrypted output cancels inside the key derivation at a known round and writes nothing", () =>
+        {
+            var template = new MemoryStream();
+            var t = new Document();
+            t.AddParagraph("Hello {{Name}}");
+            t.SaveTo(template);
+            var bytes = template.ToArray();
+            using var cts = new CancellationTokenSource();
+            var output = new MemoryStream();
+            CancelAtKnownRound(cts, () => DocxTemplate.Fill(new MemoryStream(bytes), output, new TemplateData().Set("Name", "Fictional"),
+                new TemplateOptions { OutputEncryption = new EncryptionOptions { Password = "pw", SpinCount = SlowSpins } }, cts.Token),
+                "Fill (encrypted output)", SlowSpins);
+            AssertTrue(output.Length == 0, "a cancelled encrypted fill writes nothing");
+            // The same fill without a cancel, at a small spin count, still works: the hook alone changes nothing.
+            var ok = new MemoryStream();
+            DocxTemplate.Fill(new MemoryStream(bytes), ok, new TemplateData().Set("Name", "Fictional"),
+                new TemplateOptions { OutputEncryption = new EncryptionOptions { Password = "pw", SpinCount = 1_000 } });
+            ok.Position = 0;
+            AssertContains(Document.Load(ok, "pw").GetText(), "Hello Fictional", "uncancelled encrypted fill");
         });
     }
 
@@ -460,23 +457,18 @@ public static class HardeningTests
             }, "mid-enumeration");
             AssertTrue(seen == 10, $"saw {seen} paragraphs after cancelling at 10");
         });
-        Check("B3 cancellation during a long ExtractText takes effect well within 1 s", () =>
+        Check("B3/D-466: cancelling during ExtractText stops it, deterministically (the package stream cancels the token on its first read after Open)", () =>
         {
-            using var r = DocxReader.Open(big);
             using var cts = new CancellationTokenSource();
-            using var cancel = CancelLater.After(cts, 5);
-            bool cancelled = false;
-            try
-            {
-                for (int pass = 0; pass < 1_000; pass++) r.ExtractText(cts.Token); // loop until the timer fires
-            }
-            catch (OperationCanceledException)
-            {
-                cancelled = true;
-            }
-            long latency = cancel.MillisecondsSinceFired();
-            AssertTrue(cancelled, "ExtractText never observed cancellation");
-            AssertTrue(latency < 1_000, $"cancellation latency {latency} ms after the token fired");
+            var stream = new CancelOnReadStream(File.ReadAllBytes(big), cts);
+            using var r = DocxReader.Open(stream, null, null, cts.Token);
+            AssertTrue(!cts.IsCancellationRequested, "the token is still live after Open");
+            stream.Armed = true;                       // the next read of the package, inside ExtractText, cancels
+            string? text = null;
+            var ex = Catch(() => text = r.ExtractText());
+            AssertTrue(stream.Fired, "ExtractText read the package after Open (so the cancel landed inside it)");
+            AssertTrue(ex is OperationCanceledException, "expected OperationCanceledException, got " + (ex?.GetType().Name ?? "nothing"));
+            AssertTrue(text is null, "no text returned from a cancelled ExtractText");
         });
     }
 
@@ -501,90 +493,50 @@ public static class HardeningTests
         return ms.ToArray();
     }
 
+    /// <summary>The fixture's spin count for the cancellation checks (D-466): far more rounds than the cancel point.</summary>
+    private const int SlowSpins = 3_000_000;
+
+    /// <summary>The round at which the hook cancels: the third check inside the loop (0, 4,096, 8,192).</summary>
+    private const int CancelAtRound = 8_192;
+
     /// <summary>
-    /// A spin count whose key derivation takes at least <paramref name="target"/> on this machine now:
-    /// the derivation of a 300,000-spin copy is timed (the faster of two runs, so the estimate errs
-    /// long), scaled up, and never below the old fixed 3,000,000 (D-302).
+    /// Runs <paramref name="act"/> with the shared key-derivation hook (D-466) cancelling <paramref name="cts"/> at
+    /// round <see cref="CancelAtRound"/>, then restores the previous hook. Requires OperationCanceledException, that
+    /// round 8,192 was reached once, that no later round ran, and that the derivation never completed.
     /// </summary>
-    private static int SpinsLasting(byte[] encrypted, TimeSpan target)
+    private static void CancelAtKnownRound(CancellationTokenSource cts, Action act, string what, int spins)
     {
-        const int probeSpins = 300_000;
-        var probe = WithSpinCount(encrypted, probeSpins);
-        var opts = new DocxReaderOptions { MaxSpinCount = null };
-        double best = double.MaxValue;
-        for (int i = 0; i < 2; i++)
+        var seen = new List<int>();
+        var hook = Chuvadi.Internal.Crypto.AgileEncryption.SpinCheckHook;
+        var before = hook.Value;
+        hook.Value = round =>
         {
-            var sw = Stopwatch.StartNew();
-            try { DocxReader.Open(new MemoryStream(probe), "pw", opts).Dispose(); }
-            catch (DocxPasswordRequiredException) { } // the rewritten spin count no longer matches the password
-            best = Math.Min(best, sw.Elapsed.TotalSeconds);
-        }
-        double spins = probeSpins * (target.TotalSeconds / Math.Max(best, 1e-3));
-        return (int)Math.Clamp(spins, 3_000_000, int.MaxValue);
+            lock (seen) seen.Add(round);
+            if (round == CancelAtRound) cts.Cancel();
+        };
+        Exception? caught;
+        try { caught = Catch(act); }
+        finally { hook.Value = before; }
+        List<int> rounds;
+        lock (seen) rounds = new List<int>(seen);
+        string list = rounds.Count <= 8 ? string.Join(", ", rounds) : string.Join(", ", rounds.Take(4)) + ", … " + rounds[^1];
+        AssertTrue(caught is OperationCanceledException,
+            $"{what}: expected OperationCanceledException, got {(caught is null ? "nothing" : caught.GetType().Name + ": " + caught.Message)}");
+        AssertTrue(rounds.Contains(CancelAtRound), $"{what}: the derivation reached round {CancelAtRound} (rounds seen: {list})");
+        AssertTrue(rounds.TrueForAll(r => r <= CancelAtRound), $"{what}: no round after {CancelAtRound} ran (rounds seen: {list})");
+        AssertTrue(rounds.Count(r => r == CancelAtRound) == 1, $"{what}: stopped at the first check after the cancel");
+        AssertTrue(CancelAtRound < spins, $"{what}: the derivation never completed (stopped at round {CancelAtRound} of {spins:N0})");
     }
 
-    /// <summary>
-    /// Cancels a token after a delay from a dedicated thread (D-296 R4). A timer callback, or
-    /// CancellationTokenSource(ms), runs on the thread pool, and on a busy CI runner the pool can be
-    /// saturated long enough that the work finishes before the cancel ever runs; a dedicated thread is
-    /// scheduled by the operating system within milliseconds. It also records when the token actually
-    /// fired, so latency is measured from that moment and a cancel that came too late is reported as such.
-    /// </summary>
-    private sealed class CancelLater : IDisposable
+    /// <summary>A seekable in-memory package that, once armed, cancels the token on its next read (D-466).</summary>
+    private sealed class CancelOnReadStream(byte[] data, CancellationTokenSource cts) : MemoryStream(data, writable: false)
     {
-        private readonly Stopwatch _clock = Stopwatch.StartNew();
-        private readonly Thread _thread;
-        private readonly CancellationTokenRegistration _registration;
-        private long _firedAt = -1;
-
-        private CancelLater(CancellationTokenSource cts, int delayMs)
-        {
-            _registration = cts.Token.Register(() => Interlocked.CompareExchange(ref _firedAt, _clock.ElapsedMilliseconds, -1));
-            _thread = new Thread(() =>
-            {
-                Thread.Sleep(delayMs);
-                try { cts.Cancel(); } catch (ObjectDisposedException) { }
-            }) { IsBackground = true, Name = "test cancel" };
-            _thread.Start();
-        }
-
-        public static CancelLater After(CancellationTokenSource cts, int delayMs) => new(cts, delayMs);
-
-        /// <summary>Milliseconds from the moment the token fired until now; fails if it has not fired.</summary>
-        public long MillisecondsSinceFired()
-        {
-            long now = _clock.ElapsedMilliseconds;
-            // The work can see the cancel before Cancel() has run the callback that records the moment;
-            // wait for the cancelling thread (it ends right after Cancel) before reading it.
-            _thread.Join(TimeSpan.FromSeconds(30));
-            long fired = Interlocked.Read(ref _firedAt);
-            AssertTrue(fired >= 0, $"the token had not fired after {_clock.ElapsedMilliseconds} ms");
-            return now - fired;
-        }
-
-        /// <summary>
-        /// Runs the work and requires OperationCanceledException within 1 s of the token firing; if it
-        /// completed instead, says whether the token had fired.
-        /// </summary>
-        public void Expect(Action work, string what)
-        {
-            Exception? caught = null;
-            try { work(); } catch (Exception e) { caught = e; }
-            long end = _clock.ElapsedMilliseconds;
-            if (caught is OperationCanceledException) _thread.Join(TimeSpan.FromSeconds(30)); // see MillisecondsSinceFired
-            long fired = Interlocked.Read(ref _firedAt);
-            AssertTrue(caught is OperationCanceledException,
-                caught is null
-                    ? $"{what}: completed after {end} ms without OperationCanceledException; " + (fired >= 0 ? $"the token fired at {fired} ms" : "the token had not fired yet")
-                    : $"{what}: expected OperationCanceledException, got {caught.GetType().Name}: {caught.Message}");
-            AssertTrue(fired >= 0 && end - fired < 1_000, $"{what}: stopped {end - fired} ms after the token fired (at {fired} ms)");
-        }
-
-        public void Dispose()
-        {
-            _thread.Join();
-            _registration.Dispose();
-        }
+        public bool Armed { get; set; }
+        public bool Fired { get; private set; }
+        private void Hit() { if (Armed) { Fired = true; cts.Cancel(); } }
+        public override int Read(byte[] buffer, int offset, int count) { Hit(); return base.Read(buffer, offset, count); }
+        public override int Read(Span<byte> buffer) { Hit(); return base.Read(buffer); }
+        public override int ReadByte() { Hit(); return base.ReadByte(); }
     }
 
     private static string BaseDoc(string outDir, string name, bool withHyperlink)
@@ -643,6 +595,12 @@ public static class HardeningTests
             if (!zip.AsSpan(i + nameOff, nameLen).SequenceEqual(nameBytes)) continue;
             BitConverter.GetBytes(size).CopyTo(zip, i + sizeOff);
         }
+    }
+
+    private static Exception? Catch(Action action)
+    {
+        try { action(); return null; }
+        catch (Exception e) { return e; }
     }
 
     private static T Catch<T>(Action action) where T : Exception

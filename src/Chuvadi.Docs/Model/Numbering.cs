@@ -142,18 +142,20 @@ public sealed class NumberingLevel
     /// <summary>Number format (w:numFmt). Null = decimal.</summary>
     public NumberFormat? Format { get; set; }
 
+    private string? _customFormatV;
     /// <summary>
     /// For <see cref="NumberFormat.Custom"/>: the sample sequence that defines the format
     /// (w:numFmt/@w:format), e.g. "001, 002, 003, ..." (zero-padded to three digits) or
     /// "௧, ௨, ௩, ..." (Tamil digits). The digits of the first item set the digit set and the width.
     /// </summary>
-    public string? CustomFormat { get; set; }
+    public string? CustomFormat { get => _customFormatV; set => _customFormatV = Internal.ValueChecks.Text(value, nameof(CustomFormat)); }
 
+    private string? _textV;
     /// <summary>
     /// Label text (w:lvlText): literal text with %1 … %9 standing for the current numbers of
     /// levels 1–9, e.g. "%1." or "%1.%2." or "(%3)"; for bullets, the bullet character. Null = no label.
     /// </summary>
-    public string? Text { get; set; }
+    public string? Text { get => _textV; set => _textV = Internal.ValueChecks.Text(value, nameof(Text)); }
 
     /// <summary>Label alignment (w:lvlJc). Null = left.</summary>
     public ListLabelAlignment? Alignment { get; set; }
@@ -170,8 +172,9 @@ public sealed class NumberingLevel
     /// <summary>What follows the label (w:suff). Null = tab.</summary>
     public ListSuffix? Suffix { get; set; }
 
+    private string? _paragraphStyleIdV;
     /// <summary>Paragraph style linked to this level (w:pStyle), e.g. "Heading2" for outline-numbered headings.</summary>
-    public string? ParagraphStyleId { get; set; }
+    public string? ParagraphStyleId { get => _paragraphStyleIdV; set => _paragraphStyleIdV = Internal.ValueChecks.Text(value, nameof(ParagraphStyleId)); }
 
     /// <summary>Formatting applied to paragraphs at this level (w:pPr): usually the indents and the number tab.</summary>
     public ParagraphFormat ParagraphFormat { get; } = new();
@@ -179,8 +182,9 @@ public sealed class NumberingLevel
     /// <summary>Formatting of the label (w:rPr), e.g. a symbol font for the bullet.</summary>
     public TextFormat? RunFormat { get; set; }
 
+    private string? _runStyleIdV;
     /// <summary>Character style of the label (w:rPr/w:rStyle).</summary>
-    public string? RunStyleId { get; set; }
+    public string? RunStyleId { get => _runStyleIdV; set => _runStyleIdV = Internal.ValueChecks.Text(value, nameof(RunStyleId)); }
 
     /// <summary>Picture bullet id (w:lvlPicBulletId), referring to a picture bullet carried from a loaded file.</summary>
     public int? PictureBulletId { get; set; }
@@ -188,8 +192,9 @@ public sealed class NumberingLevel
     /// <summary>Word's "not yet used" hint for the level (w:lvl/@w:tentative).</summary>
     public bool? Tentative { get; set; }
 
+    private string? _templateCodeV;
     /// <summary>Template code (w:lvl/@w:tplc), an 8-digit hex value Word uses to recognise the level.</summary>
-    public string? TemplateCode { get; set; }
+    public string? TemplateCode { get => _templateCodeV; set => _templateCodeV = Internal.ValueChecks.Text(value, nameof(TemplateCode)); }
 
     /// <summary>A number format token this library does not know, kept verbatim from a loaded file.</summary>
     internal string? RawFormatToken { get; set; }
@@ -251,20 +256,25 @@ public sealed class NumberingDefinition
     /// <summary>Single, multilevel or hybrid (w:multiLevelType).</summary>
     public ListMultiLevelType? MultiLevelType { get; set; }
 
+    private string? _nameV;
     /// <summary>Definition name (w:name).</summary>
-    public string? Name { get; set; }
+    public string? Name { get => _nameV; set => _nameV = Internal.ValueChecks.Text(value, nameof(Name)); }
 
+    private string? _styleLinkV;
     /// <summary>The numbering style this definition defines (w:styleLink).</summary>
-    public string? StyleLink { get; set; }
+    public string? StyleLink { get => _styleLinkV; set => _styleLinkV = Internal.ValueChecks.Text(value, nameof(StyleLink)); }
 
+    private string? _numStyleLinkV;
     /// <summary>The numbering style whose definition this one uses instead of its own levels (w:numStyleLink).</summary>
-    public string? NumStyleLink { get; set; }
+    public string? NumStyleLink { get => _numStyleLinkV; set => _numStyleLinkV = Internal.ValueChecks.Text(value, nameof(NumStyleLink)); }
 
+    private string? _nsidV;
     /// <summary>Unique list identifier (w:nsid, 8 hex digits).</summary>
-    public string? Nsid { get; set; }
+    public string? Nsid { get => _nsidV; set => _nsidV = Internal.ValueChecks.Text(value, nameof(Nsid)); }
 
+    private string? _templateCodeV;
     /// <summary>Template code (w:tmpl, 8 hex digits).</summary>
-    public string? TemplateCode { get; set; }
+    public string? TemplateCode { get => _templateCodeV; set => _templateCodeV = Internal.ValueChecks.Text(value, nameof(TemplateCode)); }
 
     /// <summary>Attributes from other namespaces on w:abstractNum (e.g. w15:restartNumberingAfterBreak), carried verbatim.</summary>
     internal List<RawAttribute> RawAttributes { get; } = new();

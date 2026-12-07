@@ -10,10 +10,11 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Chuvadi.Sheets.Model;
+using Chuvadi.Sheets.Csv;
 
 namespace Chuvadi.Sheets.GuideSnippets.Generated
 {
-#line 232 "GUIDE.md"
+#line 235 "GUIDE.md"
 public sealed class Visit
 {
     public int Id { get; set; }
@@ -24,7 +25,7 @@ public sealed class Visit
     public decimal Fee { get; set; }
 }
 #line default
-#line 903 "GUIDE.md"
+#line 964 "GUIDE.md"
 public sealed class WorkItem
 {
     public string Title { get; set; } = "";
@@ -32,7 +33,7 @@ public sealed class WorkItem
     public string Status { get; set; } = "";
 }
 #line default
-#line 971 "GUIDE.md"
+#line 1032 "GUIDE.md"
 public sealed class Patient
 {
     [Column("Patient ID", Order = 1, Width = 14)]
@@ -55,66 +56,76 @@ public sealed class Patient
     {
         public static readonly (int Line, string Heading, Func<Task> Run)[] All =
         {
-            (149, "3.1 Write a workbook", S149),
-            (178, "3.2 Read it back", S178),
-            (199, "3.3 Stream a large export", S199),
-            (216, "3.4 Export a list in one line", S216),
-            (453, "6.1 Sheets and cells", S453),
-            (488, "6.2 Ranges, merges and sizes", S488),
-            (512, "6.2 Ranges, merges and sizes", S512),
-            (541, "6.3 Load, edit, save", S541),
-            (557, "6.4 Saving to a stream", S557),
-            (578, "6.4 Saving to a stream", S578),
-            (603, "7.1 The shape of a streamed export", S603),
-            (638, "7.2 Per-cell control with `RowBuilder`", S638),
-            (671, "7.3 Row and column settings", S671),
-            (695, "7.4 Auto-fit", S695),
-            (716, "7.5 Asynchronous writing", S716),
-            (755, "7.6 Temporary files and inline strings", S755),
-            (799, "8.1 Writing", S799),
-            (851, "9.1 `CellStyle` and the builder", S851),
-            (920, "10.1 Formulas", S920),
-            (945, "10.2 Defined names", S945),
-            (991, "11.1 Lists of objects", S991),
-            (1027, "11.2 DataTables", S1027),
-            (1046, "11.3 Several sheets", S1046),
-            (1065, "11.3 Several sheets", S1065),
-            (1101, "12.1 Views, panes and visibility", S1101),
-            (1128, "12.3 Tables", S1128),
-            (1144, "12.4 Hyperlinks and comments", S1144),
-            (1175, "13.1 Headers and footers", S1175),
-            (1191, "13.2 Paper, scaling, margins, breaks and print titles", S1191),
-            (1225, "14 Data validation", S1225),
-            (1262, "15.1 Writing rules", S1262),
-            (1295, "15.2 The full rule set", S1295),
-            (1331, "16.1 Opening a file", S1331),
-            (1361, "16.1 Opening a file", S1361),
-            (1401, "16.2 Rows", S1401),
-            (1435, "16.3 Header names", S1435),
-            (1474, "17 Loading a workbook", S1474),
-            (1510, "18.1 Into objects", S1510),
-            (1528, "18.1 Into objects", S1528),
-            (1539, "18.2 Into DataTables", S1539),
-            (1594, "19.1 What a person sees", S1594),
-            (1670, "19.2 On read", S1670),
-            (1705, "20.1 Three layers", S1705),
-            (1745, "21.1 The layout of a streamed sheet", S1745),
-            (1769, "21.2 Conditional formats as Excel shows them", S1769),
-            (1791, "21.2 Conditional formats as Excel shows them", S1791),
-            (1812, "22.1 Rich text", S1812),
-            (1834, "22.2 Hyperlinks", S1834),
-            (1855, "23 Drawings, charts and header pictures", S1855),
-            (1890, "24.1 Sheet protection", S1890),
-            (1916, "24.2 Workbook structure protection", S1916),
-            (1931, "25.1 Writing an encrypted workbook", S1931),
-            (1975, "25.2 Reading an encrypted workbook", S1975),
-            (2022, "26.1 Limits", S2022),
-            (2144, "27.1 What the readers throw", S2144),
-            (2220, "29.1 Threads", S2220),
+            (152, "3.1 Write a workbook", S152),
+            (181, "3.2 Read it back", S181),
+            (202, "3.3 Stream a large export", S202),
+            (219, "3.4 Export a list in one line", S219),
+            (478, "6.1 Sheets and cells", S478),
+            (513, "6.2 Ranges, merges and sizes", S513),
+            (537, "6.2 Ranges, merges and sizes", S537),
+            (566, "6.3 Load, edit, save", S566),
+            (582, "6.4 Saving to a stream", S582),
+            (603, "6.4 Saving to a stream", S603),
+            (628, "7.1 The shape of a streamed export", S628),
+            (663, "7.2 Per-cell control with `RowBuilder`", S663),
+            (696, "7.3 Row and column settings", S696),
+            (720, "7.4 Auto-fit", S720),
+            (741, "7.5 Asynchronous writing", S741),
+            (780, "7.6 Temporary files and inline strings", S780),
+            (825, "8.1 Writing", S825),
+            (858, "8.1 Writing", S858),
+            (888, "9.1 `CellStyle` and the builder", S888),
+            (937, "9.2 What the writer writes", S937),
+            (981, "10.1 Formulas", S981),
+            (1006, "10.2 Defined names", S1006),
+            (1052, "11.1 Lists of objects", S1052),
+            (1088, "11.2 DataTables", S1088),
+            (1107, "11.3 Several sheets", S1107),
+            (1126, "11.3 Several sheets", S1126),
+            (1162, "12.1 Views, panes and visibility", S1162),
+            (1189, "12.3 Tables", S1189),
+            (1205, "12.4 Hyperlinks and comments", S1205),
+            (1236, "13.1 Headers and footers", S1236),
+            (1252, "13.2 Paper, scaling, margins, breaks and print titles", S1252),
+            (1286, "14 Data validation", S1286),
+            (1323, "15.1 Writing rules", S1323),
+            (1356, "15.2 The full rule set", S1356),
+            (1392, "16.1 Opening a file", S1392),
+            (1422, "16.1 Opening a file", S1422),
+            (1462, "16.2 Rows", S1462),
+            (1496, "16.3 Header names", S1496),
+            (1535, "17 Loading a workbook", S1535),
+            (1571, "18.1 Into objects", S1571),
+            (1589, "18.1 Into objects", S1589),
+            (1600, "18.2 Into DataTables", S1600),
+            (1655, "19.1 What a person sees", S1655),
+            (1730, "19.2 On read", S1730),
+            (1765, "20.1 Three layers", S1765),
+            (1806, "21.1 The layout of a streamed sheet", S1806),
+            (1830, "21.2 Conditional formats as Excel shows them", S1830),
+            (1852, "21.2 Conditional formats as Excel shows them", S1852),
+            (1873, "22.1 Rich text", S1873),
+            (1895, "22.2 Hyperlinks", S1895),
+            (1916, "23 Drawings, charts and header pictures", S1916),
+            (1951, "24.1 Sheet protection", S1951),
+            (1977, "24.2 Workbook structure protection", S1977),
+            (1993, "24.3 The password to modify", S1993),
+            (2026, "25.1 Writing an encrypted workbook", S2026),
+            (2071, "25.2 Reading an encrypted workbook", S2071),
+            (2125, "26.1 Limits", S2125),
+            (2294, "27.1 What the readers throw", S2294),
+            (2370, "29.1 Threads", S2370),
+            (2564, "34.1 Reading", S2564),
+            (2590, "34.1 Reading", S2590),
+            (2629, "34.3 Writing", S2629),
+            (2676, "34.3 Writing", S2676),
+            (2711, "34.4 Text that looks like a formula", S2711),
+            (2732, "35 OpenDocument spreadsheets (.ods)", S2732),
+            (2791, "36 Excel 97-2003 workbooks (.xls)", S2791),
         };
-        private static Task S149()
+        private static Task S152()
         {
-#line 149 "GUIDE.md"
+#line 152 "GUIDE.md"
 var wb = new Workbook();
 var sheet = wb.AddSheet("Patients");
 
@@ -139,9 +150,9 @@ wb.SaveTo("first.xlsx");
 #line default
             return Task.CompletedTask;
         }
-        private static Task S178()
+        private static Task S181()
         {
-#line 178 "GUIDE.md"
+#line 181 "GUIDE.md"
 using var reader = XlsxReader.Open("first.xlsx");
 foreach (var row in reader.Sheet("Patients").Rows)
 {
@@ -154,9 +165,9 @@ foreach (var row in reader.Sheet("Patients").Rows)
 #line default
             return Task.CompletedTask;
         }
-        private static Task S199()
+        private static Task S202()
         {
-#line 199 "GUIDE.md"
+#line 202 "GUIDE.md"
 using (var writer = XlsxWriter.Create("large.xlsx"))
 {
     using var sheet = writer.AddSheet("Data");
@@ -168,9 +179,9 @@ using (var writer = XlsxWriter.Create("large.xlsx"))
 #line default
             return Task.CompletedTask;
         }
-        private static Task S216()
+        private static Task S219()
         {
-#line 216 "GUIDE.md"
+#line 219 "GUIDE.md"
 var visits = new List<Visit>
 {
     new() { Id = 1, Patient = "Asha Rao",  Date = new DateTime(2026, 3, 14), Fee = 500m },
@@ -187,9 +198,9 @@ Console.WriteLine($"{back.Count} visits read back");
 #line default
             return Task.CompletedTask;
         }
-        private static Task S453()
+        private static Task S478()
         {
-#line 453 "GUIDE.md"
+#line 478 "GUIDE.md"
 var wb = new Workbook();
 var summary = wb.AddSheet("Summary");
 var data = wb.AddSheet("Data");
@@ -207,9 +218,9 @@ wb.SaveTo("model.xlsx");
 #line default
             return Task.CompletedTask;
         }
-        private static Task S488()
+        private static Task S513()
         {
-#line 488 "GUIDE.md"
+#line 513 "GUIDE.md"
 var wb = new Workbook();
 var sheet = wb.AddSheet("Report");
 
@@ -228,9 +239,9 @@ wb.SaveTo("ranges.xlsx");
 #line default
             return Task.CompletedTask;
         }
-        private static Task S512()
+        private static Task S537()
         {
-#line 512 "GUIDE.md"
+#line 537 "GUIDE.md"
 var wb = new Workbook();
 var sheet = wb.AddSheet("Sizes");
 sheet.Columns[1].Width = 13.7109375;
@@ -248,9 +259,9 @@ Console.WriteLine($"{row}, {column}");                         // 3, 2
 #line default
             return Task.CompletedTask;
         }
-        private static Task S541()
+        private static Task S566()
         {
-#line 541 "GUIDE.md"
+#line 566 "GUIDE.md"
 var wb = Workbook.Load("model.xlsx");
 var data = wb["Data"];
 data.Cell(3, 1).Value = "South";
@@ -259,9 +270,9 @@ wb.SaveTo("model-edited.xlsx");
 #line default
             return Task.CompletedTask;
         }
-        private static Task S557()
+        private static Task S582()
         {
-#line 557 "GUIDE.md"
+#line 582 "GUIDE.md"
 var wb = new Workbook();
 wb.AddSheet("Data").Cell("A1").Value = "Hello";
 
@@ -274,9 +285,9 @@ Console.WriteLine(Workbook.Load(ms)["Data"].Cell("A1").Value);
 #line default
             return Task.CompletedTask;
         }
-        private static Task S578()
+        private static Task S603()
         {
-#line 578 "GUIDE.md"
+#line 603 "GUIDE.md"
 var wb = new Workbook();
 wb.AddSheet("Data").Cell("A1").Value = "Confidential";
 
@@ -293,9 +304,9 @@ Console.WriteLine($"{encrypted.Length:N0} bytes; file {new FileInfo("confidentia
 #line default
             return Task.CompletedTask;
         }
-        private static Task S603()
+        private static Task S628()
         {
-#line 603 "GUIDE.md"
+#line 628 "GUIDE.md"
 using (var writer = XlsxWriter.Create("export.xlsx"))
 {
     using (var sheet = writer.AddSheet("Orders"))
@@ -315,9 +326,9 @@ using (var writer = XlsxWriter.Create("export.xlsx"))
 #line default
             return Task.CompletedTask;
         }
-        private static Task S638()
+        private static Task S663()
         {
-#line 638 "GUIDE.md"
+#line 663 "GUIDE.md"
 var money = CellStyle.Default with { NumberFormat = "#,##0.00" };
 var bold = new CellStyleBuilder().Bold().Build();
 
@@ -340,9 +351,9 @@ writer.Save();
 #line default
             return Task.CompletedTask;
         }
-        private static Task S671()
+        private static Task S696()
         {
-#line 671 "GUIDE.md"
+#line 696 "GUIDE.md"
 using var writer = XlsxWriter.Create("formats.xlsx");
 using var sheet = writer.AddSheet("Grouped");
 
@@ -358,9 +369,9 @@ writer.Save();
 #line default
             return Task.CompletedTask;
         }
-        private static Task S695()
+        private static Task S720()
         {
-#line 695 "GUIDE.md"
+#line 720 "GUIDE.md"
 using var writer = XlsxWriter.Create("autofit.xlsx");
 using var sheet = writer.AddSheet("Fit");
 sheet.AutoFitColumns(new AutoFitOptions { MaxWidth = 50 });   // before the first row
@@ -371,9 +382,9 @@ writer.Save();
 #line default
             return Task.CompletedTask;
         }
-        private static async Task S716()
+        private static async Task S741()
         {
-#line 716 "GUIDE.md"
+#line 741 "GUIDE.md"
 await using (var writer = XlsxWriter.Create("async.xlsx"))
 {
     await using (var sheet = writer.AddSheet("Data"))
@@ -386,9 +397,9 @@ await using (var writer = XlsxWriter.Create("async.xlsx"))
 }
 #line default
         }
-        private static Task S755()
+        private static Task S780()
         {
-#line 755 "GUIDE.md"
+#line 780 "GUIDE.md"
 var options = new XlsxWriterOptions { TempStorage = TempStorage.Memory };
 using (var writer = XlsxWriter.Create("in-memory.xlsx", options))
 {
@@ -400,9 +411,9 @@ Console.WriteLine(new FileInfo("in-memory.xlsx").Length > 0);
 #line default
             return Task.CompletedTask;
         }
-        private static Task S799()
+        private static Task S825()
         {
-#line 799 "GUIDE.md"
+#line 825 "GUIDE.md"
 var options = new XlsxWriterOptions
 {
     DefaultDateFormat = "dd/mm/yyyy",
@@ -418,9 +429,20 @@ writer.Save();
 #line default
             return Task.CompletedTask;
         }
-        private static Task S851()
+        private static Task S858()
         {
-#line 851 "GUIDE.md"
+#line 858 "GUIDE.md"
+var wb = new Workbook();
+wb.AddSheet("Notes").Cell("A1").Value = "line one\r\nline two";
+wb.SaveTo("notes.xlsx");
+var back = Workbook.Load("notes.xlsx").Sheets[0].Cell("A1").Value as string;
+Console.WriteLine(back == "line one\r\nline two");   // True since 2.3.0
+#line default
+            return Task.CompletedTask;
+        }
+        private static Task S888()
+        {
+#line 888 "GUIDE.md"
 var header = new CellStyleBuilder()
     .Font("Calibri", 12)
     .Bold()
@@ -444,9 +466,26 @@ wb.SaveTo("styles.xlsx");
 #line default
             return Task.CompletedTask;
         }
-        private static Task S920()
+        private static Task S937()
         {
-#line 920 "GUIDE.md"
+#line 937 "GUIDE.md"
+var plain = new CellStyleBuilder().Build();
+var wb = new Workbook();
+var s = wb.AddSheet("Styles");
+s.Cell("A1").Value = "Struck through, double underline";
+s.Cell("A1").Style = plain with { Strikethrough = true, Underline = true, UnderlineKind = UnderlineStyle.Double };
+s.Cell("A2").Value = "Editable on a protected sheet";
+s.Cell("A2").Style = plain with { Locked = false };
+s.Cell("A3").Value = "Turned 45°";
+s.Cell("A3").Style = plain with { TextRotation = 45 };
+wb.SaveTo("styles-2.3.0.xlsx");
+Console.WriteLine(Workbook.Load("styles-2.3.0.xlsx").Sheets[0].Cell("A2").Style!.Value.Locked);   // False
+#line default
+            return Task.CompletedTask;
+        }
+        private static Task S981()
+        {
+#line 981 "GUIDE.md"
 var wb = new Workbook();
 var sheet = wb.AddSheet("Calc");
 sheet.Cell("A1").Value = 120;
@@ -460,9 +499,9 @@ Console.WriteLine($"{back.Formula} = {back.CachedValue}");   // "A1*B1/100 = 21.
 #line default
             return Task.CompletedTask;
         }
-        private static Task S945()
+        private static Task S1006()
         {
-#line 945 "GUIDE.md"
+#line 1006 "GUIDE.md"
 var wb = new Workbook();
 var rates = wb.AddSheet("Rates");
 rates.Cell("B2").Value = 0.18;
@@ -477,9 +516,9 @@ writer.Save();
 #line default
             return Task.CompletedTask;
         }
-        private static Task S991()
+        private static Task S1052()
         {
-#line 991 "GUIDE.md"
+#line 1052 "GUIDE.md"
 var patients = new[]
 {
     new Patient { Id = "P-001", Name = "Asha Rao",
@@ -500,9 +539,9 @@ patients.ToXlsx("patients.xlsx", cfg => cfg
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1027()
+        private static Task S1088()
         {
-#line 1027 "GUIDE.md"
+#line 1088 "GUIDE.md"
 var table = new DataTable("Visits");
 table.Columns.Add("Id", typeof(int));
 table.Columns.Add("Patient", typeof(string));
@@ -517,9 +556,9 @@ table.ToXlsx("table.xlsx", cfg => cfg
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1046()
+        private static Task S1107()
         {
-#line 1046 "GUIDE.md"
+#line 1107 "GUIDE.md"
 var visits = new DataTable("Visits");
 visits.Columns.Add("Id", typeof(int));
 visits.Rows.Add(1);
@@ -533,9 +572,9 @@ new XlsxExport("multi.xlsx")
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1065()
+        private static Task S1126()
         {
-#line 1065 "GUIDE.md"
+#line 1126 "GUIDE.md"
 var options = new XlsxWriterOptions
 {
     Encryption = new EncryptionOptions { Password = "s3cret" },
@@ -558,9 +597,9 @@ Console.WriteLine($"{ms.Length:N0} bytes");
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1101()
+        private static Task S1162()
         {
-#line 1101 "GUIDE.md"
+#line 1162 "GUIDE.md"
 var wb = new Workbook();
 var sheet = wb.AddSheet("View");
 var hidden = wb.AddSheet("Lookup");
@@ -575,9 +614,9 @@ wb.SaveTo("view.xlsx");
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1128()
+        private static Task S1189()
         {
-#line 1128 "GUIDE.md"
+#line 1189 "GUIDE.md"
 using var writer = XlsxWriter.Create("table-stream.xlsx");
 using var sheet = writer.AddSheet("Stock");
 sheet.WriteHeader("Item", "Qty");
@@ -588,9 +627,9 @@ writer.Save();
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1144()
+        private static Task S1205()
         {
-#line 1144 "GUIDE.md"
+#line 1205 "GUIDE.md"
 var wb = new Workbook();
 var sheet = wb.AddSheet("Links");
 wb.AddSheet("Other Sheet").Cell("B5").Value = "target";
@@ -605,9 +644,9 @@ wb.SaveTo("links.xlsx");
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1175()
+        private static Task S1236()
         {
-#line 1175 "GUIDE.md"
+#line 1236 "GUIDE.md"
 var wb = new Workbook();
 var sheet = wb.AddSheet("Printed");
 sheet.Cell("A1").Value = "Content";
@@ -616,9 +655,9 @@ wb.SaveTo("header.xlsx");
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1191()
+        private static Task S1252()
         {
-#line 1191 "GUIDE.md"
+#line 1252 "GUIDE.md"
 using var writer = XlsxWriter.Create("print.xlsx");
 using var sheet = writer.AddSheet("Report");
 var page = sheet.PageSetup;
@@ -636,9 +675,9 @@ writer.Save();
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1225()
+        private static Task S1286()
         {
-#line 1225 "GUIDE.md"
+#line 1286 "GUIDE.md"
 var wb = new Workbook();
 var sheet = wb.AddSheet("Form");
 sheet.Cell("A1").Value = "Status";
@@ -659,9 +698,9 @@ wb.SaveTo("validation.xlsx");
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1262()
+        private static Task S1323()
         {
-#line 1262 "GUIDE.md"
+#line 1323 "GUIDE.md"
 var wb = new Workbook();
 var sheet = wb.AddSheet("Scores");
 sheet.Cell("A1").Value = "Score";
@@ -678,9 +717,9 @@ wb.SaveTo("conditional.xlsx");
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1295()
+        private static Task S1356()
         {
-#line 1295 "GUIDE.md"
+#line 1356 "GUIDE.md"
 var wb = new Workbook();
 var sheet = wb.AddSheet("Rules");
 for (int r = 1; r <= 20; r++) sheet.Cell(r, 1).Value = r * 3 % 17;
@@ -709,9 +748,9 @@ wb.SaveTo("rules.xlsx");
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1331()
+        private static Task S1392()
         {
-#line 1331 "GUIDE.md"
+#line 1392 "GUIDE.md"
 var wb = new Workbook();
 var s = wb.AddSheet("Staff");
 s.Cell("A1").Value = "Id";  s.Cell("B1").Value = "Name";      s.Cell("C1").Value = "Joined";
@@ -733,9 +772,9 @@ foreach (var row in staff.Rows)
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1361()
+        private static Task S1422()
         {
-#line 1361 "GUIDE.md"
+#line 1422 "GUIDE.md"
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 var options = new XlsxReaderOptions { CancellationToken = timeout.Token };
 try
@@ -752,9 +791,9 @@ catch (OperationCanceledException)
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1401()
+        private static Task S1462()
         {
-#line 1401 "GUIDE.md"
+#line 1462 "GUIDE.md"
 var noHeaders = new XlsxReaderOptions { TreatFirstRowAsHeaders = false };
 using var reader = XlsxReader.Open("staff.xlsx", noHeaders);
 var copied = new List<(int Id, string Name)>();
@@ -768,9 +807,9 @@ Console.WriteLine(string.Join(", ", copied));
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1435()
+        private static Task S1496()
         {
-#line 1435 "GUIDE.md"
+#line 1496 "GUIDE.md"
 using var check = XlsxReader.Open("staff.xlsx");
 var staffSheet = check.Sheet("Staff");
 foreach (var row in staffSheet.Rows)
@@ -783,9 +822,9 @@ foreach (var row in staffSheet.Rows)
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1474()
+        private static Task S1535()
         {
-#line 1474 "GUIDE.md"
+#line 1535 "GUIDE.md"
 var wb = Workbook.Load("staff.xlsx");
 foreach (var sheet in wb.Sheets)
 {
@@ -797,9 +836,9 @@ Console.WriteLine($"macros: {wb.HasMacros}, strict: {wb.IsStrict}, 1904 dates: {
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1510()
+        private static Task S1571()
         {
-#line 1510 "GUIDE.md"
+#line 1571 "GUIDE.md"
 var patients = new[]
 {
     new Patient { Id = "P-001", Name = "Asha Rao",
@@ -812,18 +851,18 @@ Console.WriteLine($"{back[0].Id} {back[0].Name} {back[0].DateOfBirth:yyyy-MM-dd}
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1528()
+        private static Task S1589()
         {
-#line 1528 "GUIDE.md"
+#line 1589 "GUIDE.md"
 using var upload = File.OpenRead("roundtrip.xlsx");
 List<Patient> fromStream = upload.ReadXlsx<Patient>();
 Console.WriteLine(fromStream.Count);
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1539()
+        private static Task S1600()
         {
-#line 1539 "GUIDE.md"
+#line 1600 "GUIDE.md"
 DataSet all = XlsxReadExtensions.ReadXlsx("staff.xlsx");               // one table per sheet
 DataTable first = XlsxReadExtensions.ReadXlsxSheet("staff.xlsx");      // the first sheet
 DataTable named = XlsxReadExtensions.ReadXlsxSheet("staff.xlsx", "Staff");
@@ -831,9 +870,9 @@ Console.WriteLine($"{all.Tables.Count} tables; {named.Rows.Count} rows in Staff"
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1594()
+        private static Task S1655()
         {
-#line 1594 "GUIDE.md"
+#line 1655 "GUIDE.md"
 Console.WriteLine(NumberFormatter.Format(45000, "dd/mm/yyyy"));          // 15/03/2023
 Console.WriteLine(NumberFormatter.Format(1234.5, "#,##0.00"));           // 1,234.50
 Console.WriteLine(NumberFormatter.Format(0.256, "0.0%"));                // 25.6%
@@ -849,9 +888,9 @@ Console.WriteLine($"{red.Text} in {red.Color}");                         // -5 i
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1670()
+        private static Task S1730()
         {
-#line 1670 "GUIDE.md"
+#line 1730 "GUIDE.md"
 var wb = new Workbook();
 var sheet = wb.AddSheet("Money");
 sheet.Cell("A1").Value = 1234567.891;
@@ -869,9 +908,9 @@ foreach (var row in reader.Sheet(1).Rows)
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1705()
+        private static Task S1765()
         {
-#line 1705 "GUIDE.md"
+#line 1765 "GUIDE.md"
 var options = new XlsxReaderOptions { IncludeStyledEmptyCells = true };
 var book = Workbook.Load("styles.xlsx", null, options);
 var sheet = book.Sheets[0];
@@ -888,9 +927,9 @@ Console.WriteLine($"number format: {book.StyleTable.GetNumberFormatCode(format.N
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1745()
+        private static Task S1806()
         {
-#line 1745 "GUIDE.md"
+#line 1806 "GUIDE.md"
 var noHeaders = new XlsxReaderOptions { TreatFirstRowAsHeaders = false };
 using var reader = XlsxReader.Open("ranges.xlsx", noHeaders);
 var sheet = reader.Sheet(1);
@@ -911,9 +950,9 @@ foreach (var row in sheet.Rows)
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1769()
+        private static Task S1830()
         {
-#line 1769 "GUIDE.md"
+#line 1830 "GUIDE.md"
 var wb = Workbook.Load("conditional.xlsx");
 var sheet = wb["Scores"];
 var cf = sheet.EvaluateConditionalFormats();
@@ -928,9 +967,9 @@ var bar = cf.Evaluate(2, 3)?.DataBar;                // a data bar to draw (leng
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1791()
+        private static Task S1852()
         {
-#line 1791 "GUIDE.md"
+#line 1852 "GUIDE.md"
 var sheet = Workbook.Load("conditional.xlsx")["Scores"];
 using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 var bounded = sheet.EvaluateConditionalFormats(new ConditionalFormatOptions
@@ -942,9 +981,9 @@ var first = bounded.Evaluate(2, 1);          // past the budget, the rules come 
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1812()
+        private static Task S1873()
         {
-#line 1812 "GUIDE.md"
+#line 1873 "GUIDE.md"
 var title = new RichText(
     new RichTextRun("Total: ", new RichTextFont { Bold = true }),
     new RichTextRun("42", new RichTextFont { Color = ColorRef.FromRgb("FF00B050") }));
@@ -960,9 +999,9 @@ foreach (var run in loaded?.RichText?.Runs ?? Array.Empty<RichTextRun>())
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1834()
+        private static Task S1895()
         {
-#line 1834 "GUIDE.md"
+#line 1895 "GUIDE.md"
 var links = Workbook.Load("links.xlsx")["Links"];
 foreach (var link in links.Hyperlinks)
     Console.WriteLine($"{link.Reference}: {(link.IsInternal ? link.Location : link.Target)}");
@@ -970,9 +1009,9 @@ Console.WriteLine(links.FindHyperlink(1, 1)?.Target);
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1855()
+        private static Task S1916()
         {
-#line 1855 "GUIDE.md"
+#line 1916 "GUIDE.md"
 void ExtractPictures(string path, string folder)
 {
     var wb = Workbook.Load(path);
@@ -991,9 +1030,9 @@ void ExtractPictures(string path, string folder)
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1890()
+        private static Task S1951()
         {
-#line 1890 "GUIDE.md"
+#line 1951 "GUIDE.md"
 var wb = new Workbook();
 var sheet = wb.AddSheet("Locked");
 sheet.Cell("A1").Value = "Read me, do not edit me";
@@ -1007,9 +1046,9 @@ wb.SaveTo("protected.xlsx");
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1916()
+        private static Task S1977()
         {
-#line 1916 "GUIDE.md"
+#line 1977 "GUIDE.md"
 var wb = new Workbook();
 wb.AddSheet("One").Cell("A1").Value = 1;
 wb.AddSheet("Two").Cell("A1").Value = 2;
@@ -1018,9 +1057,25 @@ wb.SaveTo("structure.xlsx");
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1931()
+        private static Task S1993()
         {
-#line 1931 "GUIDE.md"
+#line 1993 "GUIDE.md"
+var wb = new Workbook();
+wb.AddSheet("Rota").Cell("A1").Value = "Ward 4 night rota";
+wb.SetWriteProtection("rota-2026", readOnlyRecommended: true, userName: "Priya Nair");
+wb.SaveTo("rota.xlsx");
+
+var loaded = Workbook.Load("rota.xlsx");
+Console.WriteLine(loaded.WriteProtection!.UserName);               // Priya Nair
+Console.WriteLine(loaded.CheckWriteProtection("rota-2026"));       // True
+Console.WriteLine(loaded.CheckWriteProtection("Rota-2026"));       // False
+loaded.RemoveWriteProtection();                                    // none on the next save
+#line default
+            return Task.CompletedTask;
+        }
+        private static Task S2026()
+        {
+#line 2026 "GUIDE.md"
 var wb = new Workbook();
 wb.AddSheet("Private").Cell("A1").Value = "Confidential";
 wb.SaveTo("encrypted.xlsx", new EncryptionOptions { Password = "open-sesame" });
@@ -1037,9 +1092,9 @@ using (var writer = XlsxWriter.Create("encrypted-stream.xlsx", new XlsxWriterOpt
 #line default
             return Task.CompletedTask;
         }
-        private static Task S1975()
+        private static Task S2071()
         {
-#line 1975 "GUIDE.md"
+#line 2071 "GUIDE.md"
 var wb = Workbook.Load("encrypted.xlsx", "open-sesame");
 Console.WriteLine(wb["Private"].Cell("A1").Value);
 
@@ -1058,9 +1113,9 @@ catch (XlsxPasswordRequiredException ex)
 #line default
             return Task.CompletedTask;
         }
-        private static Task S2022()
+        private static Task S2125()
         {
-#line 2022 "GUIDE.md"
+#line 2125 "GUIDE.md"
 void HandleUpload(Stream upload, string? password, CancellationToken requestAborted)
 {
     var options = XlsxReaderOptions.ForUntrustedInput();
@@ -1085,17 +1140,13 @@ void HandleUpload(Stream upload, string? password, CancellationToken requestAbor
     {
         Console.WriteLine($"Too large: {ex.LimitName} {ex.Actual} > {ex.Limit}");
     }
-    catch (InvalidDataException ex) when (ex.Data.Contains("Chuvadi.Sheets.ReadLimit"))
-    {
-        Console.WriteLine("A part is too large: " + ex.Message);
-    }
 }
 #line default
             return Task.CompletedTask;
         }
-        private static Task S2144()
+        private static Task S2294()
         {
-#line 2144 "GUIDE.md"
+#line 2294 "GUIDE.md"
 File.WriteAllText("not-a-workbook.xlsx", "plain text, not a zip");
 try
 {
@@ -1108,9 +1159,9 @@ catch (XlsxFormatException ex)
 #line default
             return Task.CompletedTask;
         }
-        private static async Task S2220()
+        private static async Task S2370()
         {
-#line 2220 "GUIDE.md"
+#line 2370 "GUIDE.md"
 async Task ExportAsync(IAsyncEnumerable<(int Id, string Name)> source, string path)
 {
     await using var writer = XlsxWriter.Create(path);
@@ -1123,6 +1174,123 @@ async Task ExportAsync(IAsyncEnumerable<(int Id, string Name)> source, string pa
     await writer.SaveAsync();
 }
 #line default
+        }
+        private static Task S2564()
+        {
+#line 2564 "GUIDE.md"
+File.WriteAllText("ward.csv", "Name,Ward,Bill\r\nAsha Demo,3,1500.75\r\n\"Ravi, Sample\",5,007\r\n");
+using (var csv = CsvReader.Open("ward.csv", new CsvReaderOptions { HasHeaderRow = true }))
+{
+    Console.WriteLine(string.Join(" | ", csv.HeaderNames!));   // Name | Ward | Bill
+    foreach (var row in csv.Rows)
+        Console.WriteLine($"line {row.LineNumber}: {row[0]} / {row[2]}");   // ... Ravi, Sample / 007
+}
+#line default
+            return Task.CompletedTask;
+        }
+        private static Task S2590()
+        {
+#line 2590 "GUIDE.md"
+var book = Workbook.LoadCsv("ward.csv");
+var sheet = book.Sheets[0];
+Console.WriteLine($"{sheet.Name}: {sheet.Cell("C3").Value}");   // ward: 007 (text)
+book.SaveTo("ward.xlsx");
+#line default
+            return Task.CompletedTask;
+        }
+        private static Task S2629()
+        {
+#line 2629 "GUIDE.md"
+using (var w = CsvWriter.Create("bills.csv"))
+{
+    w.WriteRow("Name", "Ward", "Bill", "Admitted", "Note");
+    w.WriteRow("Asha Demo", 3, 1500.75, new DateTime(2026, 3, 15), "paid, in full");
+    w.WriteRow("Ravi Sample", 5, 0.1 + 0.2, new DateTime(2026, 3, 15, 14, 30, 5), "=HYPERLINK(\"x\")");
+    var report = w.Save();
+    Console.WriteLine($"{report.RowsWritten} rows, {report.FormulaLikeCount} formula-like cell(s)");   // 3 rows, 1 ...
+    foreach (var c in report.FormulaLikeCells) Console.WriteLine($"row {c.Row}, column {c.Column}: {c.Text}");
+}
+Console.Write(File.ReadAllText("bills.csv"));
+// Name,Ward,Bill,Admitted,Note
+// Asha Demo,3,1500.75,2026-03-15,"paid, in full"
+// Ravi Sample,5,0.30000000000000004,2026-03-15 14:30:05,"=HYPERLINK(""x"")"
+#line default
+            return Task.CompletedTask;
+        }
+        private static Task S2676()
+        {
+#line 2676 "GUIDE.md"
+var people = new[] { new { Name = "Asha Demo", Ward = 3 }, new { Name = "Ravi Sample", Ward = 5 } };
+var r = people.ToCsv("people.csv");
+var sheetReport = Workbook.Load("ward.xlsx").Sheets[0].ToCsv("ward-again.csv");
+Console.WriteLine($"{r.RowsWritten} and {sheetReport.RowsWritten} rows");   // 3 and 3 rows
+#line default
+            return Task.CompletedTask;
+        }
+        private static Task S2711()
+        {
+#line 2711 "GUIDE.md"
+var opts = new CsvWriterOptions { FormulaLikeText = FormulaLikeText.PrefixApostrophe, WriteByteOrderMark = false };
+using (var w = CsvWriter.Create("for-excel.csv", opts))
+{
+    w.WriteRow("=1+1", "plain", -5);
+    w.Save();
+}
+Console.Write(File.ReadAllText("for-excel.csv"));   // '=1+1,plain,-5
+#line default
+            return Task.CompletedTask;
+        }
+        private static Task S2732()
+        {
+#line 2732 "GUIDE.md"
+// Build a small .ods with the xlsx model's own types here; in practice it comes from LibreOffice or Excel.
+var odsPath = "ward.ods";
+File.WriteAllBytes(odsPath, SampleOds());
+var ods = Workbook.LoadOds(odsPath);
+var c = ods.Sheets[0].Cell("B1");
+Console.WriteLine($"{c.Value} shown as {c.DisplayText}, formula: {c.Formula ?? "none"}");   // 1234.5 shown as 1,234.50, formula: none
+ods.SaveTo("ward-from-ods.xlsx");
+
+static byte[] SampleOds()
+{
+    var ms = new MemoryStream();
+    using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+    {
+        void Add(string name, string text)
+        {
+            using var s = zip.CreateEntry(name).Open();
+            var b = Encoding.UTF8.GetBytes(text);
+            s.Write(b, 0, b.Length);
+        }
+        Add("mimetype", "application/vnd.oasis.opendocument.spreadsheet");
+        Add("content.xml", "<office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" "
+            + "xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\">"
+            + "<office:body><office:spreadsheet><table:table table:name=\"Bills\"><table:table-row>"
+            + "<table:table-cell office:value-type=\"string\"><text:p>Asha Demo</text:p></table:table-cell>"
+            + "<table:table-cell office:value-type=\"float\" office:value=\"1234.5\" table:formula=\"of:=1000+234.5\"><text:p>1,234.50</text:p></table:table-cell>"
+            + "</table:table-row></table:table></office:spreadsheet></office:body></office:document-content>");
+    }
+    return ms.ToArray();
+}
+#line default
+            return Task.CompletedTask;
+        }
+        private static Task S2791()
+        {
+#line 2791 "GUIDE.md"
+// The package reads .xls; anything else gets a message saying what it is.
+File.WriteAllText("not-old.xls", "plain text, not a workbook");
+Console.WriteLine(Chuvadi.Sheets.Legacy.LegacyWorkbook.IsLegacyWorkbook("not-old.xls"));   // False
+try
+{
+    Chuvadi.Sheets.Legacy.LegacyWorkbook.Load("not-old.xls");
+}
+catch (SpreadsheetFormatException ex)   // XlsFormatException, under the shared base
+{
+    Console.WriteLine(ex.GetType().Name);   // XlsFormatException
+}
+#line default
+            return Task.CompletedTask;
         }
     }
 }

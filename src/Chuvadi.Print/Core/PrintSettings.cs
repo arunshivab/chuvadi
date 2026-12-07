@@ -23,11 +23,18 @@ namespace Chuvadi.Print
         public double CustomScalePercent { get; set; } = 100.0;
 
         public ContentAlignment Alignment { get; set; } = ContentAlignment.Center;
-        public Margins Margins { get; set; } = Margins.Default;
+        /// <summary>
+        /// The margins kept clear on the sheet. Default <see cref="Margins.None"/>: the printer's own unprintable edge
+        /// only (each edge uses the larger of this value and the device's hard margin), so an A4 page prints on A4 as
+        /// large as the printer allows, as a PDF viewer's "Fit" does (D-436, Audit B P-01). Until 1.0.0-rc.7 the default
+        /// was <see cref="Margins.Default"/> (0.5 inch on every edge), which printed A4 on A4 at 87.9 %.
+        /// </summary>
+        public Margins Margins { get; set; } = Margins.None;
 
         /// <summary>
         /// When true, a page whose orientation differs from the printable area's (a landscape page on a
-        /// portrait sheet, or the reverse) is turned 90 degrees clockwise to fit better. Default false.
+        /// portrait sheet, or the reverse) is turned 90 degrees clockwise to fit better. Default true (D-436, Audit B
+        /// P-02; until 1.0.0-rc.7 it was false, which printed a landscape page on a portrait sheet small and unturned).
         /// </summary>
         /// <remarks>
         /// When the printer lays the document out itself (the PDF is sent as it is, to an IPP printer or a CUPS
@@ -35,7 +42,7 @@ namespace Chuvadi.Print
         /// to the printer: <c>orientation-requested</c> "none" is sent when the printer lists it, otherwise no
         /// orientation at all, so the printer or CUPS turns landscape pages itself.
         /// </remarks>
-        public bool AutoRotate { get; set; }
+        public bool AutoRotate { get; set; } = true;
 
         /// <summary>When true, print without showing any dialog (unattended/silent printing).</summary>
         public bool Silent { get; set; }

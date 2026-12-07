@@ -19,7 +19,11 @@ namespace Chuvadi.Markup.Markdown
     /// </remarks>
     public static class MarkdownParser
     {
-        /// <summary>Parses Markdown text.</summary>
+        /// <summary>
+        /// Parses Markdown text. One leading U+FEFF (a byte order mark left by a decoder) is not content: it is not
+        /// parsed, <see cref="MarkdownDocument.Source"/> is still exactly <paramref name="markdown"/>, and spans index into
+        /// it (so the first block starts at offset 1). A second U+FEFF, or one later in the text, is content.
+        /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="markdown"/> is null.</exception>
         /// <exception cref="MarkupLimitExceededException">A hard limit was exceeded.</exception>
         /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
@@ -33,9 +37,39 @@ namespace Chuvadi.Markup.Markdown
             cancellationToken.ThrowIfCancellationRequested();
 
             var doc = new MarkdownDocument { Source = markdown };
-            MarkdownEngine.Parse(markdown, options, doc, cancellationToken);
+            if (markdown.Length > 0 && markdown[0] == '\uFEFF')
+            {
+                // D-429 (T4a): one leading U+FEFF is a byte order mark, an encoding signature and not content. The text
+                // after it is parsed; Source stays exactly the caller's string, so every span is moved by one to index
+                // into it.
+                MarkdownEngine.Parse(markdown.Substring(1), options, doc, cancellationToken);
+                ShiftSpans(doc, cancellationToken);
+            }
+            else
+            {
+                MarkdownEngine.Parse(markdown, options, doc, cancellationToken);
+            }
             doc.Span = new SourceSpan(0, markdown.Length);
             return doc;
+        }
+
+        private static void ShiftSpans(MarkdownDocument doc, CancellationToken cancellationToken)
+        {
+            var poll = new CancellationPoll(cancellationToken);
+            foreach (var node in doc.Descendants())
+            {
+                poll.Tick();
+                var span = node.Span;
+                node.Span = new SourceSpan(span.Start + 1, span.Length);
+            }
+            var defs = doc.MutableDefinitions;
+            if (defs.Count == 0) return;
+            foreach (var key in new List<string>(defs.Keys))
+            {
+                poll.Tick();
+                var d = defs[key];
+                defs[key] = new LinkReferenceDefinition(d.Label, d.Destination, d.Title) { Span = new SourceSpan(d.Span.Start + 1, d.Span.Length) };
+            }
         }
 
         /// <summary>Reads all text from a reader (up to <see cref="MarkupLimits.MaxInputChars"/>) and parses it.</summary>

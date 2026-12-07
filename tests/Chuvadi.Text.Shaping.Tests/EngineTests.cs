@@ -44,6 +44,33 @@ public class EngineTests
     }
 
     [Fact]
+    public void ALigatureLooksPastAZwjButNotAZwnj()
+    {
+        // R-TS-0062 (statement 4 H1 1 to 3): f + ZWJ + i still ligates, and the ZWJ's glyph follows the ligature in the
+        // same cluster; ZWNJ blocks the ligature.
+        ShapedRun zwj = Shape(Layout, "f\u200Di");
+        Assert.Equal(new[] { Fi, Space }, Glyphs(zwj));
+        Assert.Equal(new[] { 0, 0 }, zwj.Select(g => g.Cluster).ToArray());
+        Assert.Equal(new[] { F, Space, I }, Glyphs(Shape(Layout, "f\u200Ci")));
+    }
+
+    [Fact]
+    public void IgnoreBaseGlyphsSkipsABaseBetweenComponents()
+    {
+        // ss11 (flag IgnoreBaseGlyphs): acute + dot below, with b between them skipped; the skipped glyph follows.
+        Assert.Equal(new[] { X, B }, Glyphs(Shape(Layout, "\u0301b\u0323", Feature.Create("ss11"))));
+        Assert.Equal(new[] { Acute, B, DotBelow }, Glyphs(Shape(Layout, "\u0301b\u0323")));
+    }
+
+    [Fact]
+    public void IgnoreLigaturesSkipsALigatureBetweenComponents()
+    {
+        // ss12 (flag IgnoreLigatures): a + b, with the fi ligature between them skipped; the skipped glyph follows.
+        Assert.Equal(new[] { X, Fi }, Glyphs(Shape(Layout, "afib", Feature.Create("ss12"))));
+        Assert.Equal(new[] { A, Fi, B }, Glyphs(Shape(Layout, "afib")));
+    }
+
+    [Fact]
     public void MultipleSubstitutionKeepsTheCluster()
     {
         ShapedRun run = Shape(Layout, "dc");
@@ -427,12 +454,14 @@ public class EngineTests
         Node bToX = L.Lookup(1, 0, 0, L.N().U16(2).O16(L.Cov1(B)).U16(1, X));
         Node ss08 = L.Lookup(4, 0x0100, 0, L.N().U16(1).O16(L.Cov1(A)).U16(1).O16(L.List(L.N().U16(Fi, 2, B))));
         Node ss09 = L.Lookup(4, 0x0010, 0, L.N().U16(1).O16(L.Cov1(A)).U16(1).O16(L.List(L.N().U16(Fi, 2, B))));
-        Node gsubLookups = L.List(liga, salt, ccmp, calt, cToG, ss01, numr, dnom, ss02, ss03, ss05, ss06, eToD, ss07, bToX, ss08, ss09);
+        Node ss11 = L.Lookup(4, 0x0002, 0, L.N().U16(1).O16(L.Cov1(Acute)).U16(1).O16(L.List(L.N().U16(X, 2, DotBelow))));
+        Node ss12 = L.Lookup(4, 0x0004, 0, L.N().U16(1).O16(L.Cov1(A)).U16(1).O16(L.List(L.N().U16(X, 2, B))));
+        Node gsubLookups = L.List(liga, salt, ccmp, calt, cToG, ss01, numr, dnom, ss02, ss03, ss05, ss06, eToD, ss07, bToX, ss08, ss09, ss11, ss12);
         Node gsubFeatures = Features(("calt", L.Feature(3)), ("ccmp", L.Feature(2)), ("dnom", L.Feature(7)), ("liga", L.Feature(0)),
             ("numr", L.Feature(6)), ("salt", L.Feature(1)), ("ss01", L.Feature(5)), ("ss02", L.Feature(8)), ("ss03", L.Feature(9)),
             ("ss05", L.Feature(10)), ("ss06", L.Feature(11)), ("ss07", L.Feature(13)),
-            ("ss08", L.Feature(15)), ("ss09", L.Feature(16)));
-        Node gsub = L.LayoutTable(Scripts(14), gsubFeatures, gsubLookups);
+            ("ss08", L.Feature(15)), ("ss09", L.Feature(16)), ("ss11", L.Feature(17)), ("ss12", L.Feature(18)));
+        Node gsub = L.LayoutTable(Scripts(16), gsubFeatures, gsubLookups);
 
         // GPOS lookups.
         Node pairSet = L.N().U16(1).U16(B).U16(unchecked((ushort)-50));

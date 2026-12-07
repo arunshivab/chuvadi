@@ -1,0 +1,23 @@
+// Builds legacy-lists-source.docx: a numbered heading style, paragraphs in it with numbering switched off (as a
+// title and "Contents" often are), and a second list of the same definition that starts at 4. Fictional text.
+using Chuvadi.Docs.Model;
+var d = new Document();
+d.Properties.Title = "Legacy lists fixture";
+var outline = d.Numbering.AddOutlineList();
+d.Styles.TryGet("Heading1", out var h1);
+h1!.ListInstance = outline; h1.ListLevel = 0;
+d.Styles.TryGet("Heading2", out var h2);
+h2!.ListInstance = outline; h2.ListLevel = 1;
+var title = d.AddHeading("Safety report (title, not numbered)", 1); title.NumberingSuppressed = true;
+var contents = d.AddHeading("Contents (not numbered)", 1); contents.NumberingSuppressed = true;
+d.AddHeading("Introduction", 1);
+d.AddHeading("Objective", 1);
+d.AddHeading("Scope", 1);
+d.AddParagraph("Body text between the headings.");
+var fromFour = d.Numbering.AddList(outline.Definition);
+fromFour.Override(0).StartOverride = 4;
+d.AddHeading("Control measures", 1).SetList(fromFour, 0);
+d.AddHeading("Designation of areas", 2).SetList(fromFour, 1);
+d.AddHeading("Safety system evaluations", 2).SetList(fromFour, 1);
+d.SaveTo(args[0]);
+Console.WriteLine("ok");

@@ -64,11 +64,18 @@ public sealed class TextFormat
     /// Font family for the Latin slots (<see cref="AsciiFont"/> and <see cref="HighAnsiFont"/>),
     /// exactly like Word's Font box. Reading returns <see cref="AsciiFont"/> (or
     /// <see cref="HighAnsiFont"/> when only that is set). Null = inherit.
+    /// <para><b>Tamil, Devanagari, Arabic and other complex-script text uses this font too (2.5.0, D-01).</b> Word
+    /// takes those characters' font from the complex-script slot, so when a run you build has this font, no
+    /// <see cref="ComplexScriptFont"/> or <see cref="ComplexScriptThemeFont"/>, and complex-script text, the font is also
+    /// written to the complex-script slot (<c>w:rFonts/@w:cs</c>) and the run is marked complex script, as Word does when
+    /// you choose a font with Tamil text selected. <see cref="ComplexScriptFont"/> still reads null: only the saved file
+    /// carries it. East Asian text is not affected (set <see cref="EastAsiaFont"/> or <see cref="FontForAllScripts"/>).
+    /// Documents you load are saved as they were.</para>
     /// </summary>
     public string? Font
     {
         get => _asciiFont ?? _highAnsiFont;
-        init { _asciiFont = value; _highAnsiFont = value; }
+        init { Internal.ValueChecks.Text(value, nameof(Font)); _asciiFont = value; _highAnsiFont = value; }
     }
 
     /// <summary>
@@ -77,29 +84,31 @@ public sealed class TextFormat
     /// </summary>
     public double SizePt { get; init; }
 
+    private string? _colorHexV;
     /// <summary>Text color as 6-digit hex WITHOUT '#', e.g. "C00000", or "auto" (automatic — explicitly overrides an inherited colour). Null = inherit. See also <see cref="ThemeColor"/>.</summary>
-    public string? ColorHex { get; init; }
+    public string? ColorHex { get => _colorHexV; init => _colorHexV = Internal.ValueChecks.WordColor(value, nameof(ColorHex)); }
 
+    private string? _highlightV;
     /// <summary>Highlight color name per OOXML (yellow, green, cyan, magenta, red, blue,
     /// darkGray, lightGray...). Null = none. For an arbitrary color use <see cref="ShadingHex"/>.</summary>
-    public string? Highlight { get; init; }
+    public string? Highlight { get => _highlightV; init => _highlightV = Internal.ValueChecks.HighlightName(value, nameof(Highlight)); }
 
     // ---- Font slots -----------------------------------------------------------------
 
     /// <summary>Sets all four font slots (Latin, high-ANSI, East Asian, complex script) at once. Write-only convenience.</summary>
     public string? FontForAllScripts
     {
-        init { _asciiFont = value; _highAnsiFont = value; _eastAsiaFont = value; _complexScriptFont = value; }
+        init { Internal.ValueChecks.Text(value, nameof(FontForAllScripts)); _asciiFont = value; _highAnsiFont = value; _eastAsiaFont = value; _complexScriptFont = value; }
     }
 
     /// <summary>Font for basic Latin characters (w:rFonts/@w:ascii). Null = inherit.</summary>
-    public string? AsciiFont { get => _asciiFont; init => _asciiFont = value; }
+    public string? AsciiFont { get => _asciiFont; init => _asciiFont = Internal.ValueChecks.Text(value, nameof(AsciiFont)); }
 
     /// <summary>Font for other Latin, Greek, Cyrillic… characters (w:rFonts/@w:hAnsi). Null = inherit.</summary>
-    public string? HighAnsiFont { get => _highAnsiFont; init => _highAnsiFont = value; }
+    public string? HighAnsiFont { get => _highAnsiFont; init => _highAnsiFont = Internal.ValueChecks.Text(value, nameof(HighAnsiFont)); }
 
     /// <summary>Font for East Asian characters (w:rFonts/@w:eastAsia). Null = inherit.</summary>
-    public string? EastAsiaFont { get => _eastAsiaFont; init => _eastAsiaFont = value; }
+    public string? EastAsiaFont { get => _eastAsiaFont; init => _eastAsiaFont = Internal.ValueChecks.Text(value, nameof(EastAsiaFont)); }
 
     /// <summary>
     /// Font for complex-script text (w:rFonts/@w:cs). Word uses it only for a run marked as
@@ -110,7 +119,7 @@ public sealed class TextFormat
     /// <see cref="ComplexScript"/> = false to write no flag. Loaded documents are saved as they
     /// were (<see cref="MirrorToComplexScript"/> is off for them). Null = inherit.
     /// </summary>
-    public string? ComplexScriptFont { get => _complexScriptFont; init => _complexScriptFont = value; }
+    public string? ComplexScriptFont { get => _complexScriptFont; init => _complexScriptFont = Internal.ValueChecks.Text(value, nameof(ComplexScriptFont)); }
 
     /// <summary>Theme font for the ASCII slot (overrides <see cref="AsciiFont"/> in Word). Null = none.</summary>
     public ThemeFont? AsciiThemeFont { get; init; }
@@ -160,22 +169,26 @@ public sealed class TextFormat
 
     // ---- Language --------------------------------------------------------------------
 
+    private string? _languageV;
     /// <summary>Language for Latin text, BCP-47 (e.g. "en-IN"); drives spell-check and hyphenation. Null = inherit.</summary>
-    public string? Language { get; init; }
+    public string? Language { get => _languageV; init => _languageV = Internal.ValueChecks.Text(value, nameof(Language)); }
 
+    private string? _eastAsiaLanguageV;
     /// <summary>Language for East Asian text (e.g. "ja-JP"). Null = inherit.</summary>
-    public string? EastAsiaLanguage { get; init; }
+    public string? EastAsiaLanguage { get => _eastAsiaLanguageV; init => _eastAsiaLanguageV = Internal.ValueChecks.Text(value, nameof(EastAsiaLanguage)); }
 
+    private string? _complexScriptLanguageV;
     /// <summary>Language for complex-script text (e.g. "ta-IN", "hi-IN", "ml-IN"). Null = inherit.</summary>
-    public string? ComplexScriptLanguage { get; init; }
+    public string? ComplexScriptLanguage { get => _complexScriptLanguageV; init => _complexScriptLanguageV = Internal.ValueChecks.Text(value, nameof(ComplexScriptLanguage)); }
 
     // ---- Effects --------------------------------------------------------------------
 
     /// <summary>Underline style; takes precedence over <see cref="Underline"/>. <see cref="Model.UnderlineStyle.None"/> removes an inherited underline. Null = per <see cref="Underline"/>.</summary>
     public UnderlineStyle? UnderlineStyle { get; init; }
 
+    private string? _underlineColorHexV;
     /// <summary>Underline color as 6-digit hex without '#', or "auto". Null = inherit (text color).</summary>
-    public string? UnderlineColorHex { get; init; }
+    public string? UnderlineColorHex { get => _underlineColorHexV; init => _underlineColorHexV = Internal.ValueChecks.WordColor(value, nameof(UnderlineColorHex)); }
 
     /// <summary>Double strikethrough (w:dstrike). Null = inherit.</summary>
     public bool? DoubleStrikethrough { get; init; }
@@ -230,8 +243,9 @@ public sealed class TextFormat
     /// <summary>Shade applied to <see cref="ThemeColor"/>, 0–255 (255 = no shade). Null = none.</summary>
     public byte? ThemeColorShade { get; init; }
 
+    private string? _shadingHexV;
     /// <summary>Background shading behind the run as 6-digit hex without '#' (w:shd). Any color, unlike <see cref="Highlight"/>. Null = none.</summary>
-    public string? ShadingHex { get; init; }
+    public string? ShadingHex { get => _shadingHexV; init => _shadingHexV = Internal.ValueChecks.WordColor(value, nameof(ShadingHex)); }
 
     /// <summary>
     /// Full run shading (pattern, pattern color, fill, theme fill). Takes precedence over

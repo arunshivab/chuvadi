@@ -57,10 +57,11 @@ Paragraph styles: `Title`, `Heading1`–`Heading9`, `Quote`, `Normal`, plus list
 `TextFormat` covers the full run-property set: fonts per script slot, complex-script bold/italic/size, language, every underline style, caps/small caps, hidden, outline/shadow/emboss/engrave, superscript/subscript, baseline shift, character spacing and scaling, kerning, theme colors and arbitrary shading.
 
 ```csharp
-// Indic text: FontForAllScripts sets every slot. Word uses a complex-script font only for runs marked
-// complex script (w:cs); Docs marks a run you build when it has a complex-script font and complex-script
-// text (see "Complex-script runs" below). Word's Font box and TextFormat.Font set the Latin slots only.
-var tamil = new TextFormat { FontForAllScripts = "Nirmala UI", SizePt = 12, Bold = true, ComplexScriptLanguage = "ta-IN" };
+// Indic text: Font works for Tamil and other complex-script text too (2.5.0): a run you build with Font,
+// no ComplexScriptFont and Tamil text is saved with the font in the complex-script slot and marked
+// complex script (w:cs), as Word does (see "Complex-script runs" below). FontForAllScripts sets every slot,
+// East Asian included.
+var tamil = new TextFormat { Font = "Nirmala UI", SizePt = 12, Bold = true, ComplexScriptLanguage = "ta-IN" };
 doc.AddParagraph().Text("நோயாளி அறிக்கை — Patient report", tamil);
 
 doc.AddParagraph().Text("H").Text("2", TextFormat.SubscriptText).Text("O, E = mc").Text("2", TextFormat.SuperscriptText);
@@ -73,7 +74,7 @@ doc.AddParagraph().Text("Part 1").Break(BreakType.Page).Text("Part 2");
 ### Complex-script runs (2.2.0)
 
 Word shows a run's complex-script font (`ComplexScriptFont`, `w:rFonts/@w:cs`) only when the run is marked complex script (`w:cs`); otherwise Tamil text shows in the Latin font (checked in Word on 11 Nov 2026). So when you save, a run **you built** gets `<w:cs/>` when all of these hold:
-- `ComplexScriptFont` is set (directly or through `FontForAllScripts`);
+- `ComplexScriptFont` is set (directly or through `FontForAllScripts`), or, since 2.5.0 (D-01), `Font` is set and `ComplexScriptFont` and `ComplexScriptThemeFont` are not: then `Font` is also written as the complex-script font (`w:rFonts/@w:cs`). `ComplexScriptFont` still reads null; a template run that states its own complex-script font keeps it;
 - `ComplexScript` is left unset (`ComplexScript = false` writes no flag, `true` writes it as always);
 - its text has at least one character in the blocks below.
 
@@ -357,6 +358,16 @@ foreach (var r in doc.GetRevisions()) Console.WriteLine($"{r.Mark.Type} by {r.Ma
 doc.AcceptAllRevisions();                                       // or RejectAllRevisions()
 ```
 
+`TrackedInsert` and `TrackedDelete` date a revision now when you give no date. For anything they don't cover, such as a tracked insertion in a character style, a revision with no date, or a deletion of someone else's insertion, build the `Run` and add it with `Paragraph.Add` (2.5.0); it is kept exactly as built:
+
+```csharp
+doc.AddParagraph("Dose: ").Add(new Run("1.8 Gy", TextFormat.None)
+{
+    CharacterStyleId = "Strong",
+    Revision = new RevisionMark(RevisionType.Insert, "Reviewer"),   // no date: Word shows none
+});
+```
+
 ## Fill a template (the recommended way to generate reports)
 
 Design `invoice-template.docx` in Word — logo, fonts, layout, everything — with `{{Placeholders}}` where values go:
@@ -433,6 +444,18 @@ foreach (var skipped in r.SkippedParts)                    // parts the reader c
 
 A header or footer that is missing, cannot be opened or is not well-formed XML reads as blank, as in `Document.Load`; a picture whose part is missing or cannot be opened is left out of `Images()`. Nothing is dropped silently: each such part is listed once in `SkippedParts` (`PartName`, `Reason`: `Missing`, `Unreadable` or `NotWellFormed`, and the `Error`). The list grows as the lazy readers reach the parts. The main document part is never skipped: a problem there is a `DocxFormatException`. `GetActiveContent` and the template methods stay strict: a part they cannot read is an error.
 
+**Which call returns what (2.5.0, D-06 and D-17).** From cheapest to most complete:
+
+| Call | Returns | Body | Headers and footers | Notes and comments | Text boxes | Cost |
+|---|---|---|---|---|---|---|
+| `ExtractText()` | one string | yes | with `IncludeHeadersAndFooters` (default on) | with `IncludeNotes` / `IncludeComments` (2.5.0; default off) | always, each box paragraph on its own line (2.5.0) | lowest: one pass, no model |
+| `Paragraphs()` | text and style id per paragraph | yes | with `IncludeHeadersAndFooters` | never (a plain paragraph can't say it came from a note) | always, as `ExtractText` | low: streaming |
+| `Tables()` | each table as `string[][]` | yes | with `IncludeHeadersAndFooters` | never | inside cells, always | low: streaming |
+| `FormattedParagraphs()` | runs with their effective formatting, and where each paragraph came from (`Part`, `Note`, `Comment`, `TextBox`) | yes | with `IncludeHeadersAndFooters` | with `IncludeNotes` / `IncludeComments` | with `IncludeTextBoxes` (yielded after their host); otherwise inside the host's runs | medium: streaming, styles resolved |
+| `Document.Load` | the whole editable document | yes | yes | yes | yes | highest: everything in memory |
+
+`IncludeTextBoxes` changes only `FormattedParagraphs()`: text-box text is inside the paragraph that holds the box, so `ExtractText()` and `Paragraphs()` always have it. Since 2.5.0 (D-17b) they put each text-box paragraph on its own line, so "Body" with a box holding "Note" reads `Body` and `Note`, not `BodyNote`.
+
 ### Formatted text without loading the whole document (2.2.0)
 
 `FormattedParagraphs()` streams each paragraph with its runs and their **effective** formatting: document defaults, the table style (in table cells), the paragraph style chain, the character style chain and the run's own formatting, resolved exactly as `Document.GetEffectiveRunFormat` resolves them. Only one paragraph, or one top-level table, is held at a time, so a viewer can show bold, italic, sizes and colours without the memory of `Document.Load`.
@@ -468,6 +491,56 @@ foreach (var item in r.FormattedParagraphs())
 
 `Document.Load` keeps the same kind of list in `Document.SkippedParts`, with the same types. It covers every optional part Load left out: a header, footer, picture, theme, styles, numbering, settings, font table or embedded font, footnotes, endnotes, comments or a document-properties part that is missing, cannot be opened or is not well-formed XML. Load itself behaves as it always has (a broken header loads blank, a broken settings part leaves the defaults); the list only says what happened. It describes the load: edits don't change it, and saving doesn't use it.
 
+## Read OpenDocument text (.odt) (2.5.0)
+
+```csharp
+var doc = Document.LoadOdt("minutes.odt");                       // also .ott templates and flat .fodt
+doc.SaveTo("minutes.docx");                                       // edit it like any loaded document
+foreach (var rev in doc.GetRevisions())                           // LibreOffice's tracked changes
+    Console.WriteLine($"{rev.Mark.Type} by {rev.Mark.Author}");
+```
+
+`Document.LoadOdt` reads an OpenDocument text file into the same editable `Document` as `Document.Load`. It is read-only support: .odt is not written.
+
+- **Styles:** named paragraph and character styles with their inheritance. The default style becomes `Defaults`, "Default Paragraph Style" becomes Normal and "Heading 1"…"9" Word's heading styles; automatic styles become direct formatting. Fonts per script, sizes (percentages resolved), weight, posture, underline kinds, strike, colours, highlight, positions, caps and small caps, hidden text, spacing, scaling, languages; alignment, indents, spacing, line spacing, keeps, breaks, widows, shading, borders and tab stops.
+- **Lists:** bullets and numbers with their labels (prefix, suffix, levels shown, `num-list-format`, custom formats such as "001, 002, …"), positions, restarts, `continue-numbering` and `continue-list`, list headers, a paragraph style's list, and the outline numbering of headings.
+- **Tables:** column widths, row heights, header rows, column and row spans, cell shading, borders, padding and vertical alignment, nested tables. A table wider than Word's 63 columns keeps the extra cells' text in the row's last cell.
+- **Frames:** pictures from the package (or embedded in flat XML), as characters or floating; text boxes; the text of a shape becomes a text box. A linked (external) picture is never fetched.
+- **Pages:** size, orientation, margins and columns per master page (a paragraph naming another master page starts a section); headers and footers, including left (even) and first-page ones.
+- **Notes, comments, bookmarks, links:** footnotes and endnotes (custom labels kept), comments with their range, bookmarks, links kept exactly as written and never followed. Fields show their current text; page number and page count become PAGE and NUMPAGES fields.
+- **Tracked changes become Docs revisions:** insertions and deletions of text, of paragraph breaks and of table rows, and format changes. ODF does not record the formatting before a format change, so its old format is the current one: rejecting it changes nothing.
+
+What it does not read: drawing shapes without text, embedded objects without a replacement picture, SVG pictures without a raster alternative, forms. Missing or unreadable pictures and optional parts are listed in `SkippedParts`. Every `DocxReaderOptions` limit applies, as for .docx.
+
+### Password-protected .odt (2.5.0)
+
+```csharp
+var doc = Document.LoadOdt("minutes.odt", "the password");
+var doc2 = Document.LoadOdt(stream, "the password", DocxReaderOptions.ForUntrustedInput(), cancellationToken);
+```
+
+All three kinds of OpenDocument encryption are read:
+
+| Kind | Who writes it | Cipher and key |
+|---|---|---|
+| AES-CBC | LibreOffice 3.5 and later, by default (ODF 1.2 and later) | AES-256-CBC (AES-128 and AES-192 are read too); PBKDF2-HMAC-SHA1 over a SHA-256 of the password; checked by a SHA-256 of the first 1 KiB |
+| Blowfish CFB | OpenOffice.org, and LibreOffice saving as ODF 1.1 | Blowfish with 64-bit cipher feedback; PBKDF2 over a SHA-1 of the password; checked by a SHA-1 of the first 1 KiB |
+| "Wholesome" AES-GCM | LibreOffice 24.2 and later, experimental | the whole package in one entry, AES-256-GCM (authenticated); Argon2id over a SHA-256 of the password |
+
+- **Older files open too.** As LibreOffice does, the password is also tried as StarOffice encoded it (Windows-1252), and with the faulty SHA-1 that LibreOffice used before 6.1 (bug tdf#114939, for 52- to 55-byte passwords). An AES file from LibreOffice 3.6 or earlier, which used SHA-256 without saying so, opens as well.
+- **Errors:**
+  - no password, or a wrong one: `DocxPasswordRequiredException`, with "This file is encrypted; supply a password to read it." or "Incorrect password.";
+  - another encryption (another cipher, key derivation or checksum): `DocxPasswordRequiredException`, "The document's encryption is not supported: …", naming it;
+  - a file damaged after the password checked out: `DocxFormatException`.
+- **Limits, checked before any work:**
+  - PBKDF2's iteration count is bounded by `MaxSpinCount` (LibreOffice writes 100,000).
+  - Argon2id's memory by `MaxArgon2MemoryKib` (256 MiB by default; LibreOffice writes 64 MiB).
+  - Argon2id's passes by `MaxArgon2Iterations` (10 by default; LibreOffice writes 3).
+  - Every decrypted part is inflated within `MaxPartBytes`, `MaxCompressionRatio`, `MaxTotalUncompressedBytes` and the size the file declares for it. A decrypt-then-inflate step would otherwise get round the zip's own ratio check.
+- **Speed:** a LibreOffice AES or Blowfish file opens in about 0.1 to 0.3 s; a wholesome one, Argon2id over 64 MiB, in about 0.4 s.
+- **Integrity:** AES-CBC and Blowfish files carry no integrity check past the first 1 KiB, in LibreOffice as here, so bytes changed later can read as other text. Wholesome (AES-GCM) files authenticate every byte.
+- **Not written:** Docs reads .odt only, and saves as .docx (encrypted with `EncryptionOptions` if you choose).
+
 ## Untrusted input (mail attachments, uploads)
 
 **The defaults are safe for files from anywhere** (2.4.1): they refuse decompression and memory bombs and nesting deep enough to crash the process, and still open documents of several hundred pages. Three presets cover the rest:
@@ -492,8 +565,11 @@ Every open applies resource limits **before anything is decompressed**, and the 
 | `MaxPartBytes` | none | 64 MiB | none | while reading |
 | `MaxElements` (2.1.0) | **2,000,000** XML elements (2.4.1; none before) | 1,000,000 | none | while reading, per operation |
 | `MaxNestingDepth` (2.4.1) | **64** levels | 32 | 64 | while reading, before each level |
+| `MaxAttributesPerElement` (2.5.0) | **1,000** attributes on one element | 256 | 10,000 | while reading, on the raw bytes before the XML reader |
+| `MaxArgon2MemoryKib` (2.5.0) | **262,144** KiB (256 MiB) of Argon2id memory, for encrypted .odt | 131,072 | 2,097,152 | at open, before the key is derived |
+| `MaxArgon2Iterations` (2.5.0) | **10** Argon2id passes, for encrypted .odt | 4 | 32 | at open, before the key is derived |
 
-`ForTrustedInput()` is exactly the 2.4.0 defaults, plus `MaxNestingDepth`. When the defaults refuse a document for its ratio or its element count, the exception's message says so and names `ForTrustedInput()`; use it when you trust where the file came from (memory then grows with the document: about 1 GB for a 28 MB document of 5 million elements).
+`ForTrustedInput()` is exactly the 2.4.0 defaults, plus `MaxNestingDepth` and `MaxAttributesPerElement`. When the defaults refuse a document for its ratio or its element count, the exception's message says so and names `ForTrustedInput()`; use it when you trust where the file came from (memory then grows with the document: about 1 GB for a 28 MB document of 5 million elements). **That includes very large documents your own program wrote:** a report of several million paragraphs saved by Chuvadi.Docs can exceed the default element count when read back, so read your own output with `ForTrustedInput()`. `ForTrustedInput()` keeps bounded limits (a large file is still refused if it's hostile); `CreateUnrestricted()` turns every limit off, for files you produce and read in the same process.
 
 **Why `MaxElements`:** a loaded document's memory follows its number of XML elements, not its size in bytes. Measured on .NET 10:
 - **A Word-like document:** about 200 bytes per element. 20,000 paragraphs (about 800 pages, 860,000 elements) load in 225 MB.
@@ -505,6 +581,8 @@ Every open applies resource limits **before anything is decompressed**, and the 
 - each `DocxReader` read call (each enumeration of `Paragraphs()`/`Tables()`).
 
 It stops the operation as soon as the count passes the limit, before most of the memory is used. With the default (2,000,000), the worst case measured was about 1 GB and two seconds for `Load` (the streaming reader stays near 175 MB); with the untrusted preset, about 600 MB and a few seconds.
+
+**Why `MaxAttributesPerElement`** (2.5.0): the XML reader parses every attribute of an element before any other check can run, so a 7 MB file with 3,000,000 attributes on one paragraph took 1,020 MB and 5.7 s to load, though it passes every other limit. The attributes are counted on the raw bytes of each part (UTF-8, UTF-16 or UTF-32; namespace declarations count; quoted values, comments and CDATA don't), before the XML reader sees the element, so that file is refused in 75 ms at 70 MB. It applies to every part `Load`, `DocxReader`, `DocxTemplate` and `LoadOdt` read, and to the theme when the document is loaded. Real documents stay far below it: the most on one element in 674 real .docx and .odt files was 43.
 
 **Why `MaxNestingDepth`** (2.4.1): `Document.Load` reads nested content by recursion, and recursion that goes too deep ends in a stack overflow, which .NET cannot catch: it ends the whole process. 248 nested hyperlinks did that in 2.4.0 on a 256 KB thread (the stack of an IIS worker thread). The limit counts, together:
 - one level for each table (nested tables, and rows or cells inside nested content controls or custom XML);
@@ -552,6 +630,17 @@ Every reading entry point — `Document.Load`, `DocxReader.Open` and its readers
 Caller mistakes keep their own types: `ArgumentException` / `ArgumentNullException` for bad arguments, `FileNotFoundException` and other file-system errors when opening or writing a file by path (`SaveImages` writing a picture, for example), `ObjectDisposedException` for a disposed reader. `DocxReader` lazy readers (`Paragraphs()`, `Tables()`) throw while being enumerated, not when called.
 
 Docs.Conversion's importers report an input limit as `DocxLimitExceededException` (in `Chuvadi.Docs.Model`), with `LimitName`, `Limit` and `Actual`. Like Chuvadi.Sheets' `XlsxLimitExceededException` it derives from `IOException` and is never wrapped.
+
+**Which limit throws which type (D-07).** There are two limit types, and neither derives from the other:
+
+| Thrown by | Type | Base type | Properties |
+|---|---|---|---|
+| `DocxReaderOptions` limits, in every reading entry point above and in `Document.LoadOdt` | `DocxSecurityLimitException` | `DocxFormatException` | `Limit`, `Actual`, `Allowed`, `PartName` |
+| Docs.Conversion's import limits (`TextImportOptions`, `RtfImportOptions`, `MarkdownImportOptions`, `HtmlImportOptions`: `MaxInputChars`, `MaxInputBytes`, `MaxParagraphs`, `MaxRuns`, …) | `DocxLimitExceededException` | `IOException` | `LimitName`, `Limit`, `Actual` |
+
+So code that reads both .docx files and converted text catches both, or `DocxFormatException` and `IOException`. They stay apart because changing either base type would break every `catch` already written against it; one common base type is planned for Chuvadi.Docs 3.0.
+
+**Values you set are checked where you set them (2.5.0).** A string that goes into the document (a style name, a font, a comment author, a document property, …) with a character XML can't hold, a colour that isn't six hex digits or `auto`, or a highlight that isn't one of Word's names throws `ArgumentException` at the setter, naming the property. Values read from a file are never checked this way: they're kept exactly as the file had them.
 
 ## Images
 
@@ -624,7 +713,9 @@ var loaded = Document.Load("secret.docx", "S3cret!");
 // Wrong/missing password -> DocxPasswordRequiredException.
 ```
 
-Compatible both directions with Microsoft Word and with the `msoffcrypto-tool` reference implementation. Integrity (HMAC-SHA512) is verified on every decrypt.
+Compatible both directions with Microsoft Word and with the `msoffcrypto-tool` reference implementation. Integrity (the file's HMAC) is verified on every decrypt.
+
+**Which encrypted files open (2.5.0).** Agile encryption, as Office 2010 and later write it, with the algorithms the file declares: AES-128, AES-192 or AES-256; SHA-1, SHA-256, SHA-384, SHA-512 or MD5; CBC (or CFB) chaining. Office 2010 writes AES-128 with SHA-1; Office 2013 and later AES-256 with SHA-512. Docs always writes AES-256 with SHA-512. A file encrypted another way (Standard encryption as Office 2007 writes it, extensible encryption, another cipher, or a key encrypted only for a certificate) throws `DocxPasswordRequiredException` with "The document's encryption is not supported: …" and the reason; before 2.5.0 most of these said "Incorrect password".
 
 By default, the plaintext package of an encrypted save never reaches the disk and is never held fully in memory. It is spooled to a temporary file that is itself encrypted (AES-256, a one-time key held only in memory), created readable and writable by the current user only, opened exclusively, and deleted when the save ends. On Windows the file is also deleted if the process dies; elsewhere a file left by a crash holds only ciphertext whose key is gone. Saving to a path replaces the target only when the save succeeded (see **Write a report**).
 
@@ -648,6 +739,29 @@ On Windows, real-time antivirus (Microsoft Defender) scans an encrypted Office f
 
 There is also cooperative "restrict editing" protection — `doc.Protect("pass", DocumentProtectionMode.ReadOnly)` — which, like Excel's sheet protection, signals intent but does not encrypt; anyone can still read the content.
 
+**Restrict editing (2.5.0, D-441).**
+- **Kept:** a loaded document keeps Word's `w:documentProtection` exactly as the file has it, so a protected document stays protected after passing through Docs. Before 2.5.0 it was lost on save.
+- **Hashed as Word does:** `Protect()` hashes the password through Word's legacy password key (ECMA-376 Part 1, §17.15.1.29), as Word needs to accept it. Before 2.5.0 it hashed the plain password, and Word refused the right password.
+
+```csharp
+doc.Protect("restrict-password", DocumentProtectionMode.Comments);
+var dp = doc.DocumentProtection;                      // Mode, Enforced, HasPassword, AlgorithmName, SpinCount
+bool ok = doc.CheckDocumentProtection("restrict-password"); // also accepts what Docs 2.4 and earlier wrote
+doc.RemoveDocumentProtection();
+```
+
+**Password to modify and read-only recommended (2.5.0, D-437).** Word's Save As → Tools → General Options has a second password, the "password to modify". Word opens the document read-only unless it is given, and can also recommend opening read-only. Docs keeps it on a loaded document exactly as the file has it, every attribute in order, so a document that passes through Docs still asks for it. Before 2.5.0 it was lost on save.
+
+```csharp
+doc.SetWriteProtection("modify-password", readOnlyRecommended: true); // Word's form: SHA-512, 100,000 rounds, random salt
+doc.SetWriteProtection(null, readOnlyRecommended: true);               // read-only recommended alone
+bool ok = doc.CheckWriteProtection("modify-password");                   // checks against Word's hash too
+doc.RemoveWriteProtection();
+var wp = doc.WriteProtection;                                            // HasPassword, ReadOnlyRecommended, AlgorithmName, SpinCount
+```
+
+The names are the same in Chuvadi.Sheets (D-440); Sheets adds Excel's `userName`. It works with a password to open as well (`EncryptionOptions`): a file can carry all three passwords (to open, to modify, restrict editing), and all survive. Checking bounds the file's iteration count by `DocxReaderOptions.DefaultMaxSpinCount` (500,000) unless you pass another bound. Like "restrict editing", it is cooperative; only encryption keeps the content private.
+
 ## Platforms and threads
 
 - **Platforms:** pure managed code for plain `net10.0`, with no native code and no Windows-only API. It runs the same on Windows, macOS, Linux and Android, and in server processes. The package is marked trim- and NativeAOT-compatible, and the analyzers run on every build.
@@ -668,6 +782,7 @@ Included:
 - fields, footnotes and endnotes, bookmarks, text boxes, embedded fonts
 - comments and tracked changes, with accept and reject
 - templates, encryption, and restrict-editing protection
+- reading OpenDocument text (.odt, .ott, .fodt), tracked changes included (2.5.0)
 
 Conversions to and from plain text, Markdown and HTML, plus a safe HTML preview, are in the companion package [Chuvadi.Docs.Conversion](../Chuvadi.Docs.Conversion/README.md). It depends on Chuvadi.Markup; Chuvadi.Docs itself stays dependency-free.
 

@@ -58,6 +58,15 @@ public sealed class DocxReaderOptions
     /// <summary>Default for <see cref="MaxXmlDepth"/>: 256 nested elements.</summary>
     public const int DefaultMaxXmlDepth = 256;
 
+    /// <summary>Default for <see cref="MaxAttributesPerElement"/>: 1,000 attributes on one element (2.5.0).</summary>
+    public const int DefaultMaxAttributesPerElement = 1_000;
+
+    /// <summary>Default for <see cref="MaxArgon2MemoryKib"/>: 262,144 KiB (256 MiB), four times what LibreOffice writes (2.5.0).</summary>
+    public const int DefaultMaxArgon2MemoryKib = 262_144;
+
+    /// <summary>Default for <see cref="MaxArgon2Iterations"/>: 10 passes; LibreOffice writes 3 (2.5.0).</summary>
+    public const int DefaultMaxArgon2Iterations = 10;
+
     /// <summary>
     /// Default for <see cref="MaxSpinCount"/>: 500,000 — five times Word's own 100,000.
     /// [MS-OFFCRYPTO] permits up to 10,000,000, but key derivation is linear in the spin count
@@ -101,6 +110,11 @@ public sealed class DocxReaderOptions
     /// with <see cref="DocxFormattedParagraph.Note"/> set. Default false: without it the notes parts are not read and the
     /// reference runs are left out (the 2.2.0 stream). The notes are read before the body and held until the
     /// enumeration ends; their elements count towards its <see cref="MaxElements"/>.
+    /// <para><b>Which calls follow it</b> (D-17): <see cref="DocxReader.FormattedParagraphs()"/> and, since 2.5.0 (D-16),
+    /// <see cref="DocxReader.ExtractText()"/>, which adds the note text after the headers and footers.
+    /// <see cref="DocxReader.Paragraphs()"/> and <see cref="DocxReader.Tables()"/> do not: their plain paragraphs and
+    /// tables carry no note of where they came from, so a footnote could not be told from body text there; use
+    /// <see cref="DocxReader.FormattedParagraphs()"/>, whose <see cref="DocxFormattedParagraph.Note"/> says so.</para>
     /// </summary>
     public bool IncludeNotes { get; set; }
 
@@ -111,6 +125,9 @@ public sealed class DocxReaderOptions
     /// set (author, initials, date, done and the reply parent, as <c>Load</c> reads them). Default false. The comments
     /// are read before the body and held until the enumeration ends; their elements count towards its
     /// <see cref="MaxElements"/>.
+    /// <para><b>Which calls follow it</b> (D-17): as <see cref="IncludeNotes"/>: <see cref="DocxReader.FormattedParagraphs()"/>
+    /// and, since 2.5.0, <see cref="DocxReader.ExtractText()"/> (comments last); not <see cref="DocxReader.Paragraphs()"/>
+    /// or <see cref="DocxReader.Tables()"/>.</para>
     /// </summary>
     public bool IncludeComments { get; set; }
 
@@ -119,6 +136,10 @@ public sealed class DocxReaderOptions
     /// right after the paragraph that holds the box, in run order, with
     /// <see cref="DocxFormattedParagraph.TextBox"/> and <see cref="DocxFormattedParagraph.Host"/> set. Default false:
     /// the text boxes stay inside their host's runs (<see cref="Run.TextBox"/>), as before.
+    /// <para><b>Which calls follow it</b> (D-17): <see cref="DocxReader.FormattedParagraphs()"/> only.
+    /// <see cref="DocxReader.ExtractText()"/> and <see cref="DocxReader.Paragraphs()"/> always include text-box text,
+    /// whatever this says, because it is inside the paragraph that holds the box; since 2.5.0 (D-17b) each text-box
+    /// paragraph is set apart from the text around it by a line break.</para>
     /// </summary>
     public bool IncludeTextBoxes { get; set; }
 
@@ -158,6 +179,23 @@ public sealed class DocxReaderOptions
     public int? MaxXmlDepth { get; set; } = DefaultMaxXmlDepth;
 
     /// <summary>
+    /// Maximum number of attributes on one XML element, namespace declarations included, in any part read (2.5.0, D-S4):
+    /// by <see cref="Document.Load(System.IO.Stream, string?)"/>, <see cref="DocxReader"/>, the template calls
+    /// (<c>DocxTemplate</c>) and the OpenDocument loader. The XML reader parses every attribute of an element before
+    /// any other check can run, so one element with millions of attributes takes about a gigabyte of memory (measured:
+    /// 3,000,000 attributes on one paragraph, a 7 MB file, took 1,020 MB and 5.7 s to load) though it passes every other
+    /// limit; this limit is counted on the raw bytes of the part, before the XML reader sees the element, so the same
+    /// file is refused in 75 ms at 70 MB. The theme part, kept verbatim and read later, is checked when the document is
+    /// loaded.
+    /// <para>Real documents stay far below the default: the most on one element in 674 real .docx, .docm, .dotx, .odt,
+    /// .ott and .fodt files was 43 (36 in .docx; a part's root element with its namespace declarations). Breaches throw <see cref="DocxSecurityLimitException"/> with
+    /// <see cref="DocxLimit.AttributesPerElement"/>, naming the part.</para>
+    /// <para>Default <see cref="DefaultMaxAttributesPerElement"/> (1,000). <see cref="ForUntrustedInput"/> sets 256,
+    /// <see cref="ForTrustedInput"/> 10,000 and <see cref="CreateUnrestricted"/> null (no limit).</para>
+    /// </summary>
+    public int? MaxAttributesPerElement { get; set; } = DefaultMaxAttributesPerElement;
+
+    /// <summary>
     /// Maximum key-derivation spin count accepted from an ENCRYPTED file's EncryptionInfo,
     /// checked before any key derivation starts. Key derivation is CPU-bound and cannot be
     /// interrupted by a <see cref="System.Threading.CancellationToken"/>, so an attacker-chosen
@@ -165,6 +203,28 @@ public sealed class DocxReaderOptions
     /// measured costs). Default <see cref="DefaultMaxSpinCount"/>; null = unlimited.
     /// </summary>
     public int? MaxSpinCount { get; set; } = DefaultMaxSpinCount;
+
+    /// <summary>
+    /// Maximum Argon2id memory, in KiB, accepted from an encrypted OpenDocument file (<see cref="Document.LoadOdt(System.IO.Stream, string?, DocxReaderOptions?, System.Threading.CancellationToken)"/>,
+    /// 2.5.0), checked before the key derivation starts. LibreOffice 24.2 and later derive the key of a "wholesome"
+    /// encrypted file with Argon2id over memory the file chooses (LibreOffice writes 65,536 KiB, 64 MiB), and that much
+    /// memory is allocated while the key is derived; a hostile file could ask for gigabytes. More throws
+    /// <see cref="DocxSecurityLimitException"/> with <see cref="DocxLimit.Argon2Memory"/>.
+    /// <para>Default <see cref="DefaultMaxArgon2MemoryKib"/> (262,144 KiB, 256 MiB). <see cref="ForUntrustedInput"/> sets
+    /// 131,072 (128 MiB), <see cref="ForTrustedInput"/> 2,097,152 (2 GiB, the larger of RFC 9106's two recommended
+    /// settings), <see cref="CreateUnrestricted"/> null. The PBKDF2 iteration count of the other OpenDocument
+    /// encryptions is bounded by <see cref="MaxSpinCount"/>.</para>
+    /// </summary>
+    public int? MaxArgon2MemoryKib { get; set; } = DefaultMaxArgon2MemoryKib;
+
+    /// <summary>
+    /// Maximum Argon2id passes accepted from an encrypted OpenDocument file (2.5.0), checked before the key derivation
+    /// starts: the time it takes grows with passes × memory, and it can only be cancelled between segments. More throws
+    /// <see cref="DocxSecurityLimitException"/> with <see cref="DocxLimit.Argon2Iterations"/>.
+    /// <para>Default <see cref="DefaultMaxArgon2Iterations"/> (10; LibreOffice writes 3). <see cref="ForUntrustedInput"/>
+    /// sets 4, <see cref="ForTrustedInput"/> 32, <see cref="CreateUnrestricted"/> null.</para>
+    /// </summary>
+    public int? MaxArgon2Iterations { get; set; } = DefaultMaxArgon2Iterations;
 
     /// <summary>
     /// Maximum number of XML elements read in one operation: one <see cref="Document.Load(System.IO.Stream, string?)"/>,
@@ -210,7 +270,7 @@ public sealed class DocxReaderOptions
     /// <summary>
     /// Limits suitable for files from untrusted sources (uploads, e-mail attachments, a shared server):
     /// 50 MB package, 256 MB uncompressed in total, 64 MB per part, compression ratio 200:1 (for entries of
-    /// 1 MB or more), 10,000 zip entries, XML depth 128, spin count 500,000, 1,000,000 XML elements per
+    /// 1 MB or more), 10,000 zip entries, XML depth 128, 256 attributes per element (2.5.0), spin count 500,000, Argon2id 128 MiB and 4 passes (2.5.0), 1,000,000 XML elements per
     /// operation (<see cref="MaxElements"/>) and content nesting 32 (<see cref="MaxNestingDepth"/>, 2.4.1).
     /// Measured worst case about 600 MB and a few seconds per load; a
     /// Word document of about 23,000 paragraphs (roughly 900–1,000 pages) still loads. Returns a new instance
@@ -224,7 +284,10 @@ public sealed class DocxReaderOptions
         MaxCompressionRatio = 200,
         MaxEntries = 10_000,
         MaxXmlDepth = 128,
+        MaxAttributesPerElement = 256,
         MaxSpinCount = 500_000,
+        MaxArgon2MemoryKib = 131_072,
+        MaxArgon2Iterations = 4,
         MaxElements = 1_000_000,
         MaxNestingDepth = 32,
     };
@@ -233,7 +296,9 @@ public sealed class DocxReaderOptions
     /// Limits for very large documents from a trusted source (2.4.1): exactly the defaults of 2.4.0 — 1 GiB package,
     /// 1 GiB uncompressed in total, no per-part cap, compression ratio 1,000:1 (for entries of 1 MB or more),
     /// 10,000 zip entries, XML depth 256, spin count 500,000 and no element limit — plus content nesting 64
-    /// (<see cref="MaxNestingDepth"/>, which 2.4.0 did not have; it keeps the process safe from stack overflow).
+    /// (<see cref="MaxNestingDepth"/>, which 2.4.0 did not have; it keeps the process safe from stack overflow) and
+    /// 10,000 attributes per element (<see cref="MaxAttributesPerElement"/>, 2.5.0), and Argon2id at most 2 GiB and 32 passes
+    /// (<see cref="MaxArgon2MemoryKib"/>, <see cref="MaxArgon2Iterations"/>, 2.5.0).
     /// Use it when a document is refused by the defaults' <see cref="MaxElements"/> or <see cref="MaxCompressionRatio"/>
     /// and you trust where it came from: memory then grows with the document (measured about 1 GB for a 28 MB,
     /// 5-million-element document). Returns a new instance on every call.
@@ -246,7 +311,10 @@ public sealed class DocxReaderOptions
         MaxCompressionRatio = 1_000,
         MaxEntries = DefaultMaxEntries,
         MaxXmlDepth = DefaultMaxXmlDepth,
+        MaxAttributesPerElement = 10_000,
         MaxSpinCount = DefaultMaxSpinCount,
+        MaxArgon2MemoryKib = 2_097_152,
+        MaxArgon2Iterations = 32,
         MaxElements = null,
         MaxNestingDepth = DefaultMaxNestingDepth,
     };
@@ -291,7 +359,10 @@ public sealed class DocxReaderOptions
         MaxTotalUncompressedBytes = null,
         MaxCompressionRatio = null,
         MaxXmlDepth = null,
+        MaxAttributesPerElement = null,
         MaxSpinCount = null,
+        MaxArgon2MemoryKib = null,
+        MaxArgon2Iterations = null,
         MaxElements = null,
         MaxNestingDepth = null,
     };
@@ -318,6 +389,12 @@ public enum DocxLimit
     Elements,
     /// <summary><see cref="DocxReaderOptions.MaxNestingDepth"/> (since 2.4.1).</summary>
     NestingDepth,
+    /// <summary><see cref="DocxReaderOptions.MaxAttributesPerElement"/> (since 2.5.0).</summary>
+    AttributesPerElement,
+    /// <summary><see cref="DocxReaderOptions.MaxArgon2MemoryKib"/> (since 2.5.0).</summary>
+    Argon2Memory,
+    /// <summary><see cref="DocxReaderOptions.MaxArgon2Iterations"/> (since 2.5.0).</summary>
+    Argon2Iterations,
 }
 
 /// <summary>
@@ -365,6 +442,9 @@ public sealed class DocxSecurityLimitException : DocxFormatException
             DocxLimit.PartBytes => $"Part{where} decompresses to more than {allowed:N0} bytes (read {actual:N0}).",
             DocxLimit.PackageBytes => $"Input is {actual:N0} bytes; the limit is {allowed:N0}.",
             DocxLimit.Elements => $"Document has more than {allowed:N0} XML elements (the limit was passed{where}).{Trusted}",
+            DocxLimit.Argon2Memory => $"Encrypted document asks for {actual:N0} KiB of Argon2 key-derivation memory; the limit is {allowed:N0} KiB.{Trusted}",
+            DocxLimit.Argon2Iterations => $"Encrypted document asks for {actual:N0} Argon2 key-derivation passes; the limit is {allowed:N0}.{Trusted}",
+            DocxLimit.AttributesPerElement => $"An XML element{where} has more than {allowed:N0} attributes; the limit is {allowed:N0}.{Trusted}",
             DocxLimit.NestingDepth => $"Content{where} is nested {actual:N0} levels deep (tables, text boxes, hyperlinks, tracked changes and simple fields inside each other); the limit is {allowed:N0}.",
             _ => $"Document exceeds a security limit ({limit}): {actual:N0} > {allowed:N0}{where}.",
         };

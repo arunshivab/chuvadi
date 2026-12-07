@@ -114,6 +114,9 @@ namespace Chuvadi.Layout.Sheets
             return ro;
         }
 
+        /// <summary>The key Chuvadi.Sheets puts in <see cref="Exception.Data"/> of an <see cref="InvalidDataException"/> that is a read limit.</summary>
+        internal const string SheetsReadLimitMarker = "Chuvadi.Sheets.ReadLimit";
+
         /// <summary>The compression ratio allowed for workbooks under the safe limits, the same as Chuvadi.Docs' untrusted
         /// preset (D-406 S2c).</summary>
         internal const int UntrustedCompressionRatio = 200;
@@ -147,11 +150,17 @@ namespace Chuvadi.Layout.Sheets
                 // (1.x reported that as a password problem; D-167). The original error is ex.InnerException.
                 throw new LayoutFormatException("The workbook could not be read: " + ex.Message, ex);
             }
+            catch (InvalidDataException ex) when (ex.Data.Contains(SheetsReadLimitMarker) && ro.MaxPartBytes is long maxPart)
+            {
+                // D-436 (Audit B NEW-B): Chuvadi.Sheets up to 2.2 reports XlsxReaderOptions.MaxPartBytes (a part larger
+                // than LayoutLimits.MaxSourceBytes once decompressed) as a bare InvalidDataException carrying this
+                // marker. It is a limit, not a damaged file. The part's size is not carried, so "required at least" is
+                // the limit plus one. Sheets 2.3 throws XlsxLimitExceededException instead, handled above.
+                throw new LayoutLimitExceededException("MaxPartBytes", maxPart, maxPart + 1);
+            }
             catch (InvalidDataException ex)
             {
-                // Chuvadi.Sheets 2.0 throws a bare InvalidDataException only for XlsxReaderOptions.MaxPartBytes (a part
-                // larger than LayoutLimits.MaxSourceBytes once decompressed). Reported as before, as a format error: the
-                // exception carries no limit and actual size to build a LayoutLimitExceededException from.
+                // A damaged zip or package part.
                 throw new LayoutFormatException("The workbook could not be read: " + ex.Message, ex);
             }
             catch (System.Xml.XmlException ex)
