@@ -1,6 +1,6 @@
 # Changelog — Chuvadi.Docs.Legacy
 
-## 0.1.0 (2026-12-04)
+## 0.1.0 (2026-12-08)
 
 First release (D-429 T4). Reads Word 97–2003 documents (`.doc`, `.dot`) into a Chuvadi.Docs 2.5.0 `Document`, read-only. See the README for what is and isn't read.
 

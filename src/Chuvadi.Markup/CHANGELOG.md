@@ -1,6 +1,6 @@
 # Chuvadi.Markup — Changelog
 
-## 2.0.0 (2026-12-04)
+## 2.0.0 (2026-12-08)
 
 Markup's part of the D-428 release train. A major version because public members are removed (D-38, D-431). Every
 item was approved under rule 5 (D-424, D-429, D-431). The frozen gate keeps its 10,423 cases; 4,743 writer outputs

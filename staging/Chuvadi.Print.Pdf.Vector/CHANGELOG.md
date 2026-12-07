@@ -1,6 +1,6 @@
 # Chuvadi.Print.Pdf.Vector — Changelog
 
-## 0.1.0 (2026-12-04)
+## 0.1.0 (2026-12-08)
 
 **First release: PDF pages as Chuvadi.Print vector pages (D-326, D-379 to D-382, D-384, D-391, D-419).**
 `PdfVectorPageSource` (`IVectorPageSource`) lets the Windows queue route (`WindowsXpsPrinterTarget`) print PDFs through

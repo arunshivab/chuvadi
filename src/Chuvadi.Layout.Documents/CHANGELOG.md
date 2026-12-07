@@ -1,6 +1,6 @@
 # Chuvadi.Layout.Documents — Changelog
 
-## 0.3.2 (2026-12-04)
+## 0.3.2 (2026-12-08)
 
 D-428 release train (D-431, D-436; Audit B re-check L-05). Requires **Chuvadi.Layout 0.3.2 directly** (new: before,
 only through Layout.Docs and Layout.Sheets, so an app could resolve an older engine), Layout.Docs 0.3.1, Layout.Sheets

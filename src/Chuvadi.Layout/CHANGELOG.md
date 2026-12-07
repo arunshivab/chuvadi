@@ -1,6 +1,6 @@
 # Chuvadi.Layout — Changelog
 
-## 0.3.2 (2026-12-04)
+## 0.3.2 (2026-12-08)
 
 D-428 release train (D-431, D-436; Audit B re-check D-408). Released together with Layout.Sheets 0.3.2 and
 Layout.Documents 0.3.2. **Requires Chuvadi.Fonts.Liberation 1.0.0** (new) and Chuvadi.Fonts 1.2.0 (was 1.1.0; 1.2.0 only adds the Noto Emoji face, and Layout's output is unchanged by it). Both are already released.

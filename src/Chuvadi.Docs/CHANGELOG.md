@@ -1,6 +1,6 @@
 # Chuvadi.Docs — Changelog
 
-## 2.5.0 (2026-12-04)
+## 2.5.0 (2026-12-08)
 
 Reads OpenDocument text: `Document.LoadOdt` (.odt, .ott, .fodt), with LibreOffice's tracked changes as Docs revisions (D-429 Q11b), password-protected files included (all three kinds of ODF encryption, Q-ODT1). Text stored exactly as set, with U+000B written as Word's line break (Q16). `ExtractText` reads notes and comments when asked (D-16). Table cells say which grid slots are covered. `Paragraph.Add(Run)` appends a run you built. Strings and colours you set are checked where you set them; values read from a file are kept as they are. A new safe limit refuses an element with more than 1,000 attributes (D-S4). Everything else reads and writes as in 2.4.1.
 
@@ -123,6 +123,12 @@ Reads OpenDocument text: `Document.LoadOdt` (.odt, .ott, .fodt), with LibreOffic
   - D-11: one check through a saved and reloaded file for each of the members the audit found unused (`Paragraph.NoteMark`, `ImageSpec.AsFloating`, `CommentCollection.RepliesTo`, `NumberingCollection.TryGetDefinition`, `StyleDefinition.RemoveConditional`, `TableBorders.NoBorders`, and `DocxExternalReference.SourcePart` and `.RelationshipType`); all are kept;
   - S3: Standard encryption reported as not supported, and an AES-128/SHA-1 file opening.
 - **`SettingsTheme`:** the malformed-theme check now sets the bytes the way a loaded file does, since the setter refuses them (D-13).
+- **`Hardening`: the cancellation checks no longer use a clock** (D-466, for macOS CI):
+  - **Key derivation.** `DocxReader.Open`, `Document.Load`, `DocxTemplate.Fill` reading an encrypted template, and (new) `Fill` writing encrypted output all go through the shared key-derivation hook (`AgileEncryption.SpinCheckHook`, internal, a test seam). The hook cancels at round 8,192. Each check requires `OperationCanceledException`, round 8,192 reached once, no later round, and the derivation not completed.
+  - **ExtractText.** The cancel during `ExtractText` comes from the package stream itself, on its first read after `Open`.
+  - **Removed:** the D-302 check that measured a spin count lasting 20 s, and the timer thread behind these checks. The fixture is a fixed 3,000,000 spins.
+  - **The group's count is unchanged:** one check out, one in.
+  - **Test-only:** nothing in `src/` changed.
 - **New group `DocumentProtection`** (8 checks, with an xUnit fact), for D-441. It covers:
   - the legacy key: the standard's example, the matrix rule, truncation, empty and the byte rule;
   - three full-hash vectors from a separate implementation, among them a Tamil password;

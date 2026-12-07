@@ -332,6 +332,15 @@ internal static class AgileEncryption
     public const int CancellationCheckInterval = 4096;
 
     /// <summary>
+    /// Test seam (D-466): when set on the current async flow, <see cref="DeriveBaseHash"/> calls it at every
+    /// cancellation check, with the round index (0, 4096, 8192, …), just before it observes the token. A test can
+    /// then cancel its token at a known round and prove that cancellation lands inside the spin loop, on any CPU
+    /// speed, with no timer. <see cref="AsyncLocal{T}"/> keeps it to the flow that set it: parallel tests and other
+    /// callers never see it. Null (the default) everywhere outside tests; the library never sets it.
+    /// </summary>
+    internal static readonly AsyncLocal<Action<int>?> SpinCheckHook = new();
+
+    /// <summary>
     /// Steps 1–2 of §2.3.4.11: H_0 = H(salt || password), then spinCount rounds of
     /// H_n = H(n_LE || H_{n-1}), with the password key encryptor's hash. Independent of the block key, so callers
     /// deriving several keys from one password+salt compute it once. Observes
@@ -353,7 +362,11 @@ internal static class AgileEncryption
         var buf = new byte[4 + hash.Length];
         for (int i = 0; i < spinCount; i++)
         {
-            if ((i & (CancellationCheckInterval - 1)) == 0) ct.ThrowIfCancellationRequested();
+            if ((i & (CancellationCheckInterval - 1)) == 0)
+            {
+                SpinCheckHook.Value?.Invoke(i);
+                ct.ThrowIfCancellationRequested();
+            }
             buf[0] = (byte)i;
             buf[1] = (byte)(i >> 8);
             buf[2] = (byte)(i >> 16);

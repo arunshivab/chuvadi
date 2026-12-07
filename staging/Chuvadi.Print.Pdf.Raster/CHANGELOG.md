@@ -1,6 +1,6 @@
 # Chuvadi.Print.Pdf.Raster — Changelog
 
-## 0.2.2 (2026-12-04)
+## 0.2.2 (2026-12-08)
 
 **A per-page pixel budget, and trimming and NativeAOT declared (D-436, Audit B P-13).** Chuvadi.Pdf floor unchanged
 (3.32.0). It depends on Chuvadi.Print **1.0.0-rc.8** or later: the package takes the Print version in the same tree.

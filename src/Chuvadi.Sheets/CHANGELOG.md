@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.3.0 (2026-12-04)
+## 2.3.0 (2026-12-08)
 
 Two new formats and two fixes to what a save keeps (D-424, D-425, D-427), Audit B's re-check items and the Excel-check
 fixes (D-436), and the password to modify (D-437). Additive API; existing calls compile. The behaviour changes are listed first. Sheets folders only; the
@@ -174,6 +174,13 @@ Read this section before upgrading.
   `HardeningTest`, `FormulaPrintTest`, `security`) now expect `XlsxLimitExceededException`; the regional group's en-GB
   rows expect `Sep`.
 - The `security` group's byte-for-byte check now expects `\n` on every OS.
+- The key-derivation cancellation checks in `layout17` (D-465, D-466) no longer use a timer. Before, they cancelled
+  after a fixed 100 ms and assumed the derivation was still running, and the macOS arm64 runner finished 3,000,000
+  rounds first. Now they use the shared derivation's test seam `AgileEncryption.SpinCheckHook`, an internal
+  `AsyncLocal<Action<int>?>` called at every 4,096-round cancellation check. They cancel at round 8,192 and prove that
+  `SaveAsync`, `Workbook.Load` and `XlsxReader.Open` stop at the very next check: no later round runs, and the
+  derivation never completes. This holds on any CPU speed. A new check shows the seam is scoped to the flow that sets
+  it. No library behaviour, output or public API changes.
 - Fixtures: the test workbook saved by LibreOffice 24.2 as .ods, plain and password-protected, under
   `samples/Chuvadi.Sheets.ManualTests/Fixtures` (README there); Excel-saved files are added when Arun sends them.
 

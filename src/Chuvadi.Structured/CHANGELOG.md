@@ -1,6 +1,6 @@
 # Changelog: Chuvadi.Structured
 
-## 0.1.0 (2026-12-04)
+## 0.1.0 (2026-12-08)
 
 First release (D-427, D-428).
 

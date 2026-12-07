@@ -1,6 +1,6 @@
 # Chuvadi.Zip.SevenZip - Changelog
 
-## 0.1.0 (2026-12-04)
+## 0.1.0 (2026-12-08)
 
 First release. A listing-only reader for 7z archives, on `Chuvadi.Zip` 1.1.0 or later. It never decodes entry data.
 

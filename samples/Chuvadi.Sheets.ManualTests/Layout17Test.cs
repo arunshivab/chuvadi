@@ -467,50 +467,46 @@ internal static class Layout17Test
         var enc = EncryptedBytes(600_000, "secret", 1);
         File.WriteAllBytes(Path.Combine(outputDir, "f170_encrypted_spin.xlsx"), enc);   // for inspection only; not read back
 
-        // The cancellation checks compare against a full, uncancelled 3,000,000-spin key derivation on this
-        // machine, at this moment (2.0.4, D-292): writing the fixture runs exactly that derivation. A fixed
-        // wall-clock limit failed on busy CI runners although cancellation worked; a cancellation that is
-        // ignored runs the whole derivation and still fails on any machine.
+        // D-465/D-466: the cancellation checks are deterministic. Until 2.3.0 they cancelled after a fixed 100 ms and
+        // assumed the key derivation was still running; the macOS arm64 runner (PR #151) finished 3,000,000 SHA-512
+        // rounds first, so the save completed and the check failed although cancellation worked. Now each check sets
+        // the shared derivation's test seam, AgileEncryption.SpinCheckHook (an AsyncLocal, so only this flow sees it),
+        // which is called at every 4,096-round cancellation check with the round index. The hook cancels the token at
+        // round 8,192 (the third check) and records every round it sees. The check then proves, with no timer and on
+        // any CPU speed: the cancel exception is thrown; no round after 8,192 ran (the cancel landed at the very next
+        // check, inside the spin loop); the derivation never completed.
+        const int SpinsForCancel = 100_000;   // more than 8,192, so a completed derivation would show later rounds
+        const int CancelAtRound = 2 * Chuvadi.Internal.Crypto.AgileEncryption.CancellationCheckInterval;   // 8,192
         byte[]? big = null;
-        long fullMs = 0;
-        void EnsureBig()
-        {
-            if (big is not null) return;
-            var sw = Stopwatch.StartNew();
-            big = EncryptedBytes(3_000_000, "x");
-            fullMs = sw.ElapsedMilliseconds;
-        }
-        // 2.1.0 (L, D-297): the limit is half the full derivation, with a 250 ms minimum. Cancellation fires at
-        // 100 ms and has landed at 100-114 ms on every machine measured, so 250 ms leaves room for scheduling;
-        // it matters only where the whole derivation takes under 500 ms. The old 1,500 ms floor was above the
-        // full derivation on fast machines (about 1,000 ms on Arun's PC), where an ignored cancellation passed.
-        long CancelLimitMs() => Math.Max(250, fullMs / 2);
+        void EnsureBig() => big ??= EncryptedBytes(SpinsForCancel, "x");
 
-        // S-1 (D-388): the baseline above is timed once, so a shared CI runner that slows down between that timing and
-        // a check can make a cancellation that worked land over the limit (macOS, Docs 2.3.0 release: 640 ms against
-        // 423 ms; the rerun passed). On a miss the full derivation is timed again at once and the cancelled run is
-        // repeated once, against half of that fresh time (same 250 ms minimum). An ignored cancellation runs a whole
-        // derivation both times, so it still fails on every machine; a stop under the first limit costs nothing extra.
-        long TimeFullDerivation()
+        // Runs `act` with the hook set to cancel `cts` at CancelAtRound; returns the rounds the hook saw.
+        List<int> CancelAtKnownRound(CancellationTokenSource cts, Action act, string what)
         {
-            var sw = Stopwatch.StartNew();
-            EncryptedBytes(3_000_000, "x");
-            return sw.ElapsedMilliseconds;
-        }
-        void CheckStop(string what, Func<long> cancelledRunMs)
-        {
-            long stop = cancelledRunMs();
-            long limit = CancelLimitMs();
-            if (stop < limit)
+            var seen = new List<int>();
+            var hook = Chuvadi.Internal.Crypto.AgileEncryption.SpinCheckHook;
+            var before = hook.Value;
+            hook.Value = round =>
             {
-                Console.WriteLine($"          ({what}: cancel at 100 ms landed after {stop} ms; the full 3,000,000-spin derivation took {fullMs} ms)");
-                return;
+                lock (seen) seen.Add(round);
+                if (round == CancelAtRound) cts.Cancel();
+            };
+            try
+            {
+                Throws<OperationCanceledException>(act, what);
             }
-            long fresh = TimeFullDerivation();
-            long again = cancelledRunMs();
-            long freshLimit = Math.Max(250, fresh / 2);
-            Console.WriteLine($"          ({what}: {stop} ms was over the {limit} ms limit; a fresh full derivation took {fresh} ms, and the cancel landed after {again} ms against {freshLimit} ms)");
-            True(again < freshLimit, $"{what}: stopped in {stop} ms (limit {limit} ms, full derivation {fullMs} ms), then in {again} ms (limit {freshLimit} ms, fresh full derivation {fresh} ms)");
+            finally
+            {
+                hook.Value = before;
+            }
+            List<int> copy;
+            lock (seen) copy = new List<int>(seen);
+            True(copy.Contains(CancelAtRound), $"{what}: the derivation reached round {CancelAtRound} (rounds seen: {string.Join(", ", copy)})");
+            True(copy.TrueForAll(r => r <= CancelAtRound), $"{what}: no round after {CancelAtRound} ran (rounds seen: {string.Join(", ", copy)})");
+            True(copy.Count(r => r == CancelAtRound) == 1, $"{what}: the derivation stopped at the first check after the cancel");
+            True(copy.Count > 0 && copy.Max() == CancelAtRound && CancelAtRound < SpinsForCancel,
+                $"{what}: the derivation never completed (it stopped at round {CancelAtRound} of {SpinsForCancel:N0})");
+            return copy;
         }
 
         Check("D-25: MaxSpinCount (default 500,000) rejects a higher declared spin count before key derivation", () =>
@@ -532,42 +528,56 @@ internal static class Layout17Test
             Eq("secret", Workbook.Load(Mem(enc), "pw", new XlsxReaderOptions { MaxSpinCount = 600_000 })["E"].FindCell("A1")!.Value, "equal to the cap reads it");
         });
 
-        Check("D-25: cancellation lands inside key derivation (Workbook.Load and XlsxReader.Open)", () =>
+        Check("D-25/D-466: cancellation lands inside key derivation (Workbook.Load and XlsxReader.Open), at a known round", () =>
         {
             EnsureBig();
             foreach (var model in new[] { true, false })
             {
-                CheckStop(model ? "Workbook.Load" : "XlsxReader.Open", () =>
+                var what = model ? "Workbook.Load" : "XlsxReader.Open";
+                using var cts = new CancellationTokenSource();
+                var opts = new XlsxReaderOptions { MaxSpinCount = null, CancellationToken = cts.Token };
+                CancelAtKnownRound(cts, () =>
                 {
-                    using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
-                    var opts = new XlsxReaderOptions { MaxSpinCount = null, CancellationToken = cts.Token };
-                    var sw = Stopwatch.StartNew();
-                    Throws<OperationCanceledException>(() =>
-                    {
-                        if (model) Workbook.Load(Mem(big!), "pw", opts);
-                        else XlsxReader.Open(Mem(big!), "pw", opts).Dispose();
-                    }, model ? "model" : "streaming");
-                    return sw.ElapsedMilliseconds;
-                });
+                    if (model) Workbook.Load(Mem(big!), "pw", opts);
+                    else XlsxReader.Open(Mem(big!), "pw", opts).Dispose();
+                }, what);
+                // The same file and options without a cancel still load: the hook alone changes nothing.
+                var plain = new XlsxReaderOptions { MaxSpinCount = null };
+                if (model) Eq("x", Workbook.Load(Mem(big!), "pw", plain)["E"].FindCell("A1")!.Value, what + ": loads uncancelled");
+                else XlsxReader.Open(Mem(big!), "pw", plain).Dispose();
             }
         });
 
-        Check("D-25: SaveAsync's token cancels encryption key derivation", () =>
+        Check("D-25/D-466: SaveAsync's token cancels encryption key derivation, at a known round", () =>
         {
-            EnsureBig();
             var p = Path.Combine(outputDir, "f170_encrypt_cancel.xlsx");
-            CheckStop("SaveAsync", () =>
+            File.Delete(p);
+            using var cts = new CancellationTokenSource();
+            var w = XlsxWriter.Create(p, new XlsxWriterOptions { Encryption = new EncryptionOptions { Password = "pw", SpinCount = SpinsForCancel } });
+            w.AddSheet("E").WriteRow("x");
+            CancelAtKnownRound(cts, () => w.SaveAsync(cts.Token).GetAwaiter().GetResult(), "SaveAsync");
+            try { w.Dispose(); } catch { /* the writer is unusable after a cancelled save */ }
+            True(!File.Exists(p), "a cancelled save leaves no file");
+        });
+
+        Check("D-466: the seam is scoped and inert: unset after a check, and a hook on another flow sees nothing of this flow's derivation", () =>
+        {
+            True(Chuvadi.Internal.Crypto.AgileEncryption.SpinCheckHook.Value is null, "unset on this flow after the checks");
+            int otherSaw = 0;
+            var gate = new ManualResetEventSlim();
+            var done = new ManualResetEventSlim();
+            var other = new Thread(() =>
             {
-                using var cts = new CancellationTokenSource();
-                var w = XlsxWriter.Create(p, new XlsxWriterOptions { Encryption = new EncryptionOptions { Password = "pw", SpinCount = 3_000_000 } });
-                w.AddSheet("E").WriteRow("x");
-                cts.CancelAfter(100);
-                var sw = Stopwatch.StartNew();
-                Throws<OperationCanceledException>(() => w.SaveAsync(cts.Token).GetAwaiter().GetResult(), "SaveAsync");
-                long ms = sw.ElapsedMilliseconds;
-                try { w.Dispose(); } catch { /* the writer is unusable after a cancelled save */ }
-                return ms;
+                Chuvadi.Internal.Crypto.AgileEncryption.SpinCheckHook.Value = _ => Interlocked.Increment(ref otherSaw);
+                gate.Set();
+                done.Wait();
             });
+            other.Start();
+            gate.Wait();
+            EncryptedBytes(SpinsForCancel, "y");   // a full derivation on this flow
+            done.Set();
+            other.Join();
+            Eq(0, otherSaw, "another flow's hook saw none of this flow's rounds");
         });
 
         Console.WriteLine();

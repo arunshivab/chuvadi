@@ -1,6 +1,6 @@
 # Chuvadi.Print — Changelog
 
-## 1.0.0-rc.8 (2026-12-04)
+## 1.0.0-rc.8 (2026-12-08)
 
 All four packages move to 1.0.0-rc.8. Every route reports the pages, impressions and sheets it really sent, and
 reports a count it does not know as `null`, never 0 (D-451). The Windows queue (XPS, vector) route reported 0 pages for

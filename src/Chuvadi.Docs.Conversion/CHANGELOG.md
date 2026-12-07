@@ -1,6 +1,6 @@
 # Chuvadi.Docs.Conversion — Changelog
 
-## 2.5.0 (2026-12-04)
+## 2.5.0 (2026-12-08)
 
 Versioned with Chuvadi.Docs 2.5.0 (one `docs-v*` tag): depends on **Chuvadi.Docs 2.5.0** and **Chuvadi.Markup 2.0.0**. Adds RTF import and caps on text import, and moves Markdown onto Markup 2.0.0's Strict limits (Q-M1).
 
