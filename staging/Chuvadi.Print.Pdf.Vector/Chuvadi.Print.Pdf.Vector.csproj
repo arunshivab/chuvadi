@@ -27,9 +27,13 @@
     <Description>Connects Chuvadi.Print to the Chuvadi PDF library for vector printing: PdfVectorPageSource turns PDF pages into Chuvadi.Print vector pages (paths, text with embedded TrueType fonts, images, gradients, transparency groups), so the Windows queue route prints them through XPS as vectors and text. A page it cannot express exactly is refused with its reason, and the print router takes the raster route.</Description>
     <Authors>Arun</Authors>
     <Company>Chuvadi</Company>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <!-- NU5104: 0.1.0 depends on Chuvadi.Print, a pre-release (1.0.0-rc.8, the version in the same tree). NuGet allows it; the warning is turned off
+    <!-- 0.1.1 (D-484): trimming and NativeAOT checked with a trimmed and an AOT publish of a console that converts a
+         page (no warnings from this package), as in the other Print packages. Chuvadi.Pdf declares the same. -->
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- NU5104: 0.1.x depends on Chuvadi.Print, a pre-release (1.0.0-rc.8, the version in the same tree). NuGet allows it; the warning is turned off
          on purpose until Chuvadi.Print 1.0.0, as in Chuvadi.Print.Pdf.Raster. -->
     <NoWarn>$(NoWarn);CS1591;NU5104</NoWarn>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

@@ -601,21 +601,23 @@ internal static class FormulaPrintTest
             cts.Cancel();
             Throws<OperationCanceledException>(() => XlsxReader.Open(p, "pw", new XlsxReaderOptions { CancellationToken = cts.Token }), "pre-cancelled");
 
-            // Cancel from another thread shortly after open starts; the read of the container
-            // checks the token per 512-byte sector.
-            using var slow = new SlowStream(File.ReadAllBytes(p));
-            using var cts2 = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
-            var sw = Stopwatch.StartNew();
-            Throws<OperationCanceledException>(() => XlsxReader.Open(slow, "pw", new XlsxReaderOptions { CancellationToken = cts2.Token }), "cancel mid-read");
-            sw.Stop();
-            True(sw.ElapsedMilliseconds < 1000, $"stopped in {sw.ElapsedMilliseconds} ms");
+            // D-485: cancel from inside the read of the container, once a quarter of the file has been read. Before, a
+            // 50 ms timer raced a deliberately slowed stream. The reader may finish the read already in hand (one
+            // buffer), and then stops: no further read, and the file is never read to the end.
+            var all = File.ReadAllBytes(p);
+            using var cts2 = new CancellationTokenSource();
+            var mid = new CancelAtByteStream(all, all.Length / 4, cts2);
+            Throws<OperationCanceledException>(() => XlsxReader.Open(mid, "pw", new XlsxReaderOptions { CancellationToken = cts2.Token }), "cancel mid-read");
+            True(mid.CancelledAtByte >= 0, "the cancel fired inside the read");
+            True(mid.ReadsAfterCancel <= 1, $"reading stopped at the cancel ({mid.ReadsAfterCancel} read(s), {mid.BytesAfterCancel} bytes after it)");
+            True(mid.BytesRead < all.Length, $"the file was never read to the end ({mid.BytesRead:N0} of {all.Length:N0} bytes)");
 
             // The in-memory part (key derivation, AES, HMAC) is not interruptible: measure it.
             var bytes = File.ReadAllBytes(p);
             var t = Stopwatch.StartNew();
             var plain = Chuvadi.Internal.Crypto.EncryptedPackageReader.DecryptToPlaintextPackage(new MemoryStream(bytes), "pw");
             t.Stop();
-            Console.WriteLine($"          (cancel landed after {sw.ElapsedMilliseconds} ms; in-memory decrypt of {bytes.Length / 1024.0 / 1024:0.0} MB → {plain.Length / 1024.0 / 1024:0.0} MB took {t.ElapsedMilliseconds} ms, not interruptible)");
+            Console.WriteLine($"          (cancel landed at byte {mid.CancelledAtByte:N0} of {all.Length:N0}; in-memory decrypt of {bytes.Length / 1024.0 / 1024:0.0} MB → {plain.Length / 1024.0 / 1024:0.0} MB took {t.ElapsedMilliseconds} ms, not interruptible)");
         });
 
         Console.WriteLine();
@@ -692,14 +694,6 @@ internal static class FormulaPrintTest
         }
         File.WriteAllBytes(path, bytes);
         return real;
-    }
-
-    /// <summary>A seekable in-memory stream that sleeps a little on each read (a slow disk or network share).</summary>
-    private sealed class SlowStream : MemoryStream
-    {
-        public SlowStream(byte[] data) : base(data, writable: false) { }
-        public override int Read(byte[] buffer, int offset, int count) { Thread.Sleep(1); return base.Read(buffer, offset, count); }
-        public override int Read(Span<byte> buffer) { Thread.Sleep(1); return base.Read(buffer); }
     }
 
     /// <summary>Converts the first sheet to CSV with LibreOffice (recalculating), or null when unavailable.</summary>

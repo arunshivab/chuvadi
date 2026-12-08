@@ -34,7 +34,7 @@
 | **[Chuvadi.Print.Ipp](src/Chuvadi.Print.Ipp/README.md)** | driverless IPP printing, PWG Raster (needs Chuvadi.Print) | v1.0.0-rc.8 (in progress) |
 | **[Chuvadi.Print.Remote](src/Chuvadi.Print.Remote/README.md)** | remote printing: hub and agent (needs Chuvadi.Print) | v1.0.0-rc.8 (in progress) |
 | **[Chuvadi.Print.Pdf.Raster](staging/Chuvadi.Print.Pdf.Raster/README.md)** | prints PDF files by rendering them to pages (staged, outside the solution; needs Chuvadi.Print and the Chuvadi.Pdf packages) | v0.2.2 |
-| **[Chuvadi.Print.Pdf.Vector](staging/Chuvadi.Print.Pdf.Vector/README.md)** | prints PDF files as vector pages through the Windows queue route (staged, outside the solution; needs Chuvadi.Print and the Chuvadi.Pdf packages) | v0.1.0 |
+| **[Chuvadi.Print.Pdf.Vector](staging/Chuvadi.Print.Pdf.Vector/README.md)** | prints PDF files as vector pages through the Windows queue route (staged, outside the solution; needs Chuvadi.Print and the Chuvadi.Pdf packages) | v0.1.1 |
 | **[Chuvadi.Zip](src/Chuvadi.Zip/README.md)** | zip (streaming read/write, Zip64, AES-256, zip-slip and bomb limits) | v1.1.0 |
 | **[Chuvadi.Zip.SevenZip](src/Chuvadi.Zip.SevenZip/README.md)** | 7z archives, listing only (never extracts; over Chuvadi.Zip) | v0.1.0 |
 | **[Chuvadi.Zip.Rar](src/Chuvadi.Zip.Rar/README.md)** | RAR 5 archives, listing only (never extracts; over Chuvadi.Zip) | v0.1.0 |
@@ -72,7 +72,7 @@ for (int i = 0; i < laidOut.ResolvePageCount(); i++)
 
 ## Verification
 
-Every package ships with an xUnit suite plus an end-to-end manual verification suite, both run in CI on Ubuntu and Windows, and the unit tests also on macOS (not yet a required check). Generated files are cross-validated against independent implementations (openpyxl, python-docx, msoffcrypto-tool). CI also greps the shipped projects to enforce the zero-dependency promise. See [SECURITY.md](SECURITY.md) and [AUDIT_REPORT.md](AUDIT_REPORT.md).
+Every package ships with an xUnit suite plus an end-to-end manual verification suite, both run in CI on Ubuntu, Windows and macOS; a failure on any of the three fails CI. Generated files are cross-validated against independent implementations (openpyxl, python-docx, msoffcrypto-tool). CI also greps the shipped projects to enforce the zero-dependency promise. See [SECURITY.md](SECURITY.md) and [AUDIT_REPORT.md](AUDIT_REPORT.md).
 
 ## Releases
 

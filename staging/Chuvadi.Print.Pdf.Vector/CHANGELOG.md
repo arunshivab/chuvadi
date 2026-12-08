@@ -1,5 +1,11 @@
 # Chuvadi.Print.Pdf.Vector — Changelog
 
+## 0.1.1 (2026-12-09)
+
+- **`IsTrimmable` and `IsAotCompatible` are now set (D-484)**, as in the other Print packages, so trimming and NativeAOT
+  analyse this package and the DLL carries the trimmable metadata. Checked with a trimmed self-contained publish and a
+  NativeAOT publish of a console that converts a page: no warnings, and the page converts. No code or behaviour change.
+
 ## 0.1.0 (2026-12-08)
 
 **First release: PDF pages as Chuvadi.Print vector pages (D-326, D-379 to D-382, D-384, D-391, D-419).**

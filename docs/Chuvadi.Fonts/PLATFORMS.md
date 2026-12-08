@@ -1,6 +1,6 @@
 # Chuvadi.Fonts: platform readiness
 
-What is verified and what is not, for a consumer that runs on more than Windows or trims or AOT-compiles its app. Status as of main after the trim flags change (D-227) and the `trim-aot` CI job (PR #79). The trim and AOT metadata ships from 1.2.0; the 1.1.0 package does not carry it.
+What is verified and what is not, for a consumer that runs on more than Windows or trims or AOT-compiles its app. Status as of main 2e5c6c2 (8 Dec 2026, after the D-428 release train), with macOS gating CI (D-482). The trim and AOT metadata ships from 1.2.0; the 1.1.0 package does not carry it.
 
 ## Verified
 
@@ -21,9 +21,14 @@ What is verified and what is not, for a consumer that runs on more than Windows 
 
 The package is about 2.5 MB since 1.2.0 (1.1.0: 1.91 MB), of which the DLL (with the embedded fonts) is about 5 MB uncompressed. A trimmed app keeps the embedded resources: the trimmer does not remove resources that code can request by name.
 
+## Operating systems in CI
+
+- **Linux, Windows and macOS:** every test suite, Fonts' included, runs on `ubuntu-latest`, `windows-latest` and `macos-latest` (job `build-and-test`). macOS ran and passed every suite for the first time on 8 Dec 2026 (run 47903720282), and since D-482 a failure on any of the three fails the CI run.
+- **Android:** the package compiles for the Android target framework (`tests/Chuvadi.AndroidSmoke`, job `android-build`, which fails the CI run if it breaks). Nothing runs on an Android device.
+- **ReadyToRun:** the trim smoke app, which checks the font count and the catalog hashes, is published with `PublishReadyToRun` for `linux-x64` and run (job `r2r-smoke`). That job does not fail the CI run yet.
+
 ## Not yet verified
 
 - **NativeAOT on other platforms:** verified on `linux-x64` only (CI job `trim-aot`). `win-x64`, `osx-arm64` and Android are not run.
-- **macOS and Android**: not run. Nothing platform-specific is used, and CI adds checks next (D-217 item 3).
-- **ReadyToRun**: not tested.
+- **Android at run time:** compiled only (above), not run on a device or emulator.
 - **Browser WebAssembly**: out of scope.

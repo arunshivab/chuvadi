@@ -16,9 +16,8 @@ jobs:
   build-and-test:
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 15 }}
-    # D-217 item 3: macOS has never run these tests. Until it has passed once it does not block a merge
-    # (a macOS failure shows red in the job list, but the workflow result stays green).
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    # D-217 item 3 / D-482: macOS passed the whole job for the first time on 2026-12-08 (PR #151, run 47903720282),
+    # so a macOS failure now fails the workflow, like Ubuntu and Windows (no continue-on-error).
     env:
       # Outside tools the tests may require: Ghostscript on Ubuntu, WPF's XPS reader on Windows, none on macOS.
       CHUVADI_TEST_TOOLS: ${{ matrix.os == 'ubuntu-latest' && 'ghostscript' || matrix.os == 'windows-latest' && 'wpf' || '' }}
@@ -323,12 +322,12 @@ jobs:
   # Real third-party files, for tests only, fetched at pinned commits by tools/ci/fetch-corpora.sh and never committed
   # (D-437, D-443): Apache POI test-data/hsmf (Apache-2.0), msoffcrypto-tool tests (MIT), rarfile test/files (ISC),
   # commons-compress src/test/resources (Apache-2.0). Without these folders the same tests skip, so the build-and-test
-  # job never depends on them. Non-blocking for this train (continue-on-error), as Markup's M-06 job started; it is
-  # made blocking after one train of clean runs. CHUVADI_MSOFFCRYPTO_INPUTS names msoffcrypto-tool's tests folder for
+  # job never depends on them. It started non-blocking, as Markup's M-06 job did, to be made blocking after one train
+  # of clean runs; it was green through train D-428 (to PR #151's final run 47903720282), so since D-484 a failure here
+  # fails the workflow (no continue-on-error). CHUVADI_MSOFFCRYPTO_INPUTS names msoffcrypto-tool's tests folder for
   # every reader (as Docs' drop 3 documented it; Sheets aligned in 2.3.0 revision 12).
   third-party-corpus:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@v6
