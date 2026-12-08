@@ -15,7 +15,10 @@ env:
 jobs:
   build-and-test:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 15 }}
+    # 30 minutes on every OS. macOS and Ubuntu had 15 until PR #152, where a full macOS run was stopped by that limit
+    # during the Sheets verification suite (Ubuntu finished in 14m19s). Now that macOS fails the workflow, the limit
+    # must leave room for a slower runner, so all three get the 30 Windows already had.
+    timeout-minutes: 30
     # D-217 item 3 / D-482: macOS passed the whole job for the first time on 2026-12-08 (PR #151, run 47903720282),
     # so a macOS failure now fails the workflow, like Ubuntu and Windows (no continue-on-error).
     env:
