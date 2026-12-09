@@ -223,38 +223,55 @@ internal static class ReadSafetyTest
             Eq("Asha", r2.Sheet(1).Rows.First().GetString("Name"), "non-seekable with limits");
         });
 
-        Check("C4: cancellation stops a large read within a second", () =>
+        Check("C4/D-485: cancellation stops a large read at a known point (streaming: row 1,000; model: a quarter of the file), with no timer", () =>
         {
             var big = Path.Combine(outputDir, "read140_big.xlsx");
+            const int Rows = 300_000;
             using (var w = XlsxWriter.Create(big))
             {
                 using var sh = w.AddSheet("Big");
-                for (int i = 0; i < 300_000; i++) sh.WriteRow(i, "row " + i, i * 1.5);
+                for (int i = 0; i < Rows; i++) sh.WriteRow(i, "row " + i, i * 1.5);
                 w.Save();
             }
-            using var cts = new CancellationTokenSource();
-            var o = new XlsxReaderOptions { TreatFirstRowAsHeaders = false, CancellationToken = cts.Token };
-            var sw = Stopwatch.StartNew();
-            long latency = -1;
-            Throws<OperationCanceledException>(() =>
-            {
-                using var r = XlsxReader.Open(big, o);
-                int n = 0;
-                foreach (var _ in r.Sheet(1).Rows)
-                    if (++n == 1000) { cts.Cancel(); sw.Restart(); }
-            }, "streaming");
-            latency = sw.ElapsedMilliseconds;
-            True(latency < 1000, $"cancel latency {latency} ms");
 
-            using var cts2 = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
-            sw.Restart();
-            Throws<OperationCanceledException>(() => Workbook.Load(big, null, new XlsxReaderOptions { CancellationToken = cts2.Token }), "model");
-            True(sw.ElapsedMilliseconds < 1150, $"model cancel took {sw.ElapsedMilliseconds} ms");
+            // Streaming: the caller cancels inside its own row loop at row 1,000. The next row the reader would yield
+            // must not come: the reader checks the token before every row.
+            using (var cts = new CancellationTokenSource())
+            {
+                var o = new XlsxReaderOptions { TreatFirstRowAsHeaders = false, CancellationToken = cts.Token };
+                int n = 0;
+                Throws<OperationCanceledException>(() =>
+                {
+                    using var r = XlsxReader.Open(big, o);
+                    foreach (var _ in r.Sheet(1).Rows)
+                        if (++n == 1000) cts.Cancel();
+                }, "streaming");
+                Eq(1000, n, "streaming: no row after the cancel at row 1,000 was yielded");
+            }
+
+            // D-485: the model load cancelled from inside the read. Before, a 150 ms timer raced the load, and a fast
+            // or busy runner finished first. Now the input stream cancels the token once a quarter of the file has
+            // been read, so the cancel lands at the same point of the input on any machine.
+            var bytes = File.ReadAllBytes(big);
+            using (var cts = new CancellationTokenSource())
+            {
+                var s = new CancelAtByteStream(bytes, bytes.Length / 4, cts);
+                Throws<OperationCanceledException>(() => Workbook.Load(s, null, new XlsxReaderOptions { CancellationToken = cts.Token }), "model");
+                True(s.CancelledAtByte >= 0, "model: the cancel fired inside the read");
+                True(s.ReadsAfterCancel <= 1, $"model: reading stopped at the cancel ({s.ReadsAfterCancel} read(s), {s.BytesAfterCancel} bytes after it)");
+                True(s.BytesRead < bytes.Length, $"model: the load never completed ({s.BytesRead:N0} of {bytes.Length:N0} bytes read)");
+            }
+
+            // The same stream with no cancel loads every row: the check above is about the cancel, not the stream.
+            using (var cts = new CancellationTokenSource())
+            {
+                var whole = Workbook.Load(new MemoryStream(bytes), null, new XlsxReaderOptions { CancellationToken = cts.Token });
+                Eq((double)(Rows - 1), whole.Sheets[0].FindCell("A" + Rows)!.Value, "uncancelled model load: the last row is there");
+            }
 
             using var pre = new CancellationTokenSource();
             pre.Cancel();
             Throws<OperationCanceledException>(() => XlsxReader.Open(big, new XlsxReaderOptions { CancellationToken = pre.Token }).Dispose(), "pre-cancelled");
-            Console.WriteLine($"          (cancel latency {latency} ms)");
         });
 
         // ---- C5: macros ----------------------------------------------------------------------

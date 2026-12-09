@@ -26,5 +26,6 @@ Chuvadi.Fonts.
 ## Not yet verified
 
 - **NativeAOT on other platforms:** `linux-x64` only (CI job `trim-aot`). `win-x64`, `osx-arm64` and Android are not run.
-- **macOS and Android:** not run beyond the CI jobs; nothing platform-specific is used.
+- **macOS:** CI runs the tests on macOS (`macos-latest`) on every change, and a failure there fails the workflow (D-482; every suite passed on macOS for the first time on 8 December 2026).
+- **Android:** not run beyond the CI jobs; nothing platform-specific is used.
 - **ReadyToRun** and **Browser WebAssembly:** not tested / out of scope.

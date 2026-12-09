@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+Tests only; no change to the package.
+
+### Tests
+
+- The last timer-based cancellation checks are now deterministic (D-485, following D-465/D-466). Before, they raced a
+  timer against the work, and a fast or busy runner could finish first:
+  - `readsafety` C4 used a 150 ms timer on a 300,000-row model load;
+  - `formulaprint` C4 used a 50 ms timer on a slowed encrypted read.
+- Now a test stream, `CancelAtByteStream`, cancels the token from inside the read once a quarter of the file has been
+  read. Each check asserts the cancel exception, at most one further read after the cancel, and that the file was
+  never read to the end.
+- The streaming half of `readsafety` C4 already cancelled inside its own row loop. It now asserts that no row after
+  row 1,000 was yielded, in place of a 1-second stopwatch limit.
+- No timers or stopwatch limits remain in any Sheets cancellation check.
+
 ## 2.3.0 (2026-12-08)
 
 Two new formats and two fixes to what a save keeps (D-424, D-425, D-427), Audit B's re-check items and the Excel-check
