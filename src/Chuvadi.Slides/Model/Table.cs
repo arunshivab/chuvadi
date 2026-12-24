@@ -28,6 +28,14 @@ public sealed class SlideTable
     public string? StyleName { get; }
     /// <summary>Which parts of the table style are on, as stored.</summary>
     public TableOptions Options { get; }
+
+    /// <summary>
+    /// 1.2.0 r2 (D-560): the fill behind the whole table, under the cells' own fills, or <see cref="NoFill"/> when there
+    /// is none. .pptx: the table style's <c>a:tblBg</c> fill or fill reference. .odp: the fill of the
+    /// <c>draw:frame</c> that holds the table. Draw it over the table's bounds before the cells; a cell with no fill
+    /// of its own shows it.
+    /// </summary>
+    public SlideFill Background { get; internal init; } = NoFill.Instance;
 }
 
 /// <summary>The table-style switches as stored.</summary>

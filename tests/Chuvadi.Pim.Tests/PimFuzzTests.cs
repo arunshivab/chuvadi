@@ -69,7 +69,13 @@ public class PimFuzzTests
                             {
                                 _ = e.Summary; _ = e.Attendees; _ = e.Alarms; _ = e.Attachments; _ = e.Duration; _ = e.End;
                                 if (e.Start is CalendarDateTime s) res.Resolve(s);
-                                if (e.Recurrence is CalendarRecurrence rec) { rec.Expand(from, until, res); rec.ToDisplayText(); }
+                                if (e.Recurrence is CalendarRecurrence rec)
+                                {
+                                    OccurrenceResult or = rec.Expand(from, until, res);
+                                    foreach (PimWarning w in or.Warnings) _ = w.ToString(); // D-507
+                                    _ = rec.ExtraPeriods.Count;
+                                    rec.ToDisplayText();
+                                }
                                 // iTIP: a REPLY for the first attendee (or someone not listed), and for one occurrence.
                                 string who = e.Attendees.Count > 0 && !string.IsNullOrWhiteSpace(e.Attendees[0].Uri) ? e.Attendees[0].Uri : "someone@example.com";
                                 var ro = new CalendarReplyOptions("-//Fuzz//EN") { Comment = "note", TimeOptions = to };
@@ -90,6 +96,7 @@ public class PimFuzzTests
             {
                 Assert.Fail($"Input {i} (seed {seed}) threw {ex.GetType()}: {ex.Message}\n{ex.StackTrace}\n{Convert.ToBase64String(input)}");
             }
+            // wall-clock: reports the slowest input, no pass or fail
             if (sw.Elapsed > slowest) { slowest = sw.Elapsed; slowestInput = input; }
         }
         Assert.True(slowest < TimeSpan.FromSeconds(5), $"slowest input took {slowest}: {Convert.ToBase64String(slowestInput)}");

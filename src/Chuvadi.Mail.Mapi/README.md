@@ -9,6 +9,7 @@ Pure-BCL, read-only reader for stored mail messages in .NET 10. No NuGet depende
 - Attachments: by value, embedded messages (nested, with a depth limit), OLE objects, references (the path only; never opened)
 - Attachment file names kept as stored, with **warnings** for spoofing and unsafe names (path separators, "..", right-to-left override, Windows device names)
 - Every property, named properties included, in a raw property bag
+- **No silent drops:** anything a file holds that the model has no slot for, or that a conversion leaves out, is reported in `MapiMessage.Warnings` or the conversion's warnings, and stays reachable (`GetStorageEntries`, `GetObjectStorageEntries`, `TrailingDataOffset`)
 - **Safe limits for untrusted input on by default**, `MapiReaderOptions.ForTrustedInput()` as the explicit opt-out
 - `CancellationToken` everywhere; trimming and NativeAOT safe
 

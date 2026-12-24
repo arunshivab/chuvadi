@@ -45,18 +45,18 @@ public sealed class LzmaDecoderStream : Stream
 
     private Stream? _input;
     private readonly bool _leaveOpen;
-    private readonly int _lc, _lp, _pb;
+    private int _lc, _lp, _pb;
     private readonly long _declared;          // declared output size, or -1
     private readonly long? _maxOutput;
 
     // sliding window
-    private readonly byte[] _win;
+    private byte[] _win;
     private int _pos;
     private long _total;                       // bytes produced
 
     // range decoder
     private uint _range, _code;
-    private readonly byte[] _in = new byte[16384];
+    private byte[] _in = new byte[16384];
     private int _inPos, _inLen;
     private long _consumed;
     private bool _started, _ended;
@@ -73,11 +73,16 @@ public sealed class LzmaDecoderStream : Stream
     private readonly ushort[] _align = new ushort[1 << NumAlignBits];
     private readonly LenModel _len = new();
     private readonly LenModel _repLen = new();
-    private readonly ushort[] _lit;
+    private ushort[] _lit;
 
     private int _state;
     private uint _rep0, _rep1, _rep2, _rep3;
     private int _matchLeft;                    // bytes of a match still to copy
+
+    // LZMA2 chunk mode (used only by Lzma2DecoderStream)
+    private readonly bool _lzma2;
+    private long _dictStart;                   // _total at the last dictionary reset: positions and distances count from here
+    private long _limit = -1;                  // LZMA1: the declared size. LZMA2: the end of the current chunk
 
     private sealed class LenModel
     {
@@ -85,8 +90,10 @@ public sealed class LzmaDecoderStream : Stream
         public readonly ushort[] Low = new ushort[16 << 3];
         public readonly ushort[] Mid = new ushort[16 << 3];
         public readonly ushort[] High = new ushort[256];
-        public LenModel()
+        public LenModel() => Reset();
+        public void Reset()
         {
+            Choice = 1024; Choice2 = 1024;
             Array.Fill(Low, (ushort)1024); Array.Fill(Mid, (ushort)1024); Array.Fill(High, (ushort)1024);
         }
     }
@@ -110,6 +117,7 @@ public sealed class LzmaDecoderStream : Stream
         if (dict < 4096) dict = 4096;
 
         _declared = uncompressedSize;
+        _limit = uncompressedSize;
         _maxOutput = options.MaxOutputBytes;
         long window = dict;
         if (uncompressedSize >= 0 && uncompressedSize < window) window = Math.Max(uncompressedSize, 1);
@@ -126,11 +134,72 @@ public sealed class LzmaDecoderStream : Stream
         Init();
     }
 
+    /// <summary>Engine for <see cref="Lzma2DecoderStream"/>: no input stream of its own; chunks are handed in whole.</summary>
+    internal LzmaDecoderStream(long dictionarySize, long declaredTotal, LzmaDecoderOptions options)
+    {
+        _lzma2 = true;
+        _declared = declaredTotal;
+        _maxOutput = options.MaxOutputBytes;
+        _lit = Array.Empty<ushort>();
+        long window = dictionarySize;
+        if (declaredTotal >= 0 && declaredTotal < window) window = Math.Max(declaredTotal, 1);
+        if (options.MaxDictionaryBytes is long cap && window > cap)
+            throw new ZipLimitExceededException(ZipLimit.DictionaryBytes, cap,
+                $"The LZMA2 stream needs a {window}-byte dictionary window, over the limit of {cap}.");
+        if (window > Array.MaxLength)
+            throw new ZipUnsupportedException("The LZMA2 dictionary is too large for this platform.");
+        _win = new byte[window];
+        _in = Array.Empty<byte>();
+    }
+
+    internal long TotalProduced => _total;
+
+    internal void Lzma2SetProperties(int d)
+    {
+        if (d >= 9 * 5 * 5) throw new ZipFormatException("The LZMA2 properties byte is invalid.");
+        int lc = d % 9; d /= 9; int lp = d % 5; int pb = d / 5;
+        if (lc + lp > 4) throw new ZipFormatException("The LZMA2 properties byte is invalid (lc + lp is more than 4).");
+        _lc = lc; _lp = lp; _pb = pb;
+        _lit = new ushort[0x300 << (lc + lp)];
+    }
+
+    internal void Lzma2ResetState() => Init();
+
+    internal void Lzma2ResetDictionary() { _dictStart = _total; _matchLeft = 0; }
+
+    /// <summary>Starts an LZMA chunk: its <paramref name="packed"/> bytes (the whole range-coded part) and its unpacked size.</summary>
+    internal void Lzma2BeginChunk(byte[] packed, int length, long unpackedSize)
+    {
+        _in = packed; _inPos = 0; _inLen = length;
+        _limit = _total + unpackedSize;
+        StartRangeDecoder();
+    }
+
+    internal bool Lzma2ChunkDone => _total >= _limit && _matchLeft == 0;
+
+    internal void Lzma2EndChunk()
+    {
+        if (_code != 0 || _inPos != _inLen)
+            throw new ZipFormatException("The LZMA2 chunk does not end where its header says.");
+    }
+
+    /// <summary>Appends bytes of an uncompressed chunk to the window.</summary>
+    internal void Lzma2AppendRaw(ReadOnlySpan<byte> data)
+    {
+        foreach (byte b in data)
+        {
+            _win[_pos] = b;
+            if (++_pos == _win.Length) _pos = 0;
+        }
+        _total += data.Length;
+    }
+
     private void Init()
     {
         const ushort P = 1024;
         Array.Fill(_isMatch, P); Array.Fill(_isRep, P); Array.Fill(_isRepG0, P); Array.Fill(_isRepG1, P); Array.Fill(_isRepG2, P);
         Array.Fill(_isRep0Long, P); Array.Fill(_posSlot, P); Array.Fill(_posDec, P); Array.Fill(_align, P); Array.Fill(_lit, P);
+        _len.Reset(); _repLen.Reset();
         _state = 0; _rep0 = _rep1 = _rep2 = _rep3 = 0;
     }
 
@@ -168,10 +237,10 @@ public sealed class LzmaDecoderStream : Stream
 
     public override int Read(Span<byte> dest)
     {
-        if (_input is null) throw new ObjectDisposedException(nameof(LzmaDecoderStream));
+        if (_input is null && !_lzma2) throw new ObjectDisposedException(nameof(LzmaDecoderStream));
         int written = 0;
         if (dest.IsEmpty) return 0;
-        if (!_started) { StartRangeDecoder(); _started = true; }
+        if (!_started && !_lzma2) { StartRangeDecoder(); _started = true; }
 
         while (written < dest.Length)
         {
@@ -193,11 +262,13 @@ public sealed class LzmaDecoderStream : Stream
                 continue;
             }
             if (_ended) break;
-            if (_declared >= 0 && _total >= _declared) { _ended = true; break; }
+            if (_lzma2) { if (_total >= _limit) break; }
+            else if (_declared >= 0 && _total >= _declared) { _ended = true; break; }
 
             int produced = DecodeSymbol(out byte lit);
             if (produced == 0)                                // end marker
             {
+                if (_lzma2) throw new ZipFormatException("An LZMA2 chunk contains an LZMA end marker.");
                 _ended = true;
                 if (_declared >= 0 && _total < _declared)
                     throw new ZipIntegrityException($"The LZMA data ends after {_total} bytes, but {_declared} were declared.");
@@ -225,7 +296,8 @@ public sealed class LzmaDecoderStream : Stream
     {
         if (_inPos == _inLen)
         {
-            int n = _input!.Read(_in, 0, _in.Length);
+            if (_input is null) throw new ZipIntegrityException("The LZMA2 chunk is cut short.");
+            int n = _input.Read(_in, 0, _in.Length);
             if (n <= 0) throw new ZipIntegrityException("The LZMA data is cut short.");
             _inPos = 0; _inLen = n;
         }
@@ -319,13 +391,13 @@ public sealed class LzmaDecoderStream : Stream
     private int DecodeSymbol(out byte lit)
     {
         lit = 0;
-        int posState = (int)_total & ((1 << _pb) - 1);
+        int posState = (int)(_total - _dictStart) & ((1 << _pb) - 1);
 
         if (Bit(_isMatch, (_state << NumPosBitsMax) + posState) == 0)
         {
             if (_maxOutput is long mo && _total + 1 > mo) throw OutputLimit(mo);
-            byte prev = _total > 0 ? _win[_pos == 0 ? _win.Length - 1 : _pos - 1] : (byte)0;
-            int litState = (((int)_total & ((1 << _lp) - 1)) << _lc) + (prev >> (8 - _lc));
+            byte prev = _total > _dictStart ? _win[_pos == 0 ? _win.Length - 1 : _pos - 1] : (byte)0;
+            int litState = (((int)(_total - _dictStart) & ((1 << _lp) - 1)) << _lc) + (prev >> (8 - _lc));
             int baseIdx = 0x300 * litState;
             uint symbol = 1;
             if (_state >= 7)
@@ -366,7 +438,7 @@ public sealed class LzmaDecoderStream : Stream
         }
         else
         {
-            if (_total == 0) throw new ZipFormatException("The LZMA data is damaged (a repeat match before any output).");
+            if (_total == _dictStart) throw new ZipFormatException("The LZMA data is damaged (a repeat match before any output).");
             if (Bit(_isRepG0, _state) == 0)
             {
                 if (Bit(_isRep0Long, (_state << NumPosBitsMax) + posState) == 0)
@@ -403,7 +475,11 @@ public sealed class LzmaDecoderStream : Stream
 
         CheckDistance(_rep0);
         long length = len + MatchMinLen;
-        if (_declared >= 0 && _total + length > _declared) length = _declared - _total;   // the declared size is the authority
+        if (_limit >= 0 && _total + length > _limit)
+        {
+            if (_lzma2) throw new ZipFormatException("An LZMA2 match runs past the end of its chunk.");
+            length = _limit - _total;       // the declared size is the authority
+        }
         if (_maxOutput is long mo3 && _total + length > mo3) throw OutputLimit(mo3);
         _matchLeft = (int)length;
         return 2;
@@ -429,7 +505,7 @@ public sealed class LzmaDecoderStream : Stream
     private void CheckDistance(uint rep0)
     {
         long dist = (long)rep0 + 1;
-        if (dist > _total || dist > _win.Length)
+        if (dist > _total - _dictStart || dist > _win.Length)
             throw new ZipFormatException("The LZMA data is damaged (a match reaches before the start of the data).");
     }
 

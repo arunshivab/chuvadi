@@ -37,6 +37,7 @@ public sealed partial class ZipReader
             if (entry.IsDirectory)
             {
                 if (!Directory.Exists(target)) { Directory.CreateDirectory(target); result.DirectoriesCreated++; }
+                if (entry.HasInvalidName) result.InvalidNames.Add(entry.Name);
                 continue;
             }
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -63,7 +64,7 @@ public sealed partial class ZipReader
             {
                 if (!complete && options.DeletePartialFiles) { try { File.Delete(target); } catch { } }
             }
-            Finish(entry, target, options);
+            Finish(entry, target, options, result);
             result.FilesExtracted++;
             result.BytesWritten += written;
             processed += written;
@@ -94,6 +95,7 @@ public sealed partial class ZipReader
             if (entry.IsDirectory)
             {
                 if (!Directory.Exists(target)) { Directory.CreateDirectory(target); result.DirectoriesCreated++; }
+                if (entry.HasInvalidName) result.InvalidNames.Add(entry.Name);
                 continue;
             }
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -120,7 +122,7 @@ public sealed partial class ZipReader
             {
                 if (!complete && options.DeletePartialFiles) { try { File.Delete(target); } catch { } }
             }
-            Finish(entry, target, options);
+            Finish(entry, target, options, result);
             result.FilesExtracted++;
             result.BytesWritten += written;
             processed += written;
@@ -159,6 +161,13 @@ public sealed partial class ZipReader
     {
         if (!ReferenceEquals(entry.Owner, this)) throw new ArgumentException("Entry belongs to a different reader.");
         if (options.Filter is not null && !options.Filter(entry)) { result.SkippedFiltered.Add(entry.Name); return null; }
+
+        // a FIFO, device or socket entry is never created, and never turned into an ordinary file (listed, as the tar extractor does)
+        if (entry.IsSpecial) { result.SkippedSpecial.Add(entry.Name); return null; }
+        // a directory entry has no content: one that carries data would lose it silently, so the archive is refused before anything is written
+        if (entry.AttributesDisagree) result.AttributeConflicts.Add(entry.Name);
+        if (entry.IsDirectory && entry.Size > 0)
+            throw new ZipFormatException($"Entry '{entry.Name}' is marked as a directory but carries {entry.Size} bytes of data; refusing to drop them.");
 
         if (entry.UnsafeReason is not null)
         {
@@ -237,11 +246,14 @@ public sealed partial class ZipReader
         }
     }
 
-    private static void Finish(ZipEntryInfo entry, string target, ZipExtractOptions options)
+    private static void Finish(ZipEntryInfo entry, string target, ZipExtractOptions options, ZipExtractionResult result)
     {
+        if (entry.HasInvalidName) result.InvalidNames.Add(entry.Name);
         if (options.RestoreTimestamps)
         {
-            try { File.SetLastWriteTimeUtc(target, entry.LastModified.UtcDateTime); } catch { }
+            // an entry whose only time is an invalid DOS date has no time to restore: the file keeps the time it was written, and is listed
+            if (entry.HasInvalidTimestamp) result.InvalidTimestamps.Add(entry.Name);
+            else { try { File.SetLastWriteTimeUtc(target, entry.LastModified.UtcDateTime); } catch { } }
         }
         if (options.RestoreUnixPermissions && !OperatingSystem.IsWindows() && entry.UnixMode is int m && !entry.IsSymlink)
         {

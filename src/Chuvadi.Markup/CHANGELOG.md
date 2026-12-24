@@ -1,5 +1,129 @@
 # Chuvadi.Markup — Changelog
 
+## 2.2.0 (2026-12-24)
+
+G-CSS: CSS selector matching for style sheets, so Layout can apply `<style>` rules (D-555, D-569, D-580). Written from
+the W3C and WHATWG specifications only (Selectors Level 4, CSS Syntax 3 for An+B, CSS Nesting, CSSOM's "serialize a
+selector", HTML §4.10 and §4.16), as a clean room, with the Checker's similarity check at audit (Arun, D-580). Additive
+only: the public API listing gains 43 lines and loses none; nothing that 2.1.0 does changes.
+
+- **`CssSelectorList`**: `Parse` and `ParseDetailed` (from text, or from a rule's prelude), `Matches(element)`,
+  `MatchSpecificity(element)`, and CSSOM serialization (`ToString`). `CssStyleRule.Selectors` parses a rule's prelude.
+  An invalid list is null and reported `CssSelectorInvalid` (ContentLoss: a browser drops such a rule); `:is()` and
+  `:where()` drop only their invalid entries, as the spec says.
+- **`CssSelector`**: `Specificity` (`CssSpecificity`, Selectors 4 §16), `PseudoElement`, `Matches`.
+- **What matches:** type, universal and namespaces; id and class (case-insensitive in quirks mode); attributes with all
+  operators and the `i`/`s` flags, and HTML's case-insensitive attribute values; the four combinators; `:is`, `:where`,
+  `:not`, `:has`; the tree-structural pseudo-classes with `An+B` and `of S`; `:lang` (extended filtering) and `:dir`
+  (HTML directionality, with `dir=auto`); links; the form states (`:checked` with radio groups and option selectedness,
+  `:default`, `:indeterminate`, `:disabled` with fieldsets, `:required`, `:read-write`, `:placeholder-shown`); full static
+  constraint validation for `:valid`, `:invalid`, `:in-range` and `:out-of-range` (value missing, email and URL type
+  mismatch, `pattern`, `min`/`max`/`step` for numbers, dates, months, weeks, times; Arun, D-580); `:open`, `:paused`,
+  `:muted`, `:defined`; CSS nesting (`&` and relative nested selectors, through `CssSelectorParseOptions.Parent`).
+- **What never matches, by design:** user and playback state (`:hover`, `:focus`, `:playing`, `:user-invalid`, ...),
+  `:visited`, and shadow-tree selectors (`:host`, `::slotted`, `::part`): a static page has none of them. A pseudo-element
+  selector matches its originating element; Layout decides what to draw.
+- **Unknown `::-webkit-*` pseudo-elements** are valid, as in Chrome, never match, and are reported
+  `CssSelectorUnsupported` (Approximation) so nothing is silent (Arun, D-580). Other unknown pseudo-classes and
+  pseudo-elements make the list invalid.
+- **Limits:** selector nesting is bounded by `MarkupLimits.MaxNestingDepth`; matching never recurses on the tree's
+  depth, keeps a per-call memo so descendant and sibling walks don't repeat, and honours `CssMatchOptions.CancellationToken`.
+- **Not in Markup:** the cascade (origin, importance, order, inheritance) is Layout's (Arun, D-580).
+- **Known approximation:** `:dir(auto)` finds the first strong character from the Unicode right-to-left blocks and the
+  letter categories (the BCL has no bidi classes); a `pattern` is compiled as .NET's ECMAScript regular expression, so a
+  pattern using the `v` flag's set notation doesn't compile and is ignored, as the spec says for patterns that don't.
+
+## 2.1.0 (2026-12-24)
+
+Markup's fix release for the feature and output audit (D-505, D-506; plan approved D-509, rulings D-513, D-515,
+D-519, D-520, D-521). Every change keeps data or says that it did not: no value is altered silently. Additive only, so
+a minor version: the public API listing gains members and loses none. The parser and renderer are the clean-room
+author's revision 11 (similarity check CLEAN, P4 gate passed, D-519). The frozen gate was refrozen for writer and
+plain-text output (each changed output proved; see tests/Chuvadi.Markup.Tests/Gate/Data/NOTICE.txt): no output that
+was right before is wrong now. It now holds the bundle's 10,448 cases and 353,559 outputs, with the new `audit` set;
+the five footnote cases' GFM outputs are frozen once Arun has ruled on rule-5 cases R5-0035 to R5-0049.
+
+### New: the warnings channel
+
+- **`MarkupWarning`** (`Code`, `Severity`, `Span`, `Count`, `Message`), **`MarkupWarningCode`**,
+  **`MarkupWarningSeverity`** (`ContentLoss`, `Approximation`) and **`MarkupTextResult`** (`Text`, `Warnings`). One
+  entry per code, with the first place and a count.
+- **Readers:** `MarkdownDocument.Warnings`; `CssStyleSheet.Warnings` and `CssParser.ParseDeclarationsDetailed`
+  (`CssDeclarationsResult`); `PlainTextDocument.Warnings`; `HtmlDocument.ReplacementCount` (bytes that were not valid
+  in the detected encoding), and the HTML parse errors `chuvadi-depth-limit` and `chuvadi-formatting-limit`.
+- **Writers:** `MarkdownWriter.WriteDetailed`, `MarkdownHtmlRenderer.RenderDetailed` and
+  `HtmlSerializer.SerializeDetailed` (each also with a `TextWriter` form), `HtmlSerializer.SerializeChildrenDetailed`,
+  `PlainText.ToHtmlDetailed`, and `MarkdownConverter.ToHtmlDetailed` (the parser's and the renderer's warnings
+  together). The existing methods are unchanged.
+- **Sanitizer:** `SanitizeResult.ReplacementCount`, and `SanitizeResult.ConversionWarnings` from
+  `MarkdownConverter.ToSafeHtml` (the Markdown stage's warnings). Removals stay in `Actions`.
+
+### New: options
+
+- `MarkdownOptions.Footnotes` (GFM footnotes; on in `Gfm()`, off in `CommonMark()`), the `FootnoteDefinition` and
+  `FootnoteReference` nodes, and `MarkdownHtmlOptions.FootnoteIdPrefix` (D-509, D-513).
+- `MarkdownOptions.FrontMatter` (off by default): YAML front matter kept byte for byte on
+  `MarkdownDocument.FrontMatter`, written back by the writer, not rendered (G14).
+- `SanitizerPolicy.FormValuesAsText` (off by default): a filled-in form's values as inert text, with checkbox and
+  radio states as ☑/☐ and ◉/○ (MK-01, D-520).
+- `PlainTextReadOptions.DetectUtf16WithoutBom` and `TextEncodingSource.Utf16Pattern`; without the option such text is
+  read as before and flagged `LikelyUtf16` (MK-10).
+
+### Behaviour changes (each a data fix, or kept and reported)
+
+- **Markdown parser and renderer (revision 11):** GFM footnotes, as the extension's examples show (29/29 extension
+  examples), with `DuplicateFootnoteDefinition` and `UnusedFootnoteDefinition` reported (MK-04); a table whose header
+  row has cells, all empty, is a table (MK-03; a header with no cells stays text, N7); and the parser and renderer
+  report what they leave out or approximate: duplicate link definitions (G8), table cells past the header (G10),
+  removed unsafe URLs (G11), stripped raw HTML (G12), a truncated code info string (G13, ContentLoss: the rest of the
+  info string is not in the HTML), and the limits (G16).
+
+- **Markdown writer:** text no longer turns into links (MK-05; an email address, which GFM links whatever is escaped,
+  is written as it is and reported `TextReadsAsLink`); whitespace at emphasis edges, and in headings, is written as
+  references (MK-06); a hard break where Markdown can't have one is written `<br>` and reported, and a level 1 or 2
+  heading over several lines is setext (G2); non-item list children are written after the list (G7); unused link
+  definitions are kept when preserving references (G8); a task item that does not start with a paragraph keeps its
+  state as text (MK-11); emphasis delimiters follow CommonMark's flanking rules; a `&` that starts a character
+  reference inside an autolink, a line that would read as a table delimiter row, raw HTML that would start an HTML
+  block, nested links, adjacent code spans and strikethroughs, two block quotes side by side in a tight list (written
+  as one quote), and indented code a tight list can't hold, are each written so they read back the same, or reported
+  (`FormattingNotExpressible`, `ContentNotSerializable`); a code fence is followed by one space when the info string
+  starts with the fence character, so the info string and the code read back the same (D-580); a table body row whose
+  cells are all empty is reported with its own code, `TableRowsLeaveTable` (ContentLoss), since a line of pipes ends the
+  table on reading and that row and every row after it fall out of it (D-609, D-627).
+- **HTML serializer:** DOCTYPE public and system identifiers are written (G4); comment and raw-text break-outs are
+  neutralised with one inserted character and reported (G19); a carriage return is written `&#13;`; `<plaintext>`, and
+  a script whose `<!--` would keep its end tag from ending it, are reported (the latter written `<\!--`).
+  `SerializeDetailed` (all three forms) also reads its own output back and reports `ContentNotSerializable`
+  whenever the tree read back differs (D-555): trees only the parser's error recovery builds, and built trees HTML
+  can't carry (a block in a paragraph, a link in a link, a table row outside a table; a table part built with no
+  parent is read back in `body` and so reported, as its XML documentation now says, D-609). The writer form keeps a copy of
+  what it writes for this. `Serialize` is unchanged and does no read-back.
+- **Sanitizer:** an open `dialog` and an `object`'s fallback content are unwrapped (MK-02); `lang` and `dir` move to
+  the wrapper (G5); every removal it made silently before is recorded: dropped style sheets (G6), rules inside a kept
+  `@font-face` (G20), CSS the reader could not read, a second `title`, frameset content, elements outside head and
+  body, style sheet attributes, `target`, and body attributes whose CSS was unsafe.
+- **CSS:** a backslash at the end of the input is kept, also inside a string, and reported `InvalidEscape` (MK-09); an
+  escape for an invalid code point reads as U+FFFD and is reported; CSS nested past the depth limit is reported
+  `CssNestingLimitReached` (D-520); the serializer writes a bad `url()` as `url("")` and keeps escapes and separators
+  so its output reads back the same; a `-->` token is written as it is (D-580; it was escaped as `--\3e `, which read
+  back as a name), while `<` is still escaped, so a serialized style sheet still can't end its `<style>` element; a
+  second serialization gives the same text: the newline after a lone backslash stands for the whitespace after it, and a
+  second whitespace token in a row is written `/**/ ` so both read back (D-609); a bad string is written as a bad string
+  (no closing quote, then a newline), so an invalid declaration no longer reads back as valid; a `<` before `(` is
+  separated, so it no longer reads back as a function named `<`; and new `CssSerializer.SerializeDetailed` (sheet, rule,
+  declarations, component values) reads its output back and reports `ContentNotSerializable` whenever what reads back
+  differs: an escaped `<` or `<!--`, a lone backslash at the end of input, a bad url() (D-627).
+- **Plain text:** U+E000 in the text is kept (G1); quote markers past the limit are kept as text (G3); the paragraph
+  layout keeps every blank line and tab (G17); NUL is written as U+FFFD and reported (D-513); the preformatted layout
+  keeps a leading blank line.
+
+### Tests
+
+- The no-silent-drop guard (`Guard/NoSilentDropGuardTests.cs`): every sink, over the gate corpus, html5lib, the XSS
+  vectors and seeded generated input, keeps every character or reports it; reviewed lists of the writer's (108) and
+  the serializer's (10) remaining silent differences may only shrink.
+
 ## 2.0.0 (2026-12-08)
 
 Markup's part of the D-428 release train. A major version because public members are removed (D-38, D-431). Every

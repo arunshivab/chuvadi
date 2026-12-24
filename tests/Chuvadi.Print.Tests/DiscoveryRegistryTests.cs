@@ -255,6 +255,7 @@ public class NetworkPrinterDiscoveryTests
         var found = NetworkPrinterDiscovery.BrowseFrom(new NetworkPrinterDiscoveryOptions { Duration = TimeSpan.FromMilliseconds(400) },
                                                        new[] { IPAddress.Loopback }, new IPEndPoint(IPAddress.Loopback, port), CancellationToken.None);
         Assert.Empty(found);
+        // wall-clock: a network discovery wait
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), watch.Elapsed.ToString());
         Assert.Empty(NetworkPrinterDiscovery.BrowseFrom(new NetworkPrinterDiscoveryOptions(), Array.Empty<IPAddress>(),
                                                         new IPEndPoint(IPAddress.Loopback, port), CancellationToken.None));

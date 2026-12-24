@@ -50,6 +50,10 @@ namespace Chuvadi.Markup.Markdown
         HardBreak,
         /// <summary><see cref="SoftBreak"/>.</summary>
         SoftBreak,
+        /// <summary><see cref="FootnoteDefinition"/>.</summary>
+        FootnoteDefinition,
+        /// <summary><see cref="FootnoteReference"/>.</summary>
+        FootnoteReference,
     }
 
     /// <summary>

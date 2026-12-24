@@ -3059,6 +3059,9 @@ cmark-gfm gfm-0473
 cmark-gfm gfm-0474
 cmark-gfm gfm-0475
 cmark-gfm gfm-0477
+cmark-gfm probe-0024
+cmark-gfm probe-0029
+cmark-gfm probe-0034
 commonmark.js dc-0004
 commonmark.js dc-0005
 commonmark.js dc-0015

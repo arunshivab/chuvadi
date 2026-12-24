@@ -18,7 +18,7 @@
     <Description>Pure-BCL read-only presentation library for .NET: reads pptx (also ppsx, potx and macro-enabled files, whose macros are reported and never run) and OpenDocument odp into one render-ready slide model: slides, text with resolved formatting, bullets and numbering, tables, pictures, preset and custom shape outlines as paths, fills, lines, groups, notes and comments. Hardened for untrusted input: limits on by default with ForTrustedInput() to opt out, password-protected pptx, cancellation, no network and no disk unless asked. No NuGet dependencies.</Description>
     <Authors>Arun</Authors>
     <Company>Chuvadi</Company>
-    <Version>1.0.0</Version>
+    <Version>1.2.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

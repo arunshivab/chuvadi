@@ -318,7 +318,7 @@ public class FuzzRegressionTests
         // Fuzz case 5EED01-44088: swAng = 10^20 looped in the sweep normalisation.
         string geom = "<a:custGeom><a:avLst/><a:gdLst/><a:pathLst><a:path w=\"100\" h=\"100\"><a:moveTo><a:pt x=\"0\" y=\"0\"/></a:moveTo>"
             + "<a:arcTo wR=\"50\" hR=\"50\" stAng=\"10800000\" swAng=\"99999999999999999999\"/></a:path></a:pathLst></a:custGeom>";
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = CpuWatch.StartNew();
         using Presentation p = new DeckBuilder().Slide(DeckBuilder.TextBox(2, DeckBuilder.Para("x"), geom: geom)).Load();
         Assert.True(sw.Elapsed.TotalSeconds < 5);
         Assert.InRange(((AutoShape)p.Slides[0].Shapes[0]).Geometry.Paths[0].Commands.Count, 2, 6);

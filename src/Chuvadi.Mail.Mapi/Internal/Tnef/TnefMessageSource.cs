@@ -23,6 +23,7 @@ internal sealed class TnefMessageSource : MessageSource
     public override IReadOnlyList<MapiTnefAttribute>? TnefAttributes => _stream.All;
     public override ushort? TnefKey => _stream.Key;
     public override bool HasTrailingData => _stream.HasTrailingData;
+    public override long? TrailingDataOffset => _stream.TrailingDataOffset;
     public override string Path { get; }
 
     public static TnefMessageSource Open(ReadOnlyMemory<byte> data, ReadContext context, string path, CancellationToken ct) =>
@@ -38,21 +39,26 @@ internal sealed class TnefMessageSource : MessageSource
         var rawMessage = new List<RawTnefProperty>();
         foreach (var a in _stream.Message)
             if (a.Id == TnefIds.MsgProps)
-                rawMessage.AddRange(TnefPropertyList.Read(a.DataMemory, o, path, isAttachment: false, ct));
+                rawMessage.AddRange(TnefPropertyList.Read(a.DataMemory, o, path, isAttachment: false, ct, Warnings));
 
         StringContext strings = ResolveStrings(_stream, rawMessage, o);
         _properties = Bag(rawMessage, strings, o, path);
+        BagChecks.Duplicates(_properties, path, Warnings);
+        if (_stream.TrailingDataOffset is long trailing)
+            Warnings.Add(new MapiWarning(MapiWarningCode.TnefTrailingData, path, trailing,
+                $"{data.Length - trailing} byte(s) follow the last complete TNEF attribute; they are not read (MapiMessage.TrailingDataOffset)."));
 
         foreach (var a in _stream.Message)
         {
             if (a.Id != TnefIds.RecipTable)
                 continue;
-            foreach (var row in TnefPropertyList.ReadRecipientTable(a.DataMemory, o, path, ct))
+            foreach (var row in TnefPropertyList.ReadRecipientTable(a.DataMemory, o, path, ct, Warnings))
             {
                 if (o.MaxRecipients is int maxR && _recipients.Count + 1 > maxR)
                     throw new MapiLimitExceededException(MapiLimit.Recipients, maxR, _recipients.Count + 1,
                         $"The message has more than {maxR} recipients, over the limit.", path);
                 _recipients.Add(Bag(row, strings, o, path));
+                BagChecks.Duplicates(_recipients[^1], $"{path}recipient[{_recipients.Count - 1}]", Warnings);
             }
         }
 
@@ -63,10 +69,10 @@ internal sealed class TnefMessageSource : MessageSource
         for (int i = 0; i < _stream.Attachments.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            _attachments.Add(new TnefAttachmentSource(_stream.Attachments[i], strings, o, $"{path}attachment[{i}]", ct));
+            _attachments.Add(new TnefAttachmentSource(_stream.Attachments[i], strings, o, $"{path}attachment[{i}]", ct, Warnings));
         }
 
-        _legacy = LegacyValues(_stream.Message, strings);
+        _legacy = LegacyValues(_stream.Message, strings, path, Warnings);
     }
 
     /// <summary>
@@ -110,7 +116,7 @@ internal sealed class TnefMessageSource : MessageSource
 
     // ---- Legacy attributes (approved T2, T3): used only where the encapsulated properties lack the value ----------
 
-    private static LegacyMessageValues LegacyValues(List<MapiTnefAttribute> attributes, StringContext strings)
+    private static LegacyMessageValues LegacyValues(List<MapiTnefAttribute> attributes, StringContext strings, string path, List<MapiWarning> warnings)
     {
         MapiTnefAttribute? Find(uint id)
         {
@@ -124,16 +130,29 @@ internal sealed class TnefMessageSource : MessageSource
         {
             Subject = Find(TnefIds.Subject) is { } s ? String8(s.Data, strings) : null,
             MessageClass = Find(TnefIds.MessageClass) is { } mc ? MapMessageClass(String8(mc.Data, strings)) : null,
-            From = Find(TnefIds.From) is { } f ? ParseTrp(f.Data, strings) : null,
-            SentTime = Find(TnefIds.DateSent) is { } ds ? ParseDate(ds.Data) : null,
-            ReceivedTime = Find(TnefIds.DateRecd) is { } dr ? ParseDate(dr.Data) : null,
-            LastModificationTime = Find(TnefIds.DateModified) is { } dm ? ParseDate(dm.Data) : null,
-            Importance = Find(TnefIds.Priority) is { Length: >= 2 } pr
-                ? BinaryPrimitives.ReadUInt16LittleEndian(pr.Data) switch { 3 => MapiImportance.Low, 2 => MapiImportance.Normal, 1 => MapiImportance.High, _ => null }
+            StoredMessageClass = Find(TnefIds.MessageClass) is { } smc ? String8(smc.Data, strings) : null,
+            From = Find(TnefIds.From) is { } f ? Checked(ParseTrp(f.Data, strings), f, "attFrom", path, warnings) : null,
+            SentTime = Find(TnefIds.DateSent) is { } ds ? Checked(ParseDate(ds.Data), ds, "attDateSent", path, warnings) : null,
+            ReceivedTime = Find(TnefIds.DateRecd) is { } dr ? Checked(ParseDate(dr.Data), dr, "attDateRecd", path, warnings) : null,
+            LastModificationTime = Find(TnefIds.DateModified) is { } dm ? Checked(ParseDate(dm.Data), dm, "attDateModified", path, warnings) : null,
+            // attPriority is 1 (high), 2 (normal) or 3 (low) ([MS-OXTNEF] 2.1.3.3.9); anything else is reported (T3).
+            Importance = Find(TnefIds.Priority) is { } pr
+                ? Checked(pr.Length >= 2
+                    ? BinaryPrimitives.ReadUInt16LittleEndian(pr.Data) switch { 3 => MapiImportance.Low, 2 => MapiImportance.Normal, 1 => MapiImportance.High, _ => (MapiImportance?)null }
+                    : null, pr, "attPriority", path, warnings)
                 : null,
-            Flags = Find(TnefIds.MessageStatus) is { Length: >= 1 } st ? MapStatus(st.Data) : null,
+            Flags = Find(TnefIds.MessageStatus) is { } st ? Checked(st.Length >= 1 ? MapStatus(st.Data) : (MapiMessageFlags?)null, st, "attMessageStatus", path, warnings) : null,
             TextBody = body is null ? null : _ => String8(body.Data, strings),
         };
+    }
+
+    /// <summary>D-505, T3: an old-style attribute that is present but can't be read gives null, with a warning.</summary>
+    internal static T? Checked<T>(T? value, MapiTnefAttribute attribute, string name, string path, List<MapiWarning> warnings)
+    {
+        if (value is null)
+            warnings.Add(new MapiWarning(MapiWarningCode.LegacyValueUnreadable, path, attribute.Offset,
+                $"The {name} attribute ({attribute.Length} bytes) can't be read as its type; its typed value is null and the attribute keeps the bytes."));
+        return value;
     }
 
     internal static string String8(ReadOnlySpan<byte> data, StringContext strings)
@@ -232,7 +251,8 @@ internal sealed class TnefAttachmentSource : AttachmentSource
     public override long? DataLength => _data?.Length;
     public override bool HasEmbeddedMessage => _embeddedTnef is not null;
 
-    public TnefAttachmentSource(List<MapiTnefAttribute> attributes, StringContext strings, MapiReaderOptions o, string path, CancellationToken ct)
+    public TnefAttachmentSource(List<MapiTnefAttribute> attributes, StringContext strings, MapiReaderOptions o, string path, CancellationToken ct,
+        List<MapiWarning> warnings)
     {
         _attributes = attributes;
         _options = o;
@@ -241,8 +261,9 @@ internal sealed class TnefAttachmentSource : AttachmentSource
         var raw = new List<RawTnefProperty>();
         foreach (var a in attributes)
             if (a.Id == TnefIds.Attachment)
-                raw.AddRange(TnefPropertyList.Read(a.DataMemory, o, path, isAttachment: true, ct));
+                raw.AddRange(TnefPropertyList.Read(a.DataMemory, o, path, isAttachment: true, ct, warnings));
         _properties = TnefMessageSource.Bag(raw, strings, o, path);
+        BagChecks.Duplicates(_properties, path, warnings);
 
         MapiTnefAttribute? Find(uint id)
         {
@@ -287,8 +308,8 @@ internal sealed class TnefAttachmentSource : AttachmentSource
         _legacy = new LegacyAttachmentValues
         {
             FileName = Find(TnefIds.AttachTitle) is { } t ? TnefMessageSource.String8(t.Data, strings) : null,
-            CreationTime = Find(TnefIds.AttachCreateDate) is { } c ? TnefMessageSource.ParseDate(c.Data) : null,
-            LastModificationTime = Find(TnefIds.AttachModifyDate) is { } m ? TnefMessageSource.ParseDate(m.Data) : null,
+            CreationTime = Find(TnefIds.AttachCreateDate) is { } c ? TnefMessageSource.Checked(TnefMessageSource.ParseDate(c.Data), c, "attAttachCreateDate", path, warnings) : null,
+            LastModificationTime = Find(TnefIds.AttachModifyDate) is { } m ? TnefMessageSource.Checked(TnefMessageSource.ParseDate(m.Data), m, "attAttachModifyDate", path, warnings) : null,
             RendAttachType = rend is { Length: >= 2 } ? BinaryPrimitives.ReadUInt16LittleEndian(rend.Data) : null,
             RenderingPosition = rend is { Length: >= 6 } ? BinaryPrimitives.ReadInt32LittleEndian(rend.Data[2..]) : null,
             HasData = _data is not null,

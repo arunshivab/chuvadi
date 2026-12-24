@@ -33,6 +33,16 @@ public enum PimWriteProblem
     NotAnOccurrence,
     /// <summary>Reply writer: the recurrence budget (<c>CalendarTimeOptions.MaxRecurrenceIterations</c>) ran out before the date-time asked for was reached. Raise it to check further.</summary>
     OccurrenceBeyondLimit,
+    /// <summary>Invite writer (0.3.0): a property RFC 5546 requires for this message is missing (named in the message).</summary>
+    RequiredPropertyMissing,
+    /// <summary>Invite writer: a property RFC 5546 does not allow in this message is set (for example ATTENDEE in a PUBLISH); it is never removed silently.</summary>
+    PropertyNotAllowed,
+    /// <summary>Invite writer: the update changes DTSTART, DTEND, DURATION, RRULE, RDATE, EXDATE or STATUS (or is a CANCEL) but SEQUENCE is not higher than the previous one (RFC 5546 §2.1.4).</summary>
+    SequenceNotIncremented,
+    /// <summary>Invite writer: no VTIMEZONE could be written for a TZID: the zone is unknown to the system, or its rules could not be written so that they read back exactly. Nothing is approximated.</summary>
+    TimeZoneNotWritable,
+    /// <summary>Invite writer: a value cannot be written as given (a control character, a bad name, both DTEND and DURATION, a value of the wrong kind); the message names it.</summary>
+    InvalidValue,
 }
 
 /// <summary>

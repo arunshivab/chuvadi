@@ -226,7 +226,7 @@ public static class OdsTest
         g.Check("Repeat bombs: a billion repeated rows or 16,384 × 1,000,000 cells stop at MaxCells before expanding", () =>
         {
             var rows = Table("<table:table-row table:number-rows-repeated=\"1000000000\"><table:table-cell office:value-type=\"float\" office:value=\"1\"/></table:table-row>");
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var ex = TestGroup.Throws<OdsLimitExceededException>(() => Load(rows), "rows");
             TestGroup.True(ex.LimitName is "MaxRowsPerSheet" or "MaxCells", ex.LimitName);
             var cells = Table("<table:table-row table:number-rows-repeated=\"1000\"><table:table-cell table:number-columns-repeated=\"16384\" office:value-type=\"float\" office:value=\"1\"/></table:table-row>");
@@ -237,7 +237,7 @@ public static class OdsTest
 
         g.Check("Empty filler rows and cells (as LibreOffice writes a million of them) cost nothing", () =>
         {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var wb = Load(Table("<table:table-row><table:table-cell office:value-type=\"string\"><text:p>a</text:p></table:table-cell><table:table-cell table:number-columns-repeated=\"2000000000\"/></table:table-row>"
                 + "<table:table-row table:number-rows-repeated=\"2000000000\"><table:table-cell table:number-columns-repeated=\"2000000000\"/></table:table-row>"));
             TestGroup.Eq(1, wb.Sheets[0].PopulatedCells.Count(), "one cell");

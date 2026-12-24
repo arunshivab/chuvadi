@@ -57,10 +57,10 @@ namespace Chuvadi.Zip.Rar.Tests
         private static byte[] Record(ulong type, byte[] data) { var inner = Cat(VInt(type), data); return Cat(VInt((ulong)inner.Length), inner); }
 
         private static byte[] FileHeader(string name, ulong size = 0, bool dir = false, uint? crc32 = null, uint? mtime = null, ulong comp = 0, ulong host = 1,
-            ulong attrs = 0, byte[]? extra = null, byte[]? data = null, ulong headerFlags = 0, ulong extraFileFlags = 0, ulong type = 2)
+            ulong attrs = 0, byte[]? extra = null, byte[]? data = null, ulong headerFlags = 0, ulong extraFileFlags = 0, ulong type = 2, byte[]? rawName = null)
         {
             ulong ff = (dir ? 1UL : 0) | (mtime.HasValue ? 2UL : 0) | (crc32.HasValue ? 4UL : 0) | extraFileFlags;
-            var nm = Encoding.UTF8.GetBytes(name);
+            var nm = rawName ?? Encoding.UTF8.GetBytes(name);
             var fields = Cat(VInt(ff), VInt(size), VInt(attrs),
                 mtime.HasValue ? BitConverter.GetBytes(mtime.Value) : Array.Empty<byte>(),
                 crc32.HasValue ? BitConverter.GetBytes(crc32.Value) : Array.Empty<byte>(),
@@ -315,6 +315,106 @@ namespace Chuvadi.Zip.Rar.Tests
             Assert.Throws<ArgumentException>(() => RarLister.TryOpen(new NoSeek(), out _));
         }
 
+        // ---- self-extracting archives (0.2.0) -------------------------------------------------------------------------------
+
+        private static byte[] SampleArchive() => Archive(MainBlock(), FileHeader("dir/a.txt", 5, crc32: 0xDEADBEEF, data: new byte[] { 1, 2, 3, 4, 5 }), FileHeader("b.bin", 7), End());
+
+        private static byte[] Stub(int length, bool withDecoys = false)
+        {
+            var stub = new byte[length];
+            for (int i = 0; i < stub.Length; i++) stub[i] = (byte)(i * 31 + 7);           // MZ-ish noise with no signature in it
+            if (withDecoys && length > 40)
+            {
+                // a RAR 5 signature followed by garbage (a bad header CRC), and a bare RAR 4 signature
+                Sig5.CopyTo(stub, 5);
+                new byte[] { 0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00 }.CopyTo(stub, 20);
+            }
+            return stub;
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(512)]
+        [InlineData(65529)]
+        [InlineData(65530)]
+        [InlineData(65531)]
+        [InlineData(65532)]
+        [InlineData(65533)]
+        [InlineData(65534)]
+        [InlineData(65535)]
+        [InlineData(65536)]
+        [InlineData(65537)]
+        [InlineData(140000)]
+        public void A_stub_before_the_archive_is_skipped_when_a_scan_is_asked_for(int stubLength)
+        {
+            var plain = SampleArchive();
+            var sfx = Cat(Stub(stubLength, withDecoys: true), plain);
+            var opts = new RarListerOptions { SfxScanBytes = stubLength + 100 };
+            Assert.Equal(ArchiveListStatus.Ok, RarLister.TryOpen(sfx, out var l, opts));
+            Assert.Equal(stubLength, l!.ArchiveOffset);
+            Assert.Equal(2, l.Count);
+            Assert.Equal("dir/a.txt", l.Entries[0].Name);
+            Assert.Equal(0xDEADBEEFu, l.Entries[0].Crc32);
+            Assert.Equal(7, l.Entries[1].Size);
+        }
+
+        [Fact]
+        public void Without_a_scan_a_stub_is_not_an_archive_and_a_short_scan_does_not_reach_it()
+        {
+            var sfx = Cat(Stub(5000), SampleArchive());
+            Assert.Equal(ArchiveListStatus.Damaged, RarLister.TryOpen(sfx, out var l));
+            Assert.Null(l);
+            Assert.Equal(ArchiveListStatus.Damaged, RarLister.TryOpen(sfx, out _, new RarListerOptions { SfxScanBytes = 4999 }));
+            Assert.Equal(ArchiveListStatus.Ok, RarLister.TryOpen(sfx, out var ok, new RarListerOptions { SfxScanBytes = 5000 }));
+            Assert.Equal(5000, ok!.ArchiveOffset);
+        }
+
+        [Fact]
+        public void A_plain_archive_has_offset_zero_with_or_without_a_scan()
+        {
+            var plain = SampleArchive();
+            Assert.Equal(0, RarLister.Open(plain).ArchiveOffset);
+            Assert.Equal(0, RarLister.Open(plain, new RarListerOptions { SfxScanBytes = 1 << 20 }).ArchiveOffset);
+        }
+
+        [Fact]
+        public void A_damaged_archive_at_byte_zero_is_reported_not_replaced_by_a_later_one()
+        {
+            var broken = SampleArchive(); broken[9] ^= 0xFF;                       // the first header's CRC fails
+            var data = Cat(broken, SampleArchive());
+            Assert.Equal(ArchiveListStatus.Damaged, RarLister.TryOpen(data, out _, new RarListerOptions { SfxScanBytes = 1 << 20 }));
+        }
+
+        [Fact]
+        public void A_signature_with_a_bad_header_after_the_stub_is_not_taken_for_the_archive()
+        {
+            var plain = SampleArchive(); plain[9] ^= 0xFF;
+            var sfx = Cat(Stub(300), plain);
+            Assert.Equal(ArchiveListStatus.Damaged, RarLister.TryOpen(sfx, out var l, new RarListerOptions { SfxScanBytes = 1000 }));
+            Assert.Null(l);
+        }
+
+        [Fact]
+        public void A_RAR4_signature_inside_a_stub_is_not_recognised_and_a_negative_scan_is_an_argument_error()
+        {
+            var rar4 = Cat(Stub(100), new byte[] { 0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+            Assert.Equal(ArchiveListStatus.Damaged, RarLister.TryOpen(rar4, out _, new RarListerOptions { SfxScanBytes = 1000 }));
+            Assert.Throws<ArgumentOutOfRangeException>(() => RarLister.TryOpen(SampleArchive(), out _, new RarListerOptions { SfxScanBytes = -1 }));
+        }
+
+        [Fact]
+        public void An_sfx_works_from_a_stream_and_a_cut_short_one_is_damaged_not_a_crash()
+        {
+            var sfx = Cat(Stub(3000), SampleArchive());
+            using (var ms = new MemoryStream(sfx))
+                Assert.Equal(2, RarLister.Open(ms, new RarListerOptions { SfxScanBytes = 4000 }).Count);
+            for (int cut = 3000; cut < sfx.Length; cut += 3)
+            {
+                var ex = Xunit.Record.Exception(() => RarLister.TryOpen(sfx.AsSpan(0, cut).ToArray(), out _, new RarListerOptions { SfxScanBytes = 4000 }));
+                Assert.Null(ex);
+            }
+        }
+
         private sealed class NoSeek : Stream
         {
             public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false;
@@ -325,6 +425,22 @@ namespace Chuvadi.Zip.Rar.Tests
             public override long Seek(long o, SeekOrigin so) => throw new NotSupportedException();
             public override void SetLength(long v) => throw new NotSupportedException();
             public override void Write(byte[] b, int o, int c) => throw new NotSupportedException();
+        }
+
+        // ---- Phase 2 rev 5 (D-528 N-1): a name that is not valid UTF-8 says so, and the raw bytes stay reachable ----
+        [Fact]
+        public void An_invalid_UTF8_name_is_marked_and_two_different_ones_stay_distinguishable()
+        {
+            var a = Archive(MainBlock(), FileHeader("", rawName: new byte[] { 0xFF, 0xFE }), End());
+            var b = Archive(MainBlock(), FileHeader("", rawName: new byte[] { 0xC0, 0xAF }), End());
+            var c = Archive(MainBlock(), FileHeader("ok.txt"), End());
+            Assert.Equal(ArchiveListStatus.Ok, RarLister.TryOpen(a, out var la)); Assert.Equal(ArchiveListStatus.Ok, RarLister.TryOpen(b, out var lb)); Assert.Equal(ArchiveListStatus.Ok, RarLister.TryOpen(c, out var lc));
+            Assert.True(la!.Entries[0].HasInvalidName); Assert.True(lb!.Entries[0].HasInvalidName);
+            Assert.False(lc!.Entries[0].HasInvalidName);
+            Assert.Equal(la.Entries[0].Name, lb.Entries[0].Name);                                   // the lossy names are equal ...
+            Assert.Equal(new byte[] { 0xFF, 0xFE }, la.Entries[0].GetRawNameBytes());               // ... the raw bytes are not
+            Assert.Equal(new byte[] { 0xC0, 0xAF }, lb.Entries[0].GetRawNameBytes());
+            Assert.Equal(Encoding.UTF8.GetBytes("ok.txt"), lc.Entries[0].GetRawNameBytes());
         }
     }
 }

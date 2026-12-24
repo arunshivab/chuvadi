@@ -172,10 +172,16 @@ public class SchedulingTests
     public void No_method_gives_null_and_other_methods_are_shown_only()
     {
         Assert.Null(SchedulingMessage.From(Cal(GroupRequest.Replace("METHOD:REQUEST\n", ""))));
-        SchedulingMessage m = SchedulingMessage.From(Cal(GroupRequest.Replace("METHOD:REQUEST", "METHOD:PUBLISH")))!;
-        Assert.Equal(SchedulingMethod.Other, m.Method);
+        CalendarObject pub = Cal(GroupRequest.Replace("METHOD:REQUEST", "METHOD:PUBLISH"));
+        // 0.3.0 (D-518 Q-B): PUBLISH is its own member and is checked; this one lists attendees, which a PUBLISH must not.
+        SchedulingMessage m = SchedulingMessage.From(pub)!;
+        Assert.Equal(SchedulingMethod.Publish, m.Method);
         Assert.Equal("PUBLISH", m.MethodText);
-        Assert.Empty(m.Problems);
+        Assert.Contains(m.Problems, p => p.Message.Contains("in a PUBLISH has") && p.Message.Contains("ATTENDEE"));
+        // An unknown method is still Other, and not checked.
+        SchedulingMessage x = SchedulingMessage.From(Cal(GroupRequest.Replace("METHOD:REQUEST", "METHOD:X-ANNOUNCE")))!;
+        Assert.Equal(SchedulingMethod.Other, x.Method);
+        Assert.Empty(x.Problems);
     }
 
     [Fact]

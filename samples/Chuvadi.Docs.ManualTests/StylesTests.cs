@@ -56,7 +56,7 @@ public static class StylesTests
             for (int i = 0; i < 20_000; i++) sb.Append("<w:style w:type=\"paragraph\" w:styleId=\"Dup\"><w:name w:val=\"Later\"/></w:style>");
             sb.Append("</w:styles>");
             ReplacePart(path, "word/styles.xml", sb.ToString());
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var loaded = Document.Load(path);
             sw.Stop();
             AssertTrue(loaded.Styles["Dup"].Name == "First" && loaded.Styles.Count == 2, "first definition wins");

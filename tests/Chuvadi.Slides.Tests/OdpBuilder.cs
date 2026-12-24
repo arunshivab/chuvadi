@@ -17,6 +17,14 @@ internal sealed class OdpBuilder
     public string MasterShapes { get; set; } = "";
     public string? ManifestExtra { get; set; }
     public string PresentationDecls { get; set; } = "";
+    /// <summary>Extra style:font-face declarations for content.xml (D-505 embedded-font tests).</summary>
+    public string FontFaceDecls { get; set; } = "";
+    /// <summary>1.2.0 tests: extra children of office:meta.</summary>
+    public string MetaExtra { get; set; } = "";
+    /// <summary>1.2.0 tests: content after the pages in office:presentation (presentation:settings).</summary>
+    public string PresentationTail { get; set; } = "";
+    /// <summary>D-540 tests: draw:layer-set elements in office:master-styles, after the master page.</summary>
+    public string LayerSets { get; set; } = "";
     private readonly List<string> _pages = new();
     private readonly Dictionary<string, byte[]> _files = new();
 
@@ -45,11 +53,11 @@ internal sealed class OdpBuilder
                 + "<style:default-style style:family=\"graphic\"><style:graphic-properties draw:fill=\"none\" draw:stroke=\"none\"/><style:text-properties fo:font-size=\"18pt\" style:font-name=\"Body Serif\"/></style:default-style>"
                 + CommonStyles + "</office:styles><office:automatic-styles><style:page-layout style:name=\"PM1\"><style:page-layout-properties fo:page-width=\"28cm\" fo:page-height=\"15.75cm\"/></style:page-layout>"
                 + "<style:style style:name=\"Mdp1\" style:family=\"drawing-page\"><style:drawing-page-properties draw:fill=\"solid\" draw:fill-color=\"#fafafa\"/></style:style></office:automatic-styles>"
-                + $"<office:master-styles><style:master-page style:name=\"Default\" style:page-layout-name=\"PM1\" draw:style-name=\"Mdp1\">{MasterShapes}</style:master-page></office:master-styles></office:document-styles>");
-            Add(zip, "content.xml", $"<office:document-content {Ns} office:version=\"1.3\"><office:font-face-decls><style:font-face style:name=\"Body Serif\" svg:font-family=\"'Body Serif'\"/></office:font-face-decls>"
-                + $"<office:automatic-styles>{AutomaticStyles}</office:automatic-styles><office:body><office:presentation>{PresentationDecls}{string.Concat(_pages)}</office:presentation></office:body></office:document-content>");
+                + $"<office:master-styles><style:master-page style:name=\"Default\" style:page-layout-name=\"PM1\" draw:style-name=\"Mdp1\">{MasterShapes}</style:master-page>{LayerSets}</office:master-styles></office:document-styles>");
+            Add(zip, "content.xml", $"<office:document-content {Ns} office:version=\"1.3\"><office:font-face-decls><style:font-face style:name=\"Body Serif\" svg:font-family=\"'Body Serif'\"/>{FontFaceDecls}</office:font-face-decls>"
+                + $"<office:automatic-styles>{AutomaticStyles}</office:automatic-styles><office:body><office:presentation>{PresentationDecls}{string.Concat(_pages)}{PresentationTail}</office:presentation></office:body></office:document-content>");
             Add(zip, "meta.xml", $"<office:document-meta {Ns}><office:meta><dc:title>Plan  A</dc:title><meta:initial-creator>Jane Example</meta:initial-creator>"
-                + "<meta:creation-date>2026-03-04T05:06:07</meta:creation-date></office:meta></office:document-meta>");
+                + "<meta:creation-date>2026-03-04T05:06:07</meta:creation-date>" + MetaExtra + "</office:meta></office:document-meta>");
             foreach (var (n, d) in _files)
             {
                 using Stream s = zip.CreateEntry(n).Open();

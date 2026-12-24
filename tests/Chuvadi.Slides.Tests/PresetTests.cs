@@ -186,7 +186,8 @@ public class PresetTests
     public void The_table_has_every_preset_of_the_standard()
     {
         Assert.Equal(186, PresetShapes.GeneratedCount);
-        Assert.Equal(186, PresetShapes.Count);   // the generated "rect" replaces the fallback one
+        // The generated "rect" replaces the fallback one; 1.2.0 r3 adds the derived upArrow (R3SlidesTests).
+        Assert.Equal(187, PresetShapes.Count);
         foreach (string name in new[] { "rect", "roundRect", "ellipse", "triangle", "rightArrow", "cloud", "gear9", "upDownArrow", "chartPlus", "plaqueTabs" })
             Assert.NotNull(PresetShapes.Get(name));
     }

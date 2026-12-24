@@ -9,7 +9,8 @@ Implemented from published specifications only (D-427). No other implementation'
 - **iCalendar:**
   - RFC 5545; RFC 5546 (iTIP: METHOD, the REQUEST, REPLY and CANCEL rules of §3.2, the ordering of §2.1.5, and the
     REPLY written); RFC 6047 (iMIP, the MIME part the app writes); RFC 7986 (new properties); RFC 7529 (RSCALE:
-    recognised, not expanded);
+    recognised, not expanded, except GREGORIAN; SKIP from §4.1, its processing order and the §4.3.4 leap-day example,
+    in 0.2.0);
   - RFC 2445 for the old EXRULE;
   - Microsoft's published Open Specification [MS-OXCICAL] for Outlook's iCalendar forms (X-MICROSOFT properties,
     Windows zone names, X-ALT-DESC).

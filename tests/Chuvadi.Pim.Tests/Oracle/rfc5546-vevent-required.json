@@ -1,0 +1,192 @@
+{
+ "source": "RFC 5546 \u00a73.2 (VEVENT) and \u00a73.4 (VTODO) restriction tables: properties with presence 1 or 1+ (required) and 0 (must not be present), and the VALARM component where it is 0. Hand-written from the RFC text, 14 Dec 2026 (D-518). Component-mixing rows (a VTODO in a VEVENT message and the like) are not listed.",
+ "VEVENT": {
+  "PUBLISH": {
+   "required": [
+    "DTSTAMP",
+    "DTSTART",
+    "ORGANIZER",
+    "SUMMARY",
+    "UID"
+   ],
+   "forbidden": [
+    "ATTENDEE",
+    "REQUEST-STATUS"
+   ]
+  },
+  "ADD": {
+   "required": [
+    "DTSTAMP",
+    "DTSTART",
+    "ORGANIZER",
+    "SEQUENCE",
+    "SUMMARY",
+    "UID"
+   ],
+   "forbidden": [
+    "EXDATE",
+    "RDATE",
+    "RECURRENCE-ID",
+    "REQUEST-STATUS",
+    "RRULE"
+   ],
+   "rules": [
+    "SEQUENCE > 0"
+   ]
+  },
+  "REFRESH": {
+   "required": [
+    "ATTENDEE",
+    "DTSTAMP",
+    "ORGANIZER",
+    "UID"
+   ],
+   "forbidden": [
+    "ATTACH",
+    "CATEGORIES",
+    "CLASS",
+    "CONTACT",
+    "CREATED",
+    "DESCRIPTION",
+    "DTEND",
+    "DTSTART",
+    "DURATION",
+    "EXDATE",
+    "GEO",
+    "LAST-MODIFIED",
+    "LOCATION",
+    "PRIORITY",
+    "RDATE",
+    "RELATED-TO",
+    "REQUEST-STATUS",
+    "RESOURCES",
+    "RRULE",
+    "SEQUENCE",
+    "STATUS",
+    "SUMMARY",
+    "TRANSP",
+    "URL",
+    "VALARM"
+   ]
+  },
+  "COUNTER": {
+   "required": [
+    "DTSTAMP",
+    "DTSTART",
+    "ORGANIZER",
+    "SEQUENCE",
+    "SUMMARY",
+    "UID"
+   ],
+   "forbidden": []
+  },
+  "DECLINECOUNTER": {
+   "required": [
+    "ATTENDEE",
+    "DTSTAMP",
+    "ORGANIZER",
+    "SEQUENCE",
+    "UID"
+   ],
+   "forbidden": [
+    "VALARM"
+   ],
+   "note": "VALARM from the rows at the top of the page-36 table; its 3.2.8 heading was not visible in the text read (to confirm)"
+  }
+ },
+ "VTODO": {
+  "PUBLISH": {
+   "required": [
+    "DTSTAMP",
+    "DTSTART",
+    "ORGANIZER",
+    "PRIORITY",
+    "SUMMARY",
+    "UID"
+   ],
+   "forbidden": [
+    "ATTENDEE",
+    "REQUEST-STATUS"
+   ]
+  },
+  "ADD": {
+   "required": [
+    "DTSTAMP",
+    "ORGANIZER",
+    "PRIORITY",
+    "SEQUENCE",
+    "SUMMARY",
+    "UID"
+   ],
+   "forbidden": [
+    "EXDATE",
+    "RDATE",
+    "RECURRENCE-ID",
+    "REQUEST-STATUS",
+    "RRULE"
+   ],
+   "rules": [
+    "SEQUENCE > 0"
+   ]
+  },
+  "REFRESH": {
+   "required": [
+    "ATTENDEE",
+    "DTSTAMP",
+    "UID"
+   ],
+   "forbidden": [
+    "ATTACH",
+    "CATEGORIES",
+    "CLASS",
+    "COMMENT",
+    "COMPLETED",
+    "CONTACT",
+    "CREATED",
+    "DESCRIPTION",
+    "DTSTART",
+    "DUE",
+    "DURATION",
+    "EXDATE",
+    "GEO",
+    "LAST-MODIFIED",
+    "LOCATION",
+    "ORGANIZER",
+    "PERCENT-COMPLETE",
+    "PRIORITY",
+    "RDATE",
+    "RELATED-TO",
+    "REQUEST-STATUS",
+    "RESOURCES",
+    "RRULE",
+    "SEQUENCE",
+    "STATUS",
+    "URL",
+    "VALARM"
+   ]
+  },
+  "COUNTER": {
+   "required": [
+    "ATTENDEE",
+    "DTSTAMP",
+    "ORGANIZER",
+    "PRIORITY",
+    "SUMMARY",
+    "UID"
+   ],
+   "forbidden": []
+  },
+  "DECLINECOUNTER": {
+   "required": [
+    "ATTENDEE",
+    "DTSTAMP",
+    "ORGANIZER",
+    "SEQUENCE",
+    "UID"
+   ],
+   "forbidden": [
+    "VALARM"
+   ]
+  }
+ }
+}

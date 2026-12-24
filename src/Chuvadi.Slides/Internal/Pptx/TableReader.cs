@@ -71,7 +71,21 @@ internal sealed class TableReader
             }
             rows.Add(new TableRow(Math.Max(0, X.Emu(tr, "h") ?? 0), rowCells));
         }
-        return new SlideTable(widths, rows, styleId, style is null ? null : X.A(style, "styleName"), opts);
+        // D-560: the table style's background (a:tblBg) is the fill behind the whole table. Its effect is not in the model.
+        SlideFill background = NoFill.Instance;
+        if (X.Kid(style, "tblBg") is XElement bg)
+        {
+            background = Paint.FillIn(bg, _paint) ?? _shapes.StyleFill(X.Kid(bg, "fillRef"), _paint) ?? NoFill.Instance;
+            // r3 (Checker N-3): a child that is neither a fill this reader knows, a fill reference nor an effect is
+            // reported. (a:grpFill gives NoFill: a table sits in no group whose fill it could take; FORMAT-NOTES.)
+            foreach (XElement k in bg.Elements())
+                if (k.Name.LocalName is not ("noFill" or "solidFill" or "gradFill" or "blipFill" or "pattFill" or "grpFill" or "fillRef" or "effectLst" or "effectDag" or "effectRef" or "extLst"))
+                    _ctx.Warn(SlidesWarningCode.ContentNotDrawn, $"A table background holds '{k.Name.LocalName}', which this reader does not know; it is not drawn.", _slide, _part);
+            if (X.Kid(bg, "effectLst") is not null || X.Kid(bg, "effectDag") is not null || X.Kid(bg, "effectRef") is not null)
+                _ctx.WarnOnce(SlidesWarningFeatures.ShapeEffect, SlidesWarningCode.ContentNotDrawn,
+                    "A table background's effect is not in the model; the background is drawn without it.", _slide, _part);
+        }
+        return new SlideTable(widths, rows, styleId, style is null ? null : X.A(style, "styleName"), opts) { Background = background };
     }
 
     private TableCell Cell(XElement? tc, XElement? style, TableOptions o, int r, int c, int rows, int cols)
@@ -93,8 +107,8 @@ internal sealed class TableReader
         if (o.FirstRow && r == 0 && o.FirstColumn && c == 0) Add("nwCell");
 
         XElement? tcPr = X.Kid(tc, "tcPr");
-        int rowSpan = Math.Clamp(X.Int(tc, "rowSpan") ?? 1, 1, rows - r);
-        int colSpan = Math.Clamp(X.Int(tc, "gridSpan") ?? 1, 1, cols - c);
+        int rowSpan = (int)_paint.Ctx.InRange(X.Int(tc, "rowSpan") ?? 1, 1, rows - r, "A cell's row span (rowSpan)", _paint.SlideIndex, _part);
+        int colSpan = (int)_paint.Ctx.InRange(X.Int(tc, "gridSpan") ?? 1, 1, cols - c, "A cell's column span (gridSpan)", _paint.SlideIndex, _part);
         bool covered = (X.Bool(tc, "hMerge") ?? false) || (X.Bool(tc, "vMerge") ?? false);
 
         // Fill: the cell's own, else the last style part that sets one.

@@ -414,6 +414,9 @@ namespace Chuvadi.Markup.Sanitization
             if (fontFace)
             {
                 // a font face without a usable src is useless; keep it only if src survived
+                // D-509 (G20): a font face holds declarations only; any rule nested in it is removed, and recorded
+                foreach (var nested in at.Rules)
+                    _engine.Record(SanitizerActionKind.RemovedCssRule, "style", null, Truncate(CssSerializer.Serialize(nested)));
                 at.Rules.Clear();
                 bool hasSrc = false, hasFamily = false;
                 foreach (var d in at.Declarations)

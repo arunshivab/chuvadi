@@ -52,7 +52,7 @@ public class Sec04ParagraphTests
     {
         string text = Build(name);
         Assert.True(text.Length <= 200_000);
-        Stopwatch sw = Stopwatch.StartNew();
+        CpuWatch sw = CpuWatch.StartNew();
         using LaidOutDocument d = DocumentLayout.OpenText(text);
         int pages = 0;
         while (true)
@@ -80,7 +80,7 @@ public class Sec04ParagraphTests
         {
             string text = "a" + new string('́', n);
             DocumentLayout.OpenText(text).Dispose(); // warm-up
-            Stopwatch sw = Stopwatch.StartNew();
+            CpuWatch sw = CpuWatch.StartNew();
             for (int r = 0; r < 3; r++)
             {
                 LineBreaker.GetOpportunities(text);

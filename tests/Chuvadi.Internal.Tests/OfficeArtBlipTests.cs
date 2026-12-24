@@ -298,6 +298,7 @@ public class OfficeArtBlipTests
         var sw = System.Diagnostics.Stopwatch.StartNew();
         int start = Environment.TickCount;
         long cases = 0;
+        // wall-clock: fuzz time budget
         while (sw.Elapsed.TotalSeconds < seconds)
         {
             int seed = start + (int)cases++;

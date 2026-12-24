@@ -29,6 +29,15 @@ Results will be added here.
   with two lines) cannot be written in 3.0. The writer throws `PimWriteException` (`CharacterNotWritable`) rather
   than change it; write 4.0 for such cards.
 
+**Folding in vCard 2.1 (0.2.0, D-511).** vCard 2.1 folds "using the RFC 822 folding technique" (§2.1.3), and RFC 822
+unfolds by keeping the whitespace, so a folded 2.1 value keeps its space; 3.0 (RFC 2425) and 4.0 (RFC 6350) remove it.
+A quoted-printable value that ends a line in "=" and continues on an indented line is read in a 2.1 card as RFC 2045
+says (the soft break goes, the space stays: "Ward=" / " 41" is "Ward 41"). In a 3.0 or 4.0 card the version's
+unfolding applies and the reader warns `QuotedPrintableFolded`. A producer that folded a 2.1 file the RFC 2425 way (an
+added space) would now show that space; none is known, and the Auditor's probes and the sample files fold at a space.
+Where the kept space looks added (next to other whitespace, or starting the value), the reader warns
+`FoldWhitespaceKept` and keeps the value as read (D-514).
+
 ## iCalendar
 
 | Seen in | What the file does | What the reader does |
@@ -39,8 +48,13 @@ Results will be added here.
 | Google | IANA TZID with a VTIMEZONE; `CONFERENCE`; all-day `VALUE=DATE` | handled |
 | Thunderbird | `TZID=/mozilla.org/…/Area/City` | when no VTIMEZONE: the trailing `Area/City` tried with the OS |
 | Some generators | TZID with no VTIMEZONE at all | the OS database (if allowed), else `Unresolved` |
-| Old phones | vCalendar 1.0 with QP and non-UTF-8 text | QP handled; the UTF-8 rule is not applied to VERSION:1.0 |
+| Old phones | vCalendar 1.0 with QP and non-UTF-8 text | QP handled; the UTF-8 rule is not applied to VERSION:1.0; folds keep their whitespace (RFC 822) and a QP soft break before a folded line reads as RFC 2045 says (0.2.0, D-516) |
 | Some generators | a bare VEVENT with no VCALENDAR around it | read into a calendar of its own, with a warning |
+| Outlook, Google | `WKST=SU` on weekly rules | used for the dates; from 0.2.0 the display text says "weeks start on Sunday" |
+| Some servers | `RDATE;VALUE=PERIOD` for extra sessions of a different length | from 0.2.0 each such occurrence ends at its period's end |
+| Some generators | x-names inside RRULE (`X-…=…`), or SKIP without RSCALE | kept in the rule text, not used for the dates, warned (`RecurrencePartIgnored`) |
+| Some generators | the same RECURRENCE-ID on two overrides | the later one is used, warned (`DuplicateOverride`) |
+| Some servers | `RECURRENCE-ID;RANGE=THISANDFUTURE` | applied to that occurrence only, warned in `Expand` (`RangeNotApplied`) |
 
 **Scheduling (iTIP).** The REPLY echoes the received lines exactly, so whatever a vendor put on them goes back unchanged:
 Outlook's quoted CNs and upper-case `MAILTO:`, Google's `X-NUM-GUESTS`, and Exchange's Windows zone names with their
@@ -72,3 +86,23 @@ the planned follow-up.
 **Recurrence: where an implementation differs from RFC 5545.** With FREQ=WEEKLY and BYSETPOS, RFC 5545 §3.3.10 applies
 BYSETPOS to the whole week (from WKST) that holds DTSTART. python-dateutil, our test oracle, counts the first week from
 DTSTART. Pim follows the RFC. 3 of the 1,600 oracle rules show the difference, and they are pinned in the tests.
+
+**Organiser messages (0.3.0).** Written to the RFC only; nothing is tailored to a vendor. Choices made with common
+clients in mind, all within RFC 5546:
+- a CANCEL of one occurrence carries that occurrence's DTSTART and DTEND as well as RECURRENCE-ID (some clients need
+  them to find the occurrence);
+- addresses are written as `mailto:` URIs; CN and other parameters are quoted only when they hold `:`, `;` or `,`, and
+  use RFC 6868 caret encoding for quotes and line breaks;
+- every TZID has a VTIMEZONE in the message, so a client never needs to know the zone name.
+
+To be checked against Arun's clients by eye (not yet done): a REQUEST, an update, a moved occurrence, a cancelled
+occurrence, a THISANDFUTURE cancel and a DECLINECOUNTER, each sent as iMIP and opened in the receiving client. What
+those checks find is recorded here.
+
+**Time zones that .NET reads a day out (D-566 P-6).** Some zone files give a rule time of 24:00 or later, or below
+00:00: Africa/Cairo, Asia/Jerusalem (Asia/Tel_Aviv), America/Nuuk (America/Scoresbysund) and America/Santiago today.
+.NET on Linux reads such a rule a day out for the years after its last listed change (2037), so the writer cannot
+build a correct VTIMEZONE from it, and refuses with `TimeZoneNotWritable`, naming the zone. An app that needs one of
+these zones gives its own VTIMEZONE in `CalendarInvite.TimeZoneDefinitions`. The check compares the system's rule
+with its own listed changes, so it starts and stops refusing by itself as the system's data changes.
+

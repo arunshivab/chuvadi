@@ -35,6 +35,8 @@
        rules, the public API listing, spec scores and rule-5 rules; see Gate/Data/NOTICE.txt. Dev-time only, never packed. -->
   <ItemGroup>
     <None Include="Gate\Data\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- D-516: the no-silent-drop guard's reviewed list of known writer differences -->
+    <None Include="Guard\*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

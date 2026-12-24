@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -173,9 +174,10 @@ internal sealed class PptDeck
         Rec? atom = _doc.Child(document, RT.DocumentAtom, 1);
         long w = atom is Rec a ? (long)Math.Round(_doc.I32(a, 0) * PptReader.EmuPerMasterUnit) : 9144000;
         long h = atom is Rec a2 ? (long)Math.Round(_doc.I32(a2, 4) * PptReader.EmuPerMasterUnit) : 6858000;
-        int first = atom is Rec a3 ? Math.Clamp((int)_doc.U16(a3, 32), 0, 9999) : 1;
+        int first = atom is Rec a3 ? (int)_ctx.InRange(_doc.U16(a3, 32), 0, 9999, "The first slide number", null, "PowerPoint Document") : 1;
         if (first == 0) first = 1;
         Environment(document);
+        FontCollection10(document);
         Objects(document);
         _pictures = PictureStore(document);
         _pc.Pictures = _pictures;
@@ -218,9 +220,66 @@ internal sealed class PptDeck
         }
         else if (_cfb.Find("\u0005SummaryInformation") is CfbEntry si && si.IsStream)
             props = PropertySet.Read(_cfb.ReadAll(si, 4L << 20, _ctx.Cancellation), _ctx);
+        if ((_crypto is null || _crypto.Info.DocumentPropertiesInClear) && _cfb.Find("\u0005DocumentSummaryInformation") is CfbEntry dsi && dsi.IsStream)
+        {
+            try
+            {
+                props = PropertySet.ReadDocumentSummary(_cfb.ReadAll(dsi, 4L << 20, _ctx.Cancellation), _ctx, props);
+            }
+            catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException or DecoderFallbackException)
+            {
+                _ctx.Warn(SlidesWarningCode.PropertySkipped, "The document summary properties are damaged and were skipped.", null, "\u0005DocumentSummaryInformation");
+            }
+        }
         bool macros = _macros || _cfb.Find("_VBA_PROJECT_CUR") is not null;
         return new Presentation(SlidesFormat.Ppt, new SlideSize(Math.Max(0, w), Math.Max(0, h), null), first, result, props,
-            new ActiveContentReport(macros, false, _embedded, _pc.External), _ctx.Warnings, _pictures, _crypto is not null);
+            new ActiveContentReport(macros, false, _embedded, _pc.External), _ctx.Warnings, _pictures, _crypto is not null)
+        {
+            EmbeddedFonts = _fontBlobs.Select(f => new EmbeddedFont(_pictures, "PowerPoint Document", f.Typeface, f.Style, null, f.Length,
+                "font:" + f.Offset.ToString(CultureInfo.InvariantCulture) + ":" + f.Length.ToString(CultureInfo.InvariantCulture)) { IsSubset = f.Subset }).ToArray(),
+            CustomShows = NamedShows(document),
+        };
+    }
+
+    /// <summary>
+    /// 1.2.0: named shows ([MS-PPT] §2.6.2 NamedShowsContainer, RT 0x0410 → NamedShowContainer 0x0411 →
+    /// §2.6.4 NamedShowNameAtom (RT_CString, PrintableUnicodeString) and §2.6.5 NamedShowSlidesAtom (0x0412: SlideIdRef
+    /// values in play order)). A slide id that is not in the presentation is reported and left out; .ppt has no Id.
+    /// </summary>
+    private IReadOnlyList<CustomShow> NamedShows(Rec document)
+    {
+        var shows = new List<CustomShow>();
+        if (_doc.Child(document, RT.NamedShows, 1) is not Rec all) return shows;
+        foreach (Rec ns in _doc.Children(all, 2))
+        {
+            if (ns.Type != RT.NamedShow) continue;
+            if (_ctx.Options.MaxCustomShows is int max && shows.Count >= max)
+            {
+                _ctx.WarnOnce(SlidesWarningFeatures.CustomShow, SlidesWarningCode.ContentNotDrawn,
+                    $"More than {max} {Chuvadi.Slides.Internal.Plural.Noun(max, "custom show", "custom shows")}; the rest are not kept (SlidesReadOptions.MaxCustomShows).", null, "PowerPoint Document", "limit");
+                break;
+            }
+            string name = "";
+            var idx = new List<int>();
+            foreach (Rec c in _doc.Children(ns, 3))
+            {
+                if (c.Type == RT.CString)
+                {
+                    ReadOnlySpan<byte> body = _doc.Body(c);
+                    name = Encoding.Unicode.GetString(body[..(body.Length & ~1)]);
+                }
+                else if (c.Type == RT.NamedShowSlidesAtom)
+                    for (int at = 0; at + 4 <= c.Length; at += 4)
+                    {
+                        uint id = _doc.U32(c, at);
+                        if (_pc.SlideIndexById.TryGetValue(id, out int i)) idx.Add(i);
+                        else _ctx.WarnOnce(SlidesWarningFeatures.CustomShow, SlidesWarningCode.UnresolvedReference,
+                            "A custom show lists a slide that is not in the presentation; it is left out of the show.", null, "PowerPoint Document", id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    }
+            }
+            shows.Add(new CustomShow(name, null, idx));
+        }
+        return shows;
     }
 
     // ---- Structure ----------------------------------------------------------------------------------------
@@ -331,10 +390,9 @@ internal sealed class PptDeck
                     foreach (Rec f in _doc.Children(c, 3))
                     {
                         if (f.Type != RT.FontEntityAtom || f.Length < 64) continue;
-                        string name = Encoding.Unicode.GetString(_doc.Body(f)[..64]);
-                        int z = name.IndexOf('\0');
-                        _pc.Fonts.Add(z >= 0 ? name[..z] : name);
+                        _pc.Fonts.Add(FaceName(f));
                     }
+                    CollectFonts(c, 3);
                     break;
                 case 0x0FA4:   // TextCFExceptionAtom
                 {
@@ -526,7 +584,20 @@ internal sealed class PptDeck
         foreach (Rec k in _doc.Children(slide, 1))
         {
             if (k.Type == RT.ColorSchemeAtom && k.Instance == 1 && !followMasterScheme) scheme = Scheme(k);
-            if (k.Type == RT.SlideShowSlideInfoAtom && k.Length >= 12) hidden = (_doc.U16(k, 10) & 0x4) != 0;
+            if (k.Type == RT.SlideShowSlideInfoAtom && k.Length >= 12)
+            {
+                hidden = (_doc.U16(k, 10) & 0x4) != 0;
+                // [MS-PPT] §2.6.6: effectType (offset 9) 0 is a cut, which shows nothing unless effectDirection (offset 8)
+                // is 1, "through black"; fAutoAdvance (flag bit 10) is an automatic timing. D-505: neither is in the
+                // model, so they are reported once.
+                ReadOnlySpan<byte> body = _doc.Body(k);
+                if (body[9] != 0 || body[8] == 1 || (_doc.U16(k, 10) & 0x400) != 0)
+                    _ctx.WarnOnce(SlidesWarningFeatures.Transition, SlidesWarningCode.ContentNotDrawn,
+                        "Slide transitions and timings are not part of the model.", null, null);
+            }
+            if (k.Type == RT.RoundTripAnimationAtom12)
+                _ctx.WarnOnce(SlidesWarningFeatures.Animation, SlidesWarningCode.ContentNotDrawn,
+                    "Animations are not part of the model; each slide is shown as it is before any animation runs.", null, null);
             if (k.Type == RT.ProgTags) comments = Comments(k);
         }
 
@@ -543,11 +614,13 @@ internal sealed class PptDeck
         }
         (Rec? tree, Rec? bgShape) = Drawing(slide);
         var sr = new PptShapes(_pc, index, entry.Texts, scheme, master, ShapeOrigin.Slide, Count);
-        if (tree is Rec t) shapes.AddRange(sr.Group(t, Placement.Slide, 4));
 
+        // The background first: a shape whose fill is "the background" (fill type 9) shows it.
         SlideFill? bg = null;
         if (!followMasterBackground && bgShape is Rec bs) bg = sr.BackgroundFill(bs);
         if (bg is null && master?.Background is Rec mb) bg = new PptShapes(_pc, index, master.Texts, scheme, master, ShapeOrigin.Master, Count).BackgroundFill(mb);
+        sr.ShapeBackground = bg;
+        if (tree is Rec t) shapes.AddRange(sr.Group(t, Placement.Slide, 4));
 
         TextBody? notes = notesId != 0 ? Notes(notesId, index, scheme) : null;
         return new Slide(index, first + index, hidden, null, null, bg, shapes, notes, comments, "PowerPoint Document");
@@ -570,6 +643,7 @@ internal sealed class PptDeck
         int n = 0;
         int Count() => ++n;
         var mr = new PptShapes(_pc, null, master.Texts, scheme, master, ShapeOrigin.Master, Count);
+        if (master.Background is Rec mbg) mr.ShapeBackground = mr.BackgroundFill(mbg);
         var built = ((IReadOnlyList<SlideShape>)mr.Group(tree, Placement.Slide, 4).AsReadOnly(), n);
         _masterShapes[k] = built;
         return built;
@@ -596,6 +670,74 @@ internal sealed class PptDeck
     }
 
     /// <summary>
+    /// The BinaryTagDataBlob of the document-level programmable tag <paramref name="name"/>, with the depth to read its
+    /// children at. [MS-PPT] §2.4.4 and §3.6.1 place the DocProgTagsContainer inside the DocInfoListContainer
+    /// (RT_List); that is looked at first. A ProgTags record directly under the DocumentContainer (where 1.0.0 and
+    /// 1.1.0 rev1 looked) is still read when the DocInfoList has no such tag.
+    /// </summary>
+    private (Rec Blob, int Depth)? DocTagBlob(Rec document, string name)
+    {
+        if (_doc.Child(document, RT.List, 1) is Rec list && _doc.Child(list, RT.ProgTags, 2) is Rec t1 && TagBlob(_doc, t1, name, 3) is Rec b1)
+            return (b1, 5);
+        if (_doc.Child(document, RT.ProgTags, 1) is Rec t2 && TagBlob(_doc, t2, name, 2) is Rec b2)
+            return (b2, 4);
+        return null;
+    }
+
+    /// <summary>
+    /// The second font collection ([MS-PPT] §2.9.11 FontCollection10Container, the optional first record of the
+    /// "___PPT10" tag, §2.4.23.6). Its FontEmbedDataBlob records (§2.11.5) are fonts embedded in the file; like the
+    /// Environment's, they are reported, not exposed. Its font names do not join the font list: run font indexes
+    /// refer to the Environment's collection (§2.9.8).
+    /// </summary>
+    private void FontCollection10(Rec document)
+    {
+        if (DocTagBlob(document, "___PPT10") is not (Rec blob, int bd)) return;
+        foreach (Rec c in _doc.Children(blob, bd))
+            if (c.Type == RT.FontCollection10) CollectFonts(c, bd + 1);
+    }
+
+    private readonly List<(string Typeface, EmbeddedFontStyle Style, int Offset, int Length, bool Subset)> _fontBlobs = new();
+
+    private string FaceName(Rec entity)
+    {
+        string name = Encoding.Unicode.GetString(_doc.Body(entity)[..64]);
+        int z = name.IndexOf('\0');
+        return z >= 0 ? name[..z] : name;
+    }
+
+    /// <summary>
+    /// 1.2.0 (N4): the fonts embedded in a font collection ([MS-PPT] §2.9.9 FontCollectionEntry: a FontEntityAtom, then
+    /// up to four FontEmbedDataBlob records, §2.11.5, whose recInstance 0..3 is regular, bold, italic, bold-italic).
+    /// Each is listed with the entity's face name and fEmbedSubsetted (§2.9.10: bit 0 of the byte after lfCharSet); the
+    /// bytes stay in the stream and are read on request. A blob before any entity or with another recInstance is
+    /// reported and not listed.
+    /// </summary>
+    private void CollectFonts(Rec collection, int depth)
+    {
+        string? face = null;
+        bool subset = false;
+        foreach (Rec f in _doc.Children(collection, depth))
+        {
+            if (f.Type == RT.FontEntityAtom)
+            {
+                face = f.Length >= 64 ? FaceName(f) : null;
+                subset = f.Length >= 66 && (_doc.Body(f)[65] & 1) != 0;
+                continue;
+            }
+            if (f.Type != RT.FontEmbedDataBlob) continue;
+            if (face is null)
+                _ctx.WarnOnce(SlidesWarningFeatures.EmbeddedFont, SlidesWarningCode.DamagedContent,
+                    "A font's data comes before any font name; it is not listed.", null, "PowerPoint Document", "font:no-entity");
+            else if (f.Instance > 3)
+                _ctx.WarnOnce(SlidesWarningFeatures.EmbeddedFont, SlidesWarningCode.DamagedContent,
+                    $"A font's data names a style this reader does not know (recInstance {f.Instance}); it is not listed.", null, "PowerPoint Document", "font:style");
+            else
+                _fontBlobs.Add((face, (EmbeddedFontStyle)f.Instance, f.Offset, f.Length, subset));
+        }
+    }
+
+    /// <summary>
     /// Automatic numbering from the document's "___PPT9" tag: its TextMasterStyle9Atom records (the defaults every
     /// master's inherit from, §2.9.37), and for outline (placeholder) text an OutlineTextProps9Container
     /// ([MS-PPT] §2.9.60) of pairs: an OutlineTextPropsHeaderExAtom (§2.9.62: the slide by id, and in rh.recInstance the
@@ -604,21 +746,20 @@ internal sealed class PptDeck
     /// </summary>
     private void OutlineNumbering(Rec document, List<SlwtEntry> slides)
     {
-        Rec? tags = _doc.Child(document, RT.ProgTags, 1);
-        if (tags is not Rec t || TagBlob(_doc, t, "___PPT9", 2) is not Rec blob) return;
-        foreach (Rec s9 in _doc.Children(blob, 4))
+        if (DocTagBlob(document, "___PPT9") is not (Rec blob, int bd)) return;
+        foreach (Rec s9 in _doc.Children(blob, bd))
         {
             if (s9.Type == RT.TextMasterStyle9Atom) _pc.DocStyles9.TryAdd(s9.Instance, PptFormat.ReadMasterStyle9(_doc.Data, s9.Offset, s9.End));
             else if (s9.Type == RT.BlipCollection9)
-                foreach (Rec be in _doc.Children(s9, 5))
+                foreach (Rec be in _doc.Children(s9, bd + 1))
                     if (be.Type == RT.BlipEntity9Atom && be.Length > 2 + 8) _pc.BulletBlips.TryAdd(be.Instance, (be.Offset + 2, be.End));   // after winBlipType, unused
         }
         var byId = new Dictionary<uint, SlwtEntry>();
         foreach (SlwtEntry e in slides) byId.TryAdd(e.SlideId, e);
-        foreach (Rec otp in _doc.Children(blob, 4))
+        foreach (Rec otp in _doc.Children(blob, bd))
         {
             if (otp.Type != RT.OutlineTextProps9) continue;
-            List<Rec> kids = _doc.Children(otp, 5);
+            List<Rec> kids = _doc.Children(otp, bd + 1);
             for (int i = 0; i + 1 < kids.Count; i++)
             {
                 if (kids[i].Type != RT.OutlineTextPropsHeader9Atom || kids[i].Length < 8 || kids[i + 1].Type != RT.StyleTextProp9Atom) continue;

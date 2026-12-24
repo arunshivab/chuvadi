@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -18,6 +19,11 @@ namespace Chuvadi.Markup.Text
         Utf8Check,
         /// <summary>None of the above; <see cref="PlainTextReadOptions.FallbackEncoding"/> (windows-1252 unless set) was used.</summary>
         Fallback,
+        /// <summary>
+        /// <see cref="PlainTextReadOptions.DetectUtf16WithoutBom"/> was on and the bytes have the UTF-16 pattern (see there),
+        /// so UTF-16 (LE or BE, as the pattern says) was used.
+        /// </summary>
+        Utf16Pattern,
     }
 
     /// <summary>Options for <see cref="PlainText.Read(ReadOnlySpan{byte}, PlainTextReadOptions?, CancellationToken)"/>.</summary>
@@ -32,6 +38,20 @@ namespace Chuvadi.Markup.Text
 
         /// <summary>The encoding for bytes that have no byte order mark, no caller encoding and are not valid UTF-8. Null (the default) is windows-1252.</summary>
         public Encoding? FallbackEncoding { get; set; }
+
+        /// <summary>
+        /// Decode bytes with no byte order mark and no caller encoding as UTF-16 when they have the UTF-16 pattern: in the
+        /// first 4,096 bytes (at least 8), the byte in one position of each pair (the second for little-endian, the first
+        /// for big-endian) takes one of its two most common values in at least 90% of the pairs, with a zero among them, the
+        /// byte in the other position does not, and the bytes read as UTF-16 have no control character other than tab, LF,
+        /// FF or CR and no unpaired surrogate. That is typical of UTF-16 text in scripts whose letters share one 256-character
+        /// block (Latin, Greek, Cyrillic, Hebrew, Arabic, Thai and the Indic scripts, such as Tamil, Malayalam and Devanagari),
+        /// as in Windows "Unicode" exports without a byte order mark. Text that mixes many blocks (such as Chinese) does not
+        /// show the pattern. Default false:
+        /// no guess changes the decoding, and the pattern is only reported, as
+        /// <see cref="MarkupWarningCode.LikelyUtf16"/> in <see cref="PlainTextDocument.Warnings"/> (D-509, MK-10).
+        /// </summary>
+        public bool DetectUtf16WithoutBom { get; set; }
 
         /// <summary>
         /// Limits: <see cref="MarkupLimits.MaxInputChars"/> (counted in bytes), <see cref="MarkupLimits.MaxLines"/> and
@@ -49,8 +69,9 @@ namespace Chuvadi.Markup.Text
     /// </summary>
     public sealed class PlainTextDocument
     {
-        internal PlainTextDocument(string text, Encoding encoding, TextEncodingSource source, int bomLength, int replacementCount, int lineCount, int longestLineChars)
+        internal PlainTextDocument(string text, Encoding encoding, TextEncodingSource source, int bomLength, int replacementCount, int lineCount, int longestLineChars, IReadOnlyList<MarkupWarning>? warnings = null)
         {
+            Warnings = warnings ?? Array.Empty<MarkupWarning>();
             Text = text;
             Encoding = encoding;
             EncodingSource = source;
@@ -83,6 +104,12 @@ namespace Chuvadi.Markup.Text
 
         /// <summary>The length of the longest line in UTF-16 chars, without its line end.</summary>
         public int LongestLineChars { get; }
+
+        /// <summary>
+        /// What the decoding may not have got right. Today one code: <see cref="MarkupWarningCode.LikelyUtf16"/>, when the bytes
+        /// have the UTF-16 pattern (<see cref="PlainTextReadOptions.DetectUtf16WithoutBom"/>) but were decoded another way.
+        /// </summary>
+        public IReadOnlyList<MarkupWarning> Warnings { get; }
     }
 
     public static partial class PlainText
@@ -108,10 +135,18 @@ namespace Chuvadi.Markup.Text
                 throw new MarkupLimitExceededException(nameof(MarkupLimits.MaxInputChars), limits.MaxInputChars, bytes.Length);
 
             EncodingDetection d = TextEncodingDetector.Detect(bytes, options.Encoding, options.FallbackEncoding ?? TextEncodingDetector.Windows1252);
-            string text = TextEncodingDetector.Decode(bytes, d.Encoding, d.BomLength, out int replacements);
+            Encoding encoding = d.Encoding;
+            TextEncodingSource source = Map(d.Source);
+            MarkupWarningCollector? warnings = null;
+            if (source is TextEncodingSource.Utf8Check or TextEncodingSource.Fallback && Utf16Pattern(bytes) is Encoding utf16)
+            {
+                if (options.DetectUtf16WithoutBom) { encoding = utf16; source = TextEncodingSource.Utf16Pattern; }
+                else (warnings = new MarkupWarningCollector()).Report(MarkupWarningCode.LikelyUtf16);
+            }
+            string text = TextEncodingDetector.Decode(bytes, encoding, d.BomLength, out int replacements);
             cancellationToken.ThrowIfCancellationRequested();
             CountLines(text, limits, cancellationToken, out int lines, out int longest);
-            return new PlainTextDocument(text, d.Encoding, Map(d.Source), d.BomLength, replacements, lines, longest);
+            return new PlainTextDocument(text, encoding, source, d.BomLength, replacements, lines, longest, warnings?.ToList());
         }
 
         /// <summary>
@@ -191,6 +226,58 @@ namespace Chuvadi.Markup.Text
             if (++lines > maxLines)
                 throw new MarkupLimitExceededException(nameof(MarkupLimits.MaxLines), maxLines, lines);
             if (length > longest) longest = length;
+        }
+
+        /// <summary>The UTF-16 pattern described on <see cref="PlainTextReadOptions.DetectUtf16WithoutBom"/>: little- or big-endian, or null.</summary>
+        private static Encoding? Utf16Pattern(ReadOnlySpan<byte> bytes)
+        {
+            int pairs = Math.Min(bytes.Length, 4096) / 2;
+            if (pairs < 4) return null;
+            ReadOnlySpan<byte> sample = bytes.Slice(0, pairs * 2);
+            bool le = HighBytesLookLikeText(sample, 1) && !HighBytesLookLikeText(sample, 0) && DecodesAsText(sample, bigEndian: false);
+            bool be = HighBytesLookLikeText(sample, 0) && !HighBytesLookLikeText(sample, 1) && DecodesAsText(sample, bigEndian: true);
+            if (le == be) return null;
+            return new UnicodeEncoding(bigEndian: be, byteOrderMark: false);
+        }
+
+        /// <summary>
+        /// The byte at <paramref name="position"/> (0 or 1) of each pair takes, in at least 90% of the pairs, one of its two
+        /// most common values, and at least one pair has a zero there: the high byte of UTF-16 text in one script block
+        /// (Latin: 00; Tamil: 0B and 00 for the space; Cyrillic: 04 and 00).
+        /// </summary>
+        private static bool HighBytesLookLikeText(ReadOnlySpan<byte> sample, int position)
+        {
+            Span<int> counts = stackalloc int[256];
+            int pairs = sample.Length / 2;
+            for (int k = 0; k < pairs; k++) counts[sample[2 * k + position]]++;
+            if (counts[0] == 0) return false;
+            int first = 0, second = 0;
+            foreach (int c in counts)
+            {
+                if (c > first) { second = first; first = c; }
+                else if (c > second) second = c;
+            }
+            return (first + second) * 10 >= pairs * 9;
+        }
+
+        /// <summary>The sample, read as UTF-16, has no control character other than tab, LF, FF or CR and no unpaired surrogate.</summary>
+        private static bool DecodesAsText(ReadOnlySpan<byte> sample, bool bigEndian)
+        {
+            int pairs = sample.Length / 2;
+            for (int k = 0; k < pairs; k++)
+            {
+                char c = (char)(bigEndian ? sample[2 * k] << 8 | sample[2 * k + 1] : sample[2 * k + 1] << 8 | sample[2 * k]);
+                if (c < 0x20 && c != '\t' && c != '\n' && c != '\f' && c != '\r') return false;
+                if (char.IsHighSurrogate(c))
+                {
+                    if (k + 1 >= pairs) return true; // cut off by the sample: no evidence either way
+                    char d = (char)(bigEndian ? sample[2 * k + 2] << 8 | sample[2 * k + 3] : sample[2 * k + 3] << 8 | sample[2 * k + 2]);
+                    if (!char.IsLowSurrogate(d)) return false;
+                    k++;
+                }
+                else if (char.IsLowSurrogate(c)) return false;
+            }
+            return true;
         }
 
         private static TextEncodingSource Map(EncodingSource s) => s switch

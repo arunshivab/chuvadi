@@ -79,8 +79,10 @@ internal sealed class PptxDeck
 
         XElement? sz = X.Kid(root, "sldSz");
         var size = new SlideSize(Math.Max(0, X.Emu(sz, "cx") ?? 9144000), Math.Max(0, X.Emu(sz, "cy") ?? 6858000), X.A(sz, "type"));
-        int first = Math.Clamp(X.Int(root, "firstSlideNum") ?? 1, 0, 9999);
+        int first = (int)Ctx.InRange(X.Int(root, "firstSlideNum") ?? 1, 0, 9999, "The first slide number (firstSlideNum)", null, "ppt/presentation.xml");
         DefaultTextStyle = X.Kid(root, "defaultTextStyle");
+        DeckLevel(root);
+        List<EmbeddedFont> fonts = EmbeddedFonts(root);
 
         var slideParts = new List<(string Part, bool Ok)>();
         foreach (XElement id in X.KidsNamed(X.Kid(root, "sldIdLst"), "sldId"))
@@ -91,6 +93,11 @@ internal sealed class PptxDeck
                 throw Ctx.Limit(SlidesLimit.Slides, slideParts.Count, max, _presPart);
         }
         for (int i = 0; i < slideParts.Count; i++) _slideIndex.TryAdd(slideParts[i].Part, i);
+        var slideIds = new Dictionary<string, int>(StringComparer.Ordinal);
+        int n = 0;
+        foreach (XElement id in X.KidsNamed(X.Kid(root, "sldIdLst"), "sldId"))
+            if (X.A(id, "id") is string sid) slideIds.TryAdd(sid, n++); else n++;
+        (IReadOnlyList<SlideSection> sections, IReadOnlyList<CustomShow> shows) = SectionsAndShows(root, slideIds);
 
         var slides = new List<Slide>(slideParts.Count);
         for (int i = 0; i < slideParts.Count; i++)
@@ -115,7 +122,71 @@ internal sealed class PptxDeck
             }
         }
 
-        return new Presentation(SlidesFormat.Pptx, size, first, slides, Properties(), ActiveContent(), Ctx.Warnings, _images, wasEncrypted);
+        return new Presentation(SlidesFormat.Pptx, size, first, slides, Properties(), ActiveContent(), Ctx.Warnings, _images, wasEncrypted)
+        {
+            EmbeddedFonts = fonts,
+            Sections = sections,
+            CustomShows = shows,
+        };
+    }
+
+    /// <summary>
+    /// 1.2.0: sections ([MS-PPTX] §2.2.5: the presentation's ext with uri
+    /// {521415D9-36F7-43E2-AB2F-B90AF26B5E84} holds p14:sectionLst, §2.3.1.25; a section's p14:sldIdLst lists slide ids)
+    /// and custom shows (ECMA-376 §19.2.1.6 custShow: name, id, and p:sldLst of slide relationships). References that do
+    /// not resolve to a slide are reported and left out; the rest keep their stored order, repeats included.
+    /// </summary>
+    private (IReadOnlyList<SlideSection>, IReadOnlyList<CustomShow>) SectionsAndShows(XElement root, Dictionary<string, int> slideIds)
+    {
+        var sections = new List<SlideSection>();
+        foreach (XElement ext in X.KidsNamed(X.Kid(root, "extLst"), "ext"))
+        {
+            if (!string.Equals(X.A(ext, "uri"), "{521415D9-36F7-43E2-AB2F-B90AF26B5E84}", StringComparison.OrdinalIgnoreCase)) continue;
+            foreach (XElement list in ext.Elements())
+            {
+                if (list.Name.LocalName != "sectionLst") continue;
+                foreach (XElement sec in list.Elements())
+                {
+                    if (sec.Name.LocalName != "section") continue;
+                    if (Ctx.Options.MaxSections is int max && sections.Count >= max)
+                    {
+                        Ctx.WarnOnce(SlidesWarningFeatures.Section, SlidesWarningCode.ContentNotDrawn,
+                            $"More than {max} {Plural.Noun(max, "section", "sections")}; the rest are not kept (SlidesReadOptions.MaxSections).", null, _presPart, "limit");
+                        break;
+                    }
+                    var idx = new List<int>();
+                    foreach (XElement l in sec.Elements())
+                        if (l.Name.LocalName == "sldIdLst")
+                            foreach (XElement sid in l.Elements())
+                            {
+                                if (sid.Name.LocalName != "sldId") continue;
+                                if (X.A(sid, "id") is string v && slideIds.TryGetValue(v, out int i)) idx.Add(i);
+                                else Ctx.WarnOnce(SlidesWarningFeatures.Section, SlidesWarningCode.UnresolvedReference,
+                                    "A section lists a slide that is not in the presentation; it is left out of the section.", null, _presPart, X.A(sid, "id"));
+                            }
+                    sections.Add(new SlideSection(X.A(sec, "name") ?? "", X.A(sec, "id"), idx));
+                }
+            }
+        }
+        var shows = new List<CustomShow>();
+        foreach (XElement show in X.KidsNamed(X.Kid(root, "custShowLst"), "custShow"))
+        {
+            if (Ctx.Options.MaxCustomShows is int max && shows.Count >= max)
+            {
+                Ctx.WarnOnce(SlidesWarningFeatures.CustomShow, SlidesWarningCode.ContentNotDrawn,
+                    $"More than {max} {Plural.Noun(max, "custom show", "custom shows")}; the rest are not kept (SlidesReadOptions.MaxCustomShows).", null, _presPart, "limit");
+                break;
+            }
+            var idx = new List<int>();
+            foreach (XElement sld in X.KidsNamed(X.Kid(show, "sldLst"), "sld"))
+            {
+                if (Opc.Rel(_presPart, X.R(sld, "id"))?.Part is string part && _slideIndex.TryGetValue(part, out int i)) idx.Add(i);
+                else Ctx.WarnOnce(SlidesWarningFeatures.CustomShow, SlidesWarningCode.UnresolvedReference,
+                    "A custom show lists a slide that is not in the presentation; it is left out of the show.", null, _presPart, X.R(sld, "id"));
+            }
+            shows.Add(new CustomShow(X.A(show, "name") ?? "", X.A(show, "id"), idx));
+        }
+        return (sections, shows);
     }
 
     private static Slide EmptySlide(int i, int first, string part)
@@ -222,10 +293,49 @@ internal sealed class PptxDeck
 
     // ---- Slides -----------------------------------------------------------------------------------------------
 
+    /// <summary>D-505: presentation-level content the model does not carry is reported once: sections (the PowerPoint
+    /// 2010 extension p14:sectionLst), custom shows and the handout master.</summary>
+    private void DeckLevel(XElement root)
+    {
+        if (X.Kid(root, "handoutMasterIdLst") is XElement hm && hm.HasElements)
+            Ctx.WarnOnce(SlidesWarningFeatures.HandoutOrNotesPage, SlidesWarningCode.ContentNotDrawn,
+                "The handout master is not part of the model.", null, _presPart);
+    }
+
+    /// <summary>p:embeddedFontLst (ECMA-376 Part 1 §19.2.1.9 and §19.2.1.10): each family's regular, bold, italic and bold
+    /// italic faces, by relationship, with the content type the package declares. D-505: they were not read.</summary>
+    private List<EmbeddedFont> EmbeddedFonts(XElement root)
+    {
+        var list = new List<EmbeddedFont>();
+        foreach (XElement ef in X.KidsNamed(X.Kid(root, "embeddedFontLst"), "embeddedFont"))
+        {
+            string typeface = X.A(X.Kid(ef, "font"), "typeface") ?? "";
+            foreach ((string name, EmbeddedFontStyle style) in new[] { ("regular", EmbeddedFontStyle.Regular), ("bold", EmbeddedFontStyle.Bold),
+                ("italic", EmbeddedFontStyle.Italic), ("boldItalic", EmbeddedFontStyle.BoldItalic) })
+            {
+                if (X.Kid(ef, name) is not XElement face) continue;
+                Rel? r = Opc.Rel(_presPart, X.R(face, "id"));
+                if (r?.Part is not string fp || !Opc.Zip.Contains(fp))
+                {
+                    Ctx.Warn(SlidesWarningCode.MissingPart, "An embedded font's part is missing.", null, r?.Part ?? _presPart);
+                    continue;
+                }
+                list.Add(new EmbeddedFont(_images, PackageFiles.Normalize(fp), typeface, style, Opc.ContentType(fp), Math.Max(0, Opc.Zip.LengthOf(fp))));
+            }
+        }
+        return list;
+    }
+
     private Slide ReadSlide(string part, int index, int first)
     {
         XDocument doc = SafeXml.Load(Opc.Zip, part, Ctx) ?? throw Ctx.Malformed("The slide part is missing.", part);
         XElement root = doc.Root ?? throw Ctx.Malformed("The slide part is empty.", part);
+        // D-505: transitions, timings and animations are not in the model; reported once per load.
+        if (X.Kid(root, "transition") is not null)
+            Ctx.WarnOnce(SlidesWarningFeatures.Transition, SlidesWarningCode.ContentNotDrawn, "Slide transitions and timings are not part of the model.", null, null);
+        if (X.Kid(root, "timing") is XElement timing && timing.HasElements)
+            Ctx.WarnOnce(SlidesWarningFeatures.Animation, SlidesWarningCode.ContentNotDrawn,
+                "Animations are not part of the model; each slide is shown as it is before any animation runs.", null, null);
         XElement? cSld = X.Kid(root, "cSld");
         LayoutInfo? layout = Layout(Opc.RelOfKind(part, "slideLayout")?.Part, index);
         if (layout is null && Opc.RelOfKind(part, "slideLayout") is null)
@@ -502,8 +612,53 @@ internal sealed class PptxDeck
             foreach (XElement e in doc.Root.Elements()) if (e.Name.LocalName == local) return e.Value;
             return null;
         }
-        return new PresentationProperties(T("title"), T("subject"), T("creator"), T("keywords"), T("description"),
-            T("lastModifiedBy"), Date(T("created")), Date(T("modified")));
+        // 1.2.0: the other core properties are carried as stored (ECMA-376 Part 2 core properties).
+        PresentationProperties core = new PresentationProperties(T("title"), T("subject"), T("creator"), T("keywords"), T("description"),
+            T("lastModifiedBy"), Date(T("created")), Date(T("modified")))
+        {
+            Category = T("category"),
+            ContentStatus = T("contentStatus"),
+            Identifier = T("identifier"),
+            Version = T("version"),
+            Language = T("language"),
+            LastPrinted = Date(T("lastPrinted")),
+            Revision = T("revision"),
+        };
+        return OtherProperties(core);
+    }
+
+    /// <summary>1.2.0: app.xml's company, manager, hyperlink base, application and template, and the custom
+    /// properties (docProps/custom.xml, ECMA-376 Part 1 §22.3), as stored.</summary>
+    private PresentationProperties OtherProperties(PresentationProperties core)
+    {
+        try
+        {
+            if (Opc.RelOfKind("", "extended-properties")?.Part is string ap && SafeXml.Load(Opc.Zip, ap, Ctx)?.Root is XElement app)
+            {
+                string? A(string local)
+                {
+                    foreach (XElement e in app.Elements()) if (e.Name.LocalName == local) return e.Value;
+                    return null;
+                }
+                core = core with { Company = A("Company"), Manager = A("Manager"), HyperlinkBase = A("HyperlinkBase"), Application = A("Application"), Template = A("Template") };
+            }
+            if (Opc.RelOfKind("", "custom-properties")?.Part is string cp && SafeXml.Load(Opc.Zip, cp, Ctx)?.Root is XElement custom)
+            {
+                var list = new List<CustomProperty>();
+                foreach (XElement e in custom.Elements())
+                {
+                    if (e.Name.LocalName != "property") continue;
+                    if (!CustomProps.Room(list, Ctx, cp)) break;
+                    list.Add(CustomProps.FromPptx(e, Ctx, cp));
+                }
+                core = core with { Custom = list };
+            }
+        }
+        catch (SlidesFormatException ex) when (ex is not SlidesSecurityLimitException)
+        {
+            Ctx.Warn(SlidesWarningCode.PropertySkipped, "Extended or custom document properties are damaged and were skipped: " + ex.Message, null, null);
+        }
+        return core;
     }
 
     private ActiveContentReport ActiveContent()

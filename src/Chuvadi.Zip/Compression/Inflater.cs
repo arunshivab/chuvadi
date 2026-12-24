@@ -127,18 +127,22 @@ internal sealed class Huffman
 }
 
 /// <summary>
-/// A managed, resumable decoder for raw deflate data (RFC 1951), written for untrusted input. It reads only as many bytes as the
+/// A managed, resumable decoder for raw deflate data (RFC 1951) or, when asked, Deflate64 (zip method 9), written for untrusted input. It reads only as many bytes as the
 /// deflate data needs and gives the rest back to the <see cref="ByteSource"/>, which is what lets a gzip reader find the trailer
 /// and the next member exactly. Invalid structure is a <see cref="ZipFormatException"/>; input that ends early is a
 /// <see cref="ZipIntegrityException"/>.
 /// </summary>
 internal sealed class Inflater
 {
-    private const int WinSize = 32768, WinMask = WinSize - 1;
+    private const int WinSize = 32768, Win64Size = 65536;
     private static readonly short[] LenBase = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 };
     private static readonly byte[] LenExtra = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 };
     private static readonly int[] DistBase = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 };
     private static readonly byte[] DistExtra = { 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13 };
+    // Deflate64 differs in three places only: a 64 KiB window, length code 285 meaning 3 + 16 extra bits (not 258), and
+    // distance codes 30 and 31 (base 32769 and 49153, 14 extra bits each).
+    private static readonly int[] DistBase64 = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577, 32769, 49153 };
+    private static readonly byte[] DistExtra64 = { 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14 };
     private static readonly byte[] ClOrder = { 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 };
 
     private static readonly Huffman FixedLit = BuildFixedLit(), FixedDist = BuildFixedDist();
@@ -169,7 +173,12 @@ internal sealed class Inflater
     private readonly ByteSource _src;
     private ulong _bits;
     private int _nbits;
-    private readonly byte[] _win = new byte[WinSize];
+    private readonly bool _d64;
+    private readonly byte[] _win;
+    private readonly int _winMask;
+    private readonly int[] _distBase;
+    private readonly byte[] _distExtra;
+    private readonly int _maxDistSym;
     private int _wpos;
     private long _total;
     private State _state;
@@ -180,7 +189,16 @@ internal sealed class Inflater
     private int _matchLen, _matchDist;
     private readonly byte[] _lens = new byte[320];
 
-    public Inflater(ByteSource src) { _src = src; }
+    public Inflater(ByteSource src, bool deflate64 = false)
+    {
+        _src = src;
+        _d64 = deflate64;
+        _win = new byte[deflate64 ? Win64Size : WinSize];
+        _winMask = _win.Length - 1;
+        _distBase = deflate64 ? DistBase64 : DistBase;
+        _distExtra = deflate64 ? DistExtra64 : DistExtra;
+        _maxDistSym = deflate64 ? 32 : 30;
+    }
 
     public bool Finished => _state == State.Done;
     /// <summary>Bytes produced since the last <see cref="Reset"/>.</summary>
@@ -293,7 +311,7 @@ internal sealed class Inflater
     private void ReadDynamic()
     {
         int nlen = GetBits(5) + 257, ndist = GetBits(5) + 1, ncode = GetBits(4) + 4;
-        if (nlen > 286 || ndist > 30) throw new ZipFormatException("A dynamic deflate block declares too many codes.");
+        if (nlen > 286 || ndist > _maxDistSym) throw new ZipFormatException("A dynamic deflate block declares too many codes.");
         Span<byte> cl = stackalloc byte[19];
         cl.Clear();
         for (int i = 0; i < ncode; i++) cl[ClOrder[i]] = (byte)GetBits(3);
@@ -350,7 +368,7 @@ internal sealed class Inflater
     {
         dst[at] = b;
         _win[_wpos] = b;
-        _wpos = (_wpos + 1) & WinMask;
+        _wpos = (_wpos + 1) & _winMask;
         _total++;
     }
 
@@ -362,7 +380,7 @@ internal sealed class Inflater
             if (_matchLen > 0)
             {
                 int n = Math.Min(_matchLen, dst.Length - w);
-                for (int i = 0; i < n; i++) Emit(dst, w + i, _win[(_wpos - _matchDist) & WinMask]);
+                for (int i = 0; i < n; i++) Emit(dst, w + i, _win[(_wpos - _matchDist) & _winMask]);
                 w += n; _matchLen -= n;
                 continue;
             }
@@ -371,10 +389,10 @@ internal sealed class Inflater
             if (sym == 256) { EndBlock(); return w; }
             sym -= 257;
             if (sym >= 29) throw new ZipFormatException("The deflate data has an invalid length code.");
-            int len = LenBase[sym] + GetBits(LenExtra[sym]);
+            int len = _d64 && sym == 28 ? 3 + GetBits(16) : LenBase[sym] + GetBits(LenExtra[sym]);
             int dsym = Decode(_dist);
-            if (dsym >= 30) throw new ZipFormatException("The deflate data has an invalid distance code.");
-            int dist = DistBase[dsym] + GetBits(DistExtra[dsym]);
+            if (dsym >= _maxDistSym) throw new ZipFormatException("The deflate data has an invalid distance code.");
+            int dist = _distBase[dsym] + GetBits(_distExtra[dsym]);
             if (dist > _total) throw new ZipFormatException("The deflate data has a distance that reaches before its start.");
             _matchLen = len; _matchDist = dist;
         }

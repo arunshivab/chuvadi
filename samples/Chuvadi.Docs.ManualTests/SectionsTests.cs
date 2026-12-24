@@ -370,7 +370,7 @@ public static class SectionsTests
                 ["header1.xml"] = ("rIdH", big, true),
                 ["footer1.xml"] = ("rIdH2", big, false),
             });
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var doc = Document.Load(path);
             AssertTrue(ReferenceEquals(doc.Sections[0].Header, doc.Sections[200].EvenPageHeader), "one object per part");
             var outPath = Path.Combine(outDir, "sections-shared-bomb-out.docx");

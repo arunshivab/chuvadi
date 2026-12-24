@@ -237,6 +237,12 @@ public sealed partial class ZipReader : IDisposable
         if (_options.DetectOverlappingEntries) CheckOverlap(cdStart);
     }
 
+    private static bool IsValidUtf8(ReadOnlySpan<byte> raw)
+    {
+        try { _ = new UTF8Encoding(false, true).GetCharCount(raw); return true; }
+        catch (ArgumentException) { return false; }
+    }
+
     private string DecodeLoose(ReadOnlySpan<byte> raw)
     {
         if (raw.IsEmpty) return string.Empty;
@@ -304,10 +310,12 @@ public sealed partial class ZipReader : IDisposable
             // name
             string name;
             bool utf8Name = (flags & ZipFormat.FlagUtf8) != 0;
-            if (utf8Name) name = utf8.GetString(rawName);
+            bool invalidName = false;
+            byte[] decodedNameBytes = rawName;
+            if (utf8Name) { name = utf8.GetString(rawName); invalidName = !IsValidUtf8(rawName); }
             else if (ZipFormat.TryGetExtra(extra, ZipFormat.ExtraUnicodePath, out var up) && up.Length >= 5 && up[0] == 1 &&
                      BinaryPrimitives.ReadUInt32LittleEndian(up.Slice(1)) == Crc32.Update(0, rawName))
-            { name = utf8.GetString(up.Slice(5)); utf8Name = true; }
+            { name = utf8.GetString(up.Slice(5)); decodedNameBytes = up.Slice(5).ToArray(); utf8Name = true; invalidName = !IsValidUtf8(up.Slice(5)); }
             else name = _nameEncoding.GetString(rawName);
 
             string comment = (flags & ZipFormat.FlagUtf8) != 0 ? utf8.GetString(rawComment) : _nameEncoding.GetString(rawComment);
@@ -338,17 +346,30 @@ public sealed partial class ZipReader : IDisposable
 
             // timestamp
             DateTimeOffset modified;
+            bool invalidTime = false;
             var local = ZipFormat.DosToLocal(ddate, dtime);
             if (ZipFormat.TryGetExtra(extra, ZipFormat.ExtraExtendedTimestamp, out var ts) && ts.Length >= 5 && (ts[0] & 1) != 0)
                 modified = DateTimeOffset.FromUnixTimeSeconds(BinaryPrimitives.ReadInt32LittleEndian(ts.Slice(1)));
             else
+            {
                 modified = new DateTimeOffset(local);
+                invalidTime = !ZipFormat.IsValidDos(ddate, dtime);
+            }
 
             int hostCode = versionMade >> 8;
             var host = hostCode switch { 0 => ZipHostSystem.Dos, 3 => ZipHostSystem.Unix, 10 => ZipHostSystem.Ntfs, 19 => ZipHostSystem.MacOs, _ => ZipHostSystem.Other };
             int? unixMode = (host == ZipHostSystem.Unix || host == ZipHostSystem.MacOs) ? (int)(extAttr >> 16) : null;
 
-            bool isDir = name.EndsWith('/') || name.EndsWith('\\');
+            // A Unix or macOS entry with a non-zero Unix file type is decided by that type alone (as 7-Zip does); the DOS directory bit counts only
+            // for DOS/NTFS hosts or a zero mode. When a file-typed entry is marked as a directory anyway, it is flagged, so nothing is silent.
+            bool dosDir = (extAttr & 0x10) != 0;
+            bool unixTyped = unixMode is int ut0 && (ut0 & 0xF000) != 0;
+            bool unixDir = unixTyped && (unixMode!.Value & 0xF000) == 0x4000;
+            bool slashName = name.EndsWith('/') || name.EndsWith('\\');
+            bool isDir = slashName || (unixTyped ? unixDir : dosDir);
+            // reported: a file-typed (regular or link) Unix entry that something else marks as a directory (the DOS directory bit or a trailing slash).
+            // A Unix directory without the DOS bit is ordinary and not reported.
+            bool attrConflict = unixTyped && (unixMode!.Value & 0xF000) is 0x8000 or 0xA000 && (dosDir || slashName);
 
             var info = new ZipEntryInfo
             {
@@ -377,6 +398,10 @@ public sealed partial class ZipReader : IDisposable
                 ExternalAttributes = extAttr,
                 UnixMode = unixMode,
                 IsUtf8Name = utf8Name,
+                HasInvalidName = invalidName,
+                DecodedNameBytes = decodedNameBytes,
+                AttributesDisagree = attrConflict,
+                HasInvalidTimestamp = invalidTime,
             };
 
             if (PathSafety.TryNormalize(name, out var norm, out _, out var err))
@@ -438,7 +463,7 @@ public sealed partial class ZipReader : IDisposable
             throw new ZipUnsupportedException(
                 (entry.Flags & ZipFormat.FlagStrongEncryption) != 0
                     ? $"Entry '{entry.Name}' uses strong (PKWARE) encryption, which is not supported."
-                    : $"Entry '{entry.Name}' uses compression method {entry.RawMethod}, which is not supported (Stored, Deflate and LZMA only).");
+                    : $"Entry '{entry.Name}' uses compression method {entry.RawMethod}, which is not supported (Stored, Deflate, Deflate64, BZip2 and LZMA only).");
 
         if (limits.MaxEntryBytes is long me && entry.Size > me)
             throw new ZipLimitExceededException(ZipLimit.EntryBytes, me, $"Entry '{entry.Name}' declares {entry.Size} bytes, exceeding the limit of {me}.", entry.Name);
@@ -534,6 +559,8 @@ public sealed partial class ZipReader : IDisposable
             }
 
             if (entry.RawMethod == 8) data = new DeflateStream(data, CompressionMode.Decompress);
+            else if (entry.RawMethod == ZipFormat.MethodDeflate64) data = new Compression.InflaterStream(data, deflate64: true);
+            else if (entry.RawMethod == ZipFormat.MethodBZip2) data = new BZip2DecoderStream(data, new BZip2ReaderOptions { Limits = ZipExtractionLimits.None, MaxStreams = 1 });
             else if (entry.RawMethod == ZipFormat.MethodLzma) data = OpenLzma(data, entry, limits);
             return new EntryReadStream(data, entry, this, aes, checkCrc, entry.Encryption == ZipEncryption.ZipCrypto);
         }

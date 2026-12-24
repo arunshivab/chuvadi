@@ -38,4 +38,11 @@
     <None Include="..\..\src\Chuvadi.Slides\Internal\Geometry\PresetShapes.g.cs" Link="PresetData\PresetShapes.g.cs.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- D-505: auditor 2's probe decks, unchanged (Probes/D505/SOURCE.md). -->
+  <ItemGroup>
+    <None Include="Probes\D505\*" Exclude="Probes\D505\SOURCE.md" CopyToOutputDirectory="PreserveNewest" />
+    <!-- rev3 (audit D-523): a LibreOffice-made .odp, unchanged (Probes/R3/SOURCE.md). -->
+    <None Include="Probes\R3\*" Exclude="Probes\R3\SOURCE.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

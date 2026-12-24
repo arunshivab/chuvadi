@@ -41,3 +41,55 @@ Frozen test data for the Chuvadi.Markup clean-room gate.
   Each changed writer output was proved: parsing the new and the 1.2.0 Markdown gives the same HTML under H-Spec and
   H-Default (one case, fuzz-1574 W-Alt, reviewed by hand: the definition text sits inside an unterminated HTML block
   in both). The gate configurations start from new MarkupLimits(), the 1.2 defaults (D-429, D-431).
+- D-509/D-513 refreeze (Markup 2.1.0): MarkdownWriter changes only (MK-05 text no longer starts GFM autolinks, MK-06
+  whitespace at emphasis edges, G2 one-line breaks, G7, G8 unused definitions kept and written first after raw HTML,
+  MK-11). 18,337 writer outputs changed; no other output, input or case changed. Each was proved against 9d6bafd under
+  H-Spec and H-Default: 16,881 give the same HTML as before, 1,335 now give the original document's HTML (bugs fixed,
+  R1 among them), 1 hashed output round-trips, and 0 outputs that were right before are wrong now. 120 outputs were
+  already wrong on 9d6bafd and differ now: the new Markdown keeps the original's text content exactly in 31 (the old
+  in none), is closer to it in 105, as close in 9, and further in 6 (fuzz-1819, fuzz-3453 x4, df-0523), each through
+  an older writer defect the change exposes (text in a region that re-reads as raw HTML; a table row written as a
+  list).
+- D-509 (G17) refreeze: PlainText.ToHtml's paragraph layout keeps every blank line (each one past the first between two
+  paragraphs, and each before the first or after the last, is a <br>) and every tab (in a white-space:pre span). 1,839
+  text/T-Paragraphs outputs changed; no other output changed. Each was proved against the outputs above: with every
+  <br> removed and each tab span unwrapped to the tab, old and new are identical (the two outputs over 64 KB, doc-0012
+  and doc-0024, were regenerated from 9d6bafd for the comparison).
+- D-516 guard refreeze (Markup 2.1.0): MarkdownWriter changes found by the no-silent-drop guard (GD): a '&' that starts
+  a character reference inside an autolink is written as &amp; (a bare GFM autolink holding &#35; read back as #); ':'
+  joins the escaped line starts and a vertical tab or form feed at a line start is written as a reference (a line such
+  as ":-" turned the paragraph above into a table and was lost); emphasis delimiters are chosen by CommonMark's flanking
+  rules ('*' where '_' can't open or close; FormattingNotExpressible when neither can); whitespace at emphasis edges is
+  written inside the delimiters as references (MK-06); raw HTML that would start an HTML block on a later paragraph line
+  is indented four spaces, a setext heading whose line starts one is written as ATX, and a paragraph whose first line
+  starts one is reported (ContentNotSerializable); an angle autolink whose body no longer reads as one (a control
+  character) is written as an inline link; and, for trees built in code, a line break right after another is written as
+  a reference, a code span right after another as escaped text, a strikethrough at the edge of another without a second
+  level, a bracket link inside a link as its text (each reported), and an indented code block a tight list can't hold as
+  fenced code. Two refreezes; 6,963 writer outputs and the writer-built-tree probe changed in all; no other output,
+  input or case changed. Each was proved against the outputs above (the D-509/D-513 refreeze) under H-Spec: 2,359 give
+  the same HTML as before, 4,570 now give the original document's HTML, 0 outputs that were right before are wrong now;
+  34 were already wrong and differ now, 29 closer to the original's HTML and 5 as close, none further. The probe's old
+  output read back as an HTML block (the hard break and image lost); the new one reads back as the built tree.
+- D-519 refreeze (Markup 2.1.0): MarkdownWriter writes an '@' after an email local part as it is, no longer as "\@"
+  (GFM finds an email address after escapes are processed, so the escape never stopped the link; TextReadsAsLink still
+  reports it). 7,159 writer outputs changed; no other output changed. Proved against the outputs above under H-Spec:
+  7,158 give the same HTML as before; the other (path-0027, frozen as a hash) now gives the original document's HTML
+  exactly. 0 outputs that were right before are wrong now.
+- D-520 refreeze (Markup 2.1.0): MarkdownWriter guard follow-ups: an emphasis run that would join the delimiter just
+  written (not an escaped one) uses the other character; a '!' is escaped when a node written without delimiters ends
+  just before a link; an ATX heading's trailing spaces and tabs are written as references; indented code after a block
+  quote in a tight container is fenced; adjacent strikethroughs are merged and reported. 70 writer outputs changed; no
+  other output changed. Proved against the outputs above under H-Spec: 69 give the same HTML as before, 1 now gives the
+  original document's HTML (fuzz-0112, W-Alt), 0 outputs that were right before are wrong now.
+- D-521 data (Markup 2.1.0, revision 11): the gate takes the patch-15 bundle's data changes (BRIEF patch 15): the five
+  cases holding GFM footnotes (ext-0023, ext-0024, ext-0025, doc-0027, doc-0028) lose every output taken with footnotes
+  on (135 outputs; their P-CM, text and P-CM writer outputs stay frozen), to be frozen from revision 11 once Arun has
+  ruled on rule-5 cases R5-0035 to R5-0049; the set "audit" (aud-0001 to aud-0025) is added as the bundle holds it,
+  with the warn/ and warnh/ checks (GateCore gains them, as the bundle's GateCore). 10,448 cases, 353,559 outputs, the
+  bundle's counts. Revision 11 passes every frozen output; no output changed.
+- D-580 refreeze (Markup 2.1.0 r4, Auditor-2's r2 check M-01): MarkdownWriter writes one space between a code fence and
+  an info string that starts with the fence character (the info's tildes had joined a tilde fence, so the info lost them
+  and the code gained the closing fence). 2 writer outputs changed (fuzz-3126 and fuzz-3978, writer/P-GFM/W-Alt); no
+  other output changed. Proved against the outputs above under H-Spec: both now give the original document's HTML
+  exactly; 0 outputs that were right before are wrong now.

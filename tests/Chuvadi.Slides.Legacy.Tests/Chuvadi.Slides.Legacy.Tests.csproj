@@ -24,4 +24,9 @@
     <ProjectReference Include="..\..\src\Chuvadi.Slides.Legacy\Chuvadi.Slides.Legacy.csproj" />
   </ItemGroup>
 
+  <!-- D-505: auditor 2's probe decks, unchanged (Probes/D505/SOURCE.md). -->
+  <ItemGroup>
+    <None Include="Probes\D505\*" Exclude="Probes\D505\SOURCE.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

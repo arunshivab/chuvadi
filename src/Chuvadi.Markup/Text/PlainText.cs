@@ -73,16 +73,39 @@ namespace Chuvadi.Markup.Text
 
         /// <summary>Converts plain text to HTML.</summary>
         public static string ToHtml(string text, TextToHtmlOptions? options = null, CancellationToken cancellationToken = default)
+            => ToHtmlCore(text, options, null, cancellationToken);
+
+        /// <summary>
+        /// Converts plain text to HTML, and says what the HTML approximates: <see cref="MarkupWarningCode.NestingLimitReached"/>
+        /// when quote levels pass <c>MaxNestingDepth / 2</c> (the extra <c>&gt;</c> markers are kept as text), and
+        /// <see cref="MarkupWarningCode.NullCharacterReplaced"/> for each U+0000, which HTML can't carry. The text is
+        /// exactly what <see cref="ToHtml"/> returns; warning spans index into <paramref name="text"/>.
+        /// </summary>
+        public static MarkupTextResult ToHtmlDetailed(string text, TextToHtmlOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            var warnings = new MarkupWarningCollector();
+            string html = ToHtmlCore(text, options, warnings, cancellationToken);
+            return new MarkupTextResult(html, warnings.ToList());
+        }
+
+        private static string ToHtmlCore(string text, TextToHtmlOptions? options, MarkupWarningCollector? warnings, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(text);
             options ??= new TextToHtmlOptions();
             options.Limits.Validate();
             Guard.InputLength(text.Length, options.Limits);
             var poll = new CancellationPoll(cancellationToken);
+            string original = text;
+            if (warnings is not null)
+            {
+                // D-513 (item 4): HTML can't carry U+0000; each one is written as U+FFFD, and reported
+                int first = original.IndexOf('\0');
+                if (first >= 0) warnings.Report(MarkupWarningCode.NullCharacterReplaced, new SourceSpan(first, 1), original.AsSpan().Count('\0'));
+            }
             text = text.Replace("\r\n", "\n").Replace('\r', '\n');
             if (text.EndsWith('\n')) text = text.Substring(0, text.Length - 1);
 
-            var lines = SplitLines(text, options, ref poll);
+            var lines = SplitLines(text, options, ref poll, warnings, original);
             var o = new OutputSink(options.Limits.MaxOutputChars, text.Length + 256);
             bool pre = options.Layout != TextLayout.Paragraphs;
             string tag = options.Layout == TextLayout.Preformatted ? "pre" : "div";
@@ -105,6 +128,9 @@ namespace Chuvadi.Markup.Text
                 o.Write(" style=\"tab-size: " + Math.Max(1, options.TabSize) + "\"");
             }
             o.Write('>');
+            // D-516 guard: an HTML parser drops a line feed right after <pre>, so a text that starts with one needs a
+            // second (what HTML serializers write)
+            if (options.Layout == TextLayout.Preformatted && text.Length > 0 && text[0] == '\n') o.Write('\n');
 
             int depth = 0;
             int i = 0;
@@ -142,9 +168,11 @@ namespace Chuvadi.Markup.Text
             return o.ToString();
         }
 
-        private static List<Line> SplitLines(string text, TextToHtmlOptions options, ref CancellationPoll poll)
+        private static List<Line> SplitLines(string text, TextToHtmlOptions options, ref CancellationPoll poll, MarkupWarningCollector? warnings, string original)
         {
             var result = new List<Line>();
+            int maxDepth = Math.Max(1, options.Limits.MaxNestingDepth / 2);
+            int originalLineStart = 0;
             foreach (var raw in text.Split('\n'))
             {
                 poll.Tick();
@@ -153,13 +181,22 @@ namespace Chuvadi.Markup.Text
                 if (options.QuoteLevels || options.FormatFlowed)
                 {
                     int k = 0;
+                    int kAtMax = -1;
                     while (k < line.Length && line[k] == '>')
                     {
                         depth++;
                         k++;
                         if (!options.FormatFlowed && k < line.Length && line[k] == ' ' && k + 1 < line.Length && line[k + 1] == '>') k++;
+                        if (depth == maxDepth) kAtMax = k;
                     }
                     if (!options.QuoteLevels && !options.FormatFlowed) { depth = 0; k = 0; }
+                    // D-509 (G3): past the depth limit the extra markers stay in the line as text, so no character is lost.
+                    if (options.QuoteLevels && depth > maxDepth)
+                    {
+                        k = kAtMax;
+                        depth = maxDepth;
+                        warnings?.Report(MarkupWarningCode.NestingLimitReached, new SourceSpan(originalLineStart, LineLength(original, originalLineStart)));
+                    }
                     line = line.Substring(k);
                     if (depth > 0 && line.StartsWith(' ')) line = line.Substring(1);
                     else if (depth == 0 && options.FormatFlowed && line.StartsWith(' ')) line = line.Substring(1); // space-stuffing
@@ -176,10 +213,26 @@ namespace Chuvadi.Markup.Text
                     if (options.DelSp) line = line.Substring(0, line.Length - 1);
                 }
                 if (options.ExpandTabs && line.IndexOf('\t') >= 0) line = ExpandTabs(line, Math.Max(1, options.TabSize));
-                depth = Math.Min(depth, Math.Max(1, options.Limits.MaxNestingDepth / 2));
                 result.Add(new Line(depth, line, flowed));
+                originalLineStart = NextLineStart(original, originalLineStart);
             }
             return result;
+        }
+
+        /// <summary>The length of the line starting at <paramref name="start"/> in the caller's text, without its line ending.</summary>
+        private static int LineLength(string s, int start)
+        {
+            int i = start;
+            while (i < s.Length && s[i] != '\n' && s[i] != '\r') i++;
+            return i - start;
+        }
+
+        /// <summary>Where the next line starts in the caller's text (LF, CR or CR LF end a line).</summary>
+        private static int NextLineStart(string s, int start)
+        {
+            int i = start + LineLength(s, start);
+            if (i < s.Length && s[i] == '\r' && i + 1 < s.Length && s[i + 1] == '\n') return i + 2;
+            return i < s.Length ? i + 1 : i;
         }
 
         private static string ExpandTabs(string s, int size)
@@ -203,77 +256,88 @@ namespace Chuvadi.Markup.Text
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Paragraph layout: lines separated by one blank line form paragraphs. D-509 (G17): no blank line is lost; each one
+        /// past the first between two paragraphs, and each before the first or after the last, is written as <c>&lt;br&gt;</c>.
+        /// </summary>
         private static void WriteParagraphs(OutputSink o, string block, TextToHtmlOptions options)
         {
-            var paras = block.Split("\n\n");
-            foreach (var p in paras)
+            var lines = block.Split('\n');
+            int i = 0;
+            bool any = false;
+            while (i < lines.Length)
             {
-                string t = p.Trim('\n');
-                if (t.Length == 0) continue;
-                o.Write("<p>");
-                var lines = t.Split('\n');
-                for (int i = 0; i < lines.Length; i++)
+                int blanks = 0;
+                while (i < lines.Length && lines[i].Length == 0) { blanks++; i++; }
+                if (i == lines.Length)
                 {
-                    if (i > 0) o.Write("<br>");
-                    WriteText(o, KeepSpaces(lines[i]), options, nbspAlreadyMarked: true);
+                    for (int k = 0; k < blanks; k++) o.Write("<br>");
+                    break;
+                }
+                int extra = any ? blanks - 1 : blanks;
+                for (int k = 0; k < extra; k++) o.Write("<br>");
+                o.Write("<p>");
+                bool firstLine = true;
+                while (i < lines.Length && lines[i].Length > 0)
+                {
+                    if (!firstLine) o.Write("<br>");
+                    WriteText(o, lines[i], options, keepSpaces: true);
+                    firstLine = false;
+                    i++;
                 }
                 o.Write("</p>");
+                any = true;
             }
         }
 
-        private const char NbspMarker = '';
-
-        /// <summary>Marks runs of spaces (and leading spaces) so they survive HTML whitespace collapsing.</summary>
-        private static string KeepSpaces(string line)
-        {
-            if (line.IndexOf("  ", StringComparison.Ordinal) < 0 && !line.StartsWith(' ')) return line;
-            var sb = new StringBuilder(line.Length);
-            for (int i = 0; i < line.Length; i++)
-            {
-                char c = line[i];
-                bool keep = c == ' ' && (i == 0 || line[i - 1] == ' ' || line[i - 1] == NbspMarker);
-                sb.Append(keep ? NbspMarker : c);
-            }
-            return sb.ToString();
-        }
-
-        private static void WriteText(OutputSink o, string text, TextToHtmlOptions options, bool nbspAlreadyMarked = false)
+        private static void WriteText(OutputSink o, string text, TextToHtmlOptions options, bool keepSpaces = false)
         {
             int pos = 0;
             if (options.Autolink)
             {
                 foreach (var (start, length, href) in FindLinks(text))
                 {
-                    if (start > pos) Escape(o, text.AsSpan(pos, start - pos), nbspAlreadyMarked);
+                    if (start > pos) Escape(o, text, pos, start, keepSpaces);
                     WriteLink(o, href, text.Substring(start, length), options);
                     pos = start + length;
                 }
             }
-            if (pos < text.Length) Escape(o, text.AsSpan(pos), nbspAlreadyMarked);
+            if (pos < text.Length) Escape(o, text, pos, text.Length, keepSpaces);
         }
 
-        private static void Escape(OutputSink o, ReadOnlySpan<char> s, bool nbsp)
+        /// <summary>
+        /// Escapes <paramref name="text"/>[<paramref name="from"/>..<paramref name="to"/>). With <paramref name="keepSpaces"/>
+        /// (paragraph layout), a space at the start of the line or right after another space is written as
+        /// <c>&amp;nbsp;</c> so HTML does not collapse it. Every other character is written as it is (D-509, G1: no
+        /// character of the input stands in for anything else).
+        /// </summary>
+        private static void Escape(OutputSink o, string text, int from, int to, bool keepSpaces)
         {
-            int start = 0;
-            for (int i = 0; i < s.Length; i++)
+            int start = from;
+            for (int i = from; i < to; i++)
             {
-                string? rep = s[i] switch
+                char c = text[i];
+                string? rep = c switch
                 {
                     '&' => "&amp;",
                     '<' => "&lt;",
                     '>' => "&gt;",
                     '"' => "&quot;",
-                    '\0' => "�",
-                    NbspMarker when nbsp => "&nbsp;",
+                    '\0' => "\uFFFD",
+                    ' ' when keepSpaces && (i == 0 || text[i - 1] == ' ') => "&nbsp;",
+                    // D-509 (G17): HTML collapses a tab in a paragraph; keep the tab itself, rendered where it stands
+                    '\t' when keepSpaces => "<span style=\"white-space:pre\">\t</span>",
                     _ => null,
                 };
                 if (rep is null) continue;
-                if (i > start) o.Write(s.Slice(start, i - start));
+                if (i > start) o.Write(text.AsSpan(start, i - start));
                 o.Write(rep);
                 start = i + 1;
             }
-            if (start < s.Length) o.Write(s.Slice(start));
+            if (start < to) o.Write(text.AsSpan(start, to - start));
         }
+
+        private static void Escape(OutputSink o, string text, bool keepSpaces) => Escape(o, text, 0, text.Length, keepSpaces);
 
         private static void WriteLink(OutputSink o, string href, string text, TextToHtmlOptions options)
         {
@@ -315,7 +379,7 @@ namespace Chuvadi.Markup.Text
                     o.Write('>');
                     break;
             }
-            Escape(o, text, true);
+            Escape(o, text, false);
             o.Write("</a>");
         }
 

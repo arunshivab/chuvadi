@@ -190,7 +190,7 @@ public static class OdtEncryptionTests
         Check("Q-ODT1 limits: PBKDF2 iterations over MaxSpinCount, Argon2id memory and passes over their limits, all before any work", () =>
         {
             var spin = Encrypt(Plain(), new Spec { Cipher = Cipher.Aes256Cbc, StartKey = StartKey.Sha256, Sum = Sum.Sha256, Iterations = 600_000, FakeIterations = true });
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var ex = Catch(() => Document.LoadOdt(new MemoryStream(spin), Password));
             AssertTrue(ex is DocxSecurityLimitException { Limit: DocxLimit.SpinCount, Actual: 600_000, Allowed: 500_000 }, "spin count: " + ex?.Message);
             AssertTrue(sw.ElapsedMilliseconds < 2000, "refused before deriving: " + sw.ElapsedMilliseconds + " ms");

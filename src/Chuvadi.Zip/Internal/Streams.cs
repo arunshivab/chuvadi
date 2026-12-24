@@ -247,18 +247,40 @@ internal sealed class EntryReadStream : Stream
                     $"Entry '{_entry.Name}' decompresses to more data than its declared size of {declared} bytes.", _entry.Name);
             _owner.Charge(n, _entry);
             if (_checkCrc) _crc = Crc32.Update(_crc, buffer.Slice(0, n));
+            if (_count == declared)
+            {
+                // The last byte was just produced. Check the end of the data and the CRC now, in this very Read, so a caller that
+                // reads exactly the declared size and stops still learns that the entry is damaged (1.2.0).
+                int extra;
+                try { extra = _src.Read(_probe); }
+                catch (InvalidDataException ex)
+                {
+                    throw new ZipIntegrityException($"Entry '{_entry.Name}' contains corrupt compressed data: {ex.Message}", _entry.Name);
+                }
+                if (extra > 0)
+                    throw new ZipIntegrityException(
+                        $"Entry '{_entry.Name}' decompresses to more data than its declared size of {declared} bytes.", _entry.Name);
+                Complete();
+            }
             return n;
         }
 
         if (_count != declared)
             throw new ZipIntegrityException(
                 $"Entry '{_entry.Name}' ended after {_count} bytes but declares {declared}.", _entry.Name);
+        Complete();
+        return 0;
+    }
+
+    private readonly byte[] _probe = new byte[1];
+
+    private void Complete()
+    {
         _aes?.Finish();
         if (_checkCrc && _crc != _entry.Crc32)
             throw new ZipIntegrityException(
                 $"CRC-32 mismatch for entry '{_entry.Name}' (stored 0x{_entry.Crc32:X8}, computed 0x{_crc:X8}).", _entry.Name);
         _done = true;
-        return 0;
     }
 
     public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)

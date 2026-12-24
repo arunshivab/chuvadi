@@ -39,6 +39,8 @@ internal sealed class LegacyMessageValues
 {
     public string? Subject { get; init; }
     public string? MessageClass { get; init; }
+    /// <summary>attMessageClass as stored, before [MS-OXTNEF] 2.3.3.4's mapping.</summary>
+    public string? StoredMessageClass { get; init; }
     public MapiAddress? From { get; init; }
     public DateTimeOffset? SentTime { get; init; }
     public DateTimeOffset? ReceivedTime { get; init; }
@@ -70,8 +72,38 @@ internal abstract class MessageSource
     public virtual IReadOnlyList<MapiTnefAttribute>? TnefAttributes => null;
     public virtual ushort? TnefKey => null;
     public virtual bool HasTrailingData => false;
+    /// <summary>TNEF: the offset of the first byte after the last complete attribute, when there is one.</summary>
+    public virtual long? TrailingDataOffset => null;
     /// <summary>The storage path of this message inside the file ("/" for the top message).</summary>
     public abstract string Path { get; }
+    /// <summary>.msg: the header's recipient and attachment fields.</summary>
+    public virtual Msg.MsgHeaderValues? Header => null;
+    /// <summary>.msg: headers plus entries with non-zero reserved bytes (D-518, Q1).</summary>
+    public virtual int? NonZeroReservedCount => null;
+    /// <summary>.msg: every entry of the message's own storage.</summary>
+    public virtual IReadOnlyList<MapiStorageEntry>? StorageEntries(CancellationToken cancellationToken) => null;
+    /// <summary>What the container read but has no slot for, or read with a loss (D-505). Filled while opening.</summary>
+    public List<MapiWarning> Warnings { get; } = new();
+}
+
+/// <summary>Checks shared by both containers (D-505).</summary>
+internal static class BagChecks
+{
+    /// <summary>M5: a property id that appears more than once in one object.</summary>
+    public static void Duplicates(MapiPropertyBag bag, string path, List<MapiWarning> warnings)
+    {
+        var seen = new Dictionary<ushort, List<MapiPropertyType>>();
+        foreach (var p in bag)
+        {
+            if (!seen.TryGetValue(p.Id, out var types))
+                seen[p.Id] = types = new List<MapiPropertyType>();
+            types.Add(p.Type);
+        }
+        foreach (var kv in seen)
+            if (kv.Value.Count > 1)
+                warnings.Add(new MapiWarning(MapiWarningCode.DuplicateProperty, path, null,
+                    $"Property id 0x{kv.Key:X4} appears {kv.Value.Count} times (types {string.Join(", ", kv.Value.ConvertAll(t => "0x" + ((ushort)t).ToString("X4")))}); typed members use the first, and every one is in the property bag."));
+    }
 }
 
 /// <summary>A container's view of one attachment.</summary>

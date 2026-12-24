@@ -39,6 +39,7 @@ internal static class RecurrenceEngine
     {
         int interval = rule.Interval;
         long k = notBefore is DateTime nb && rule.Count is null ? FirstPeriod(rule, start, nb) : 0;
+        DateTime? lastYielded = null;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -48,7 +49,13 @@ internal static class RecurrenceEngine
             if (set is null || outOfRange) yield break; // budget exhausted, or the period reaches past year 9999
             if (rule.BySetPos.Count > 0) set = SetPos(set, rule.BySetPos);
             foreach (DateTime d in set)
-                if (d >= start) yield return d;
+            {
+                if (d < start) continue;
+                // SKIP=FORWARD can move a date into the next period, where the same date may come again: once only.
+                if (lastYielded is DateTime ly && d <= ly) continue;
+                if (rule.SkipMode != RecurrenceSkip.Omit) lastYielded = d;
+                yield return d;
+            }
             // A rule whose periods keep coming out empty (BYMONTH=2;BYMONTHDAY=30) is stopped by the budget, or at year 9999.
             k++;
         }
@@ -189,9 +196,9 @@ internal static class RecurrenceEngine
                 bool dayRules = r.ByWeekNo.Count > 0 || r.ByYearDay.Count > 0 || r.ByMonthDay.Count > 0 || r.ByDay.Count > 0;
                 if (!dayRules)
                 {
-                    if (r.ByMonth.Count == 0) Add(days, y, start.Month, start.Day);
-                    else foreach (int m in Sorted(r.ByMonth)) Add(days, y, m, start.Day);
-                    return days;
+                    if (r.ByMonth.Count == 0) Add(days, y, start.Month, start.Day, r.SkipMode);
+                    else foreach (int m in Sorted(r.ByMonth)) Add(days, y, m, start.Day, r.SkipMode);
+                    return Tidy(days, r);
                 }
                 DateTime first, last;
                 if (r.ByWeekNo.Count > 0)
@@ -226,6 +233,16 @@ internal static class RecurrenceEngine
                     }
                     days.Add(d);
                 }
+                if (r.SkipMode != RecurrenceSkip.Omit && r.ByMonthDay.Count > 0 && r.ByWeekNo.Count == 0 && r.ByYearDay.Count == 0)
+                {
+                    // BYMONTHDAY values that do not exist in a month: moved by SKIP, then limited by BYDAY (RFC 7529 §4.1 order).
+                    IEnumerable<int> months = r.ByMonth.Count > 0 ? Sorted(r.ByMonth) : AllMonths;
+                    foreach (int m in months)
+                        foreach (int v in r.ByMonthDay)
+                            if (Moved(y, m, v, r.SkipMode) is DateTime md && (r.ByDay.Count == 0 || HasWeekday(r.ByDay, md.DayOfWeek)))
+                                days.Add(md);
+                    return Tidy(days, r);
+                }
                 return days;
             }
             case RecurrenceFrequency.Monthly:
@@ -233,10 +250,21 @@ internal static class RecurrenceEngine
                 if (r.ByMonth.Count > 0 && !Has(r.ByMonth, period.Month)) return days;
                 if (r.ByMonthDay.Count == 0 && r.ByDay.Count == 0)
                 {
-                    Add(days, period.Year, period.Month, start.Day);
-                    return days;
+                    Add(days, period.Year, period.Month, start.Day, r.SkipMode);
+                    return Tidy(days, r);
                 }
                 int dim = DateTime.DaysInMonth(period.Year, period.Month);
+                if (r.SkipMode != RecurrenceSkip.Omit && r.ByMonthDay.Count > 0)
+                {
+                    // BYMONTHDAY first, a day that does not exist moved by SKIP, then BYDAY limits (RFC 7529 §4.1 order).
+                    foreach (int v in r.ByMonthDay)
+                    {
+                        int day = v > 0 ? v : dim + 1 + v;
+                        DateTime? d = day >= 1 && day <= dim ? new DateTime(period.Year, period.Month, day) : Moved(period.Year, period.Month, v, r.SkipMode);
+                        if (d is DateTime dd && (r.ByDay.Count == 0 || HasWeekday(r.ByDay, dd.DayOfWeek))) days.Add(dd);
+                    }
+                    return Tidy(days, r);
+                }
                 for (int i = 1; i <= dim; i++)
                 {
                     var d = new DateTime(period.Year, period.Month, i);
@@ -280,9 +308,41 @@ internal static class RecurrenceEngine
         return (jan1 - ws).Days >= 4 ? ws.AddDays(7) : ws;
     }
 
-    private static void Add(List<DateTime> days, int y, int m, int d)
+    private static readonly int[] AllMonths = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+
+    /// <summary>Day <paramref name="d"/> of a month; when it does not exist, moved by SKIP or left out (OMIT).</summary>
+    private static void Add(List<DateTime> days, int y, int m, int d, RecurrenceSkip skip)
     {
         if (d <= DateTime.DaysInMonth(y, m)) days.Add(new DateTime(y, m, d));
+        else if (Moved(y, m, d, skip) is DateTime md) days.Add(md);
+    }
+
+    /// <summary>
+    /// Where SKIP puts BYMONTHDAY value <paramref name="v"/> of a month in which it does not exist (RFC 7529 §4.1), or
+    /// null when it exists, SKIP is OMIT, or the date is outside the representable range. BACKWARD: the previous valid
+    /// day (the month's last day; for a negative value, the last day of the month before). FORWARD: the next valid day
+    /// (the 1st of the next month; for a negative value, the 1st of this month).
+    /// </summary>
+    private static DateTime? Moved(int y, int m, int v, RecurrenceSkip skip)
+    {
+        if (skip == RecurrenceSkip.Omit) return null;
+        int dim = DateTime.DaysInMonth(y, m);
+        int day = v > 0 ? v : dim + 1 + v;
+        if (day >= 1 && day <= dim) return null;
+        try
+        {
+            var first = new DateTime(y, m, 1);
+            if (v > 0) return skip == RecurrenceSkip.Backward ? new DateTime(y, m, dim) : first.AddMonths(1);
+            return skip == RecurrenceSkip.Backward ? first.AddDays(-1) : first;
+        }
+        catch (ArgumentOutOfRangeException) { return null; }
+    }
+
+    /// <summary>With SKIP moving dates, two candidates can be the same day: sorted, each day once (RFC 5545 §3.8.5.3 set).</summary>
+    private static List<DateTime> Tidy(List<DateTime> days, RecurrenceRule r)
+    {
+        if (r.SkipMode == RecurrenceSkip.Omit || days.Count < 2) return days;
+        return new List<DateTime>(new SortedSet<DateTime>(days));
     }
 
     private static IEnumerable<int> Sorted(IReadOnlyList<int> v) => new SortedSet<int>(v);

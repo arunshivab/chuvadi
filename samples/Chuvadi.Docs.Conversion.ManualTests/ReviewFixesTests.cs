@@ -39,7 +39,7 @@ public static class ReviewFixesTests
         Check("table budgets: empty rows skipped, cell budget, 63-column cap for Markdown", () =>
         {
             var html = "<table><tr><td colspan=63>x</td></tr>" + string.Concat(Enumerable.Repeat("<tr>", 100_000)) + "</table>";
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var r = HtmlConversion.ImportDetailed(html);
             AssertTrue(r.Document.Blocks.OfType<DocTable>().Single().Rows.Count == 1 && sw.ElapsedMilliseconds < 10000, $"rows {r.Document.Blocks.OfType<DocTable>().Single().Rows.Count}, {sw.ElapsedMilliseconds} ms");
             var md = "|" + string.Concat(Enumerable.Repeat(" h |", 1000)) + "\n|" + string.Concat(Enumerable.Repeat("---|", 1000)) + "\n" + string.Concat(Enumerable.Repeat("x\n", 5000));
@@ -212,7 +212,7 @@ public static class ReviewFixesTests
         {
             var sb = new System.Text.StringBuilder();
             for (int i = 0; i < 20000; i++) sb.Append("<p id=\"").Append(new string('a', 40)).Append(i).Append("\">x</p>");
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var many = HtmlConversion.Import(sb.ToString());
             AssertTrue(sw.ElapsedMilliseconds < 8000 && many.GetBookmarks().Select(b => b.Name).Distinct().Count() == 20000, sw.ElapsedMilliseconds + " ms");
             sw.Restart();

@@ -21,7 +21,7 @@ public class DocsSecurityTests
         byte[] file = ms.ToArray();
 
         long before = GC.GetTotalAllocatedBytes(true);
-        Stopwatch sw = Stopwatch.StartNew();
+        CpuWatch sw = CpuWatch.StartNew();
         LayoutLimitExceededException ex = Assert.Throws<LayoutLimitExceededException>(() => DocsLayout.Open(file, null, DocsImportTests.Options()));
         long allocated = GC.GetTotalAllocatedBytes(true) - before;
         Assert.Contains(ex.LimitName, new[] { "DocxElements", "DocxCompressionRatio" });

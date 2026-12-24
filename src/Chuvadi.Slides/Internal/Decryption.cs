@@ -118,7 +118,7 @@ internal static class Decryption
         ulong declared = BinaryPrimitives.ReadUInt64LittleEndian(package);
         long available = package.Length - 8;
         if (declared > (ulong)available)
-            throw ctx.Malformed($"The EncryptedPackage declares {declared} bytes but holds {available}.", "EncryptedPackage");
+            throw ctx.Malformed($"The EncryptedPackage declares {declared} {Plural.Noun((long)Math.Min(declared, 2UL), "byte", "bytes")} but holds {available}.", "EncryptedPackage");
         if (ctx.Options.MaxInputBytes is long max && (long)declared > max)
             throw ctx.Limit(SlidesLimit.InputBytes, (long)declared, max, "EncryptedPackage");
     }

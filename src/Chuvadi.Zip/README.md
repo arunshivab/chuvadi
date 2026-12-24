@@ -10,6 +10,7 @@ Pure-BCL zip library for .NET 10. No NuGet dependencies, no temporary files, no 
 - **Zip-slip protection**, symlink policy, link-escape checks on extraction
 - **Zip-bomb limits** (entry count, entry/total size, compression ratio per entry and in total, depth, name length, central-directory size) enforced on the bytes actually produced, with documented exceptions
 - **LZMA** (zip method 14) read, and a public `LzmaDecoderStream` for raw LZMA (since 1.1.0)
+- **LZMA2** (`Lzma2DecoderStream`), **Deflate64** (zip method 9) and **bzip2** (zip method 12, plus `BZip2Reader` / `BZip2DecoderStream` for `.bz2` files) read, our own managed decoders under the same limits (since 1.2.0)
 - **Gzip** (`GzipReader`, `GzipDecoderStream`) and **`.tar.gz`**: our own reader; every member's CRC-32 and size checked, truncation reported, header fields, member count and output capped, with the `Untrusted` limits by default (since 1.1.0)
 - **Tar** (`TarArchiveReader`): forward-only list, read and extract of V7, ustar, GNU and pax, with checksums verified and the same path protection; `.tar.gz` and `.tgz` open the same way (since 1.1.0)
 - Lying-header, overlapping-entry and local/central name-mismatch detection

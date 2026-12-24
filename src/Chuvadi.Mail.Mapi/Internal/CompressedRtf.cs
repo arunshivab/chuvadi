@@ -27,7 +27,7 @@ internal static class CompressedRtf
     private static readonly uint[] CrcTable = BuildCrcTable();
 
     /// <summary>Decompresses <paramref name="input"/> (the whole PidTagRtfCompressed value) and returns the RTF bytes.</summary>
-    public static byte[] Decompress(ReadOnlySpan<byte> input, MapiReaderOptions options, string? storagePath, CancellationToken cancellationToken)
+    public static byte[] Decompress(ReadOnlySpan<byte> input, MapiReaderOptions options, string? storagePath, CancellationToken cancellationToken, System.Collections.Generic.List<MapiWarning>? warnings = null)
     {
         if (input.Length < HeaderSize)
             throw new MapiFormatException($"The compressed RTF is {input.Length} bytes, shorter than its 16-byte header.", storagePath);
@@ -50,7 +50,11 @@ internal static class CompressedRtf
             throw new MapiLimitExceededException(MapiLimit.RtfDecompressedBytes, Array.MaxLength, rawSize,
                 $"The compressed RTF declares {rawSize} bytes of RTF, more than one array can hold.", storagePath);
 
-        // Bytes after COMPSIZE + 4 are not part of the value (the stream may be longer than the value); ignored.
+        // Bytes after COMPSIZE + 4 are not part of the value (the stream may be longer than the value); not read, and
+        // reported (D-505, R1).
+        if ((long)compSize + 4 < input.Length)
+            warnings?.Add(new MapiWarning(MapiWarningCode.CompressedRtfTrailingBytes, storagePath, (long)compSize + 4,
+                $"{input.Length - (compSize + 4L)} byte(s) follow the {compSize + 4L} bytes COMPSIZE declares; they are not part of the RTF."));
         ReadOnlySpan<byte> data = input.Slice(HeaderSize, (int)compSize - (HeaderSize - 4));
 
         if (compType == TypeUncompressed)

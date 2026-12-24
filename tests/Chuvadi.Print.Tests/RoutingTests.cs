@@ -274,9 +274,11 @@ public class PrintRouterTests
     public void Unreachable_ipp_printer_is_a_skip_reason_not_a_crash()
     {
         // Closed (a connection is refused at once), and no fake in this test run is given it meanwhile.
+        // The time limit is far above the refusal's own time (Windows retries a refused loopback connection for about
+        // 2 s), so a loaded machine still sees "could not reach", not a timeout.
         using ReservedPort closed = LoopbackPorts.ReserveClosedTcpPort();
         int port = closed.Port;
-        using PrintRouter router = IppRoutes.CreateRouter("ipp://127.0.0.1:" + port + "/ipp/print", new IppClientOptions { Timeout = TimeSpan.FromSeconds(5) });
+        using PrintRouter router = IppRoutes.CreateRouter("ipp://127.0.0.1:" + port + "/ipp/print", new IppClientOptions { Timeout = TimeSpan.FromSeconds(30) });
         PrintRouteResult result = router.Print(Job(new MemoryAuditSink()).WithFontsEmbedded());
         Assert.Equal(PrintJobStatus.Failed, result.Result.Status);
         Assert.Contains("Could not reach the printer", result.Result.Error);
@@ -556,7 +558,8 @@ public class IppPinningTests
                 try { socket = _listener.AcceptSocket(); }
                 catch (SocketException) { return; }
                 catch (ObjectDisposedException) { return; }
-                ThreadPool.QueueUserWorkItem(_ => Handle(socket));
+                // Its own thread, not the thread pool: a full parallel test run can keep the pool busy past the client's time limit.
+                new Thread(() => Handle(socket)) { IsBackground = true }.Start();
             }
         }
 
@@ -620,25 +623,25 @@ public class IppPinningTests
         using var printer = new TlsIppPrinter(cert);
 
         // Without a pin a self-signed certificate is refused, as before.
-        using (var plain = new IppClient(printer.Uri, new IppClientOptions { Timeout = TimeSpan.FromSeconds(10) }))
+        using (var plain = new IppClient(printer.Uri, new IppClientOptions { Timeout = TimeSpan.FromSeconds(30) }))
             Assert.Throws<IppException>(() => plain.GetPrinterAttributes());
 
         // The printer's own fingerprint, in colon format and lower case: trusted (although issued for another name).
         string pin = IppCertificates.Fingerprint(cert).ToLowerInvariant();
         Assert.Equal(95, pin.Length);
-        var pinned = new IppClientOptions { Timeout = TimeSpan.FromSeconds(10) };
+        var pinned = new IppClientOptions { Timeout = TimeSpan.FromSeconds(30) };
         pinned.PinnedCertificates.Add(pin);
         using (var client = new IppClient(printer.Uri, pinned))
             Assert.Equal("Chuvadi Fake IPP", new IppPrinterCapabilities(client.GetPrinterAttributes().Group(IppTag.PrinterAttributes)!).PrinterName);
 
         // A different pin: refused.
-        var wrong = new IppClientOptions { Timeout = TimeSpan.FromSeconds(10) };
+        var wrong = new IppClientOptions { Timeout = TimeSpan.FromSeconds(30) };
         wrong.PinnedCertificates.Add(Fingerprint(other));
         using (var client = new IppClient(printer.Uri, wrong))
             Assert.Throws<IppException>(() => client.GetPrinterAttributes());
 
         // AcceptAnyServerCertificate still wins over the list.
-        var any = new IppClientOptions { Timeout = TimeSpan.FromSeconds(10), AcceptAnyServerCertificate = true };
+        var any = new IppClientOptions { Timeout = TimeSpan.FromSeconds(30), AcceptAnyServerCertificate = true };
         any.PinnedCertificates.Add(Fingerprint(other));
         using (var client = new IppClient(printer.Uri, any))
             client.GetPrinterAttributes();
@@ -649,7 +652,7 @@ public class IppPinningTests
     {
         using X509Certificate2 cert = SelfSigned("chuvadi-test-printer");
         using var printer = new TlsIppPrinter(cert);
-        using X509Certificate2 presented = IppCertificates.GetServerCertificate(printer.Uri, TimeSpan.FromSeconds(10));
+        using X509Certificate2 presented = IppCertificates.GetServerCertificate(printer.Uri, TimeSpan.FromSeconds(30));
         Assert.Equal(Fingerprint(cert), Fingerprint(presented));
         Assert.True(IppCertificates.Matches(presented, Fingerprint(cert)));
         Assert.Throws<ArgumentException>(() => IppCertificates.GetServerCertificate("ipp://localhost:" + printer.Port + "/ipp/print"));

@@ -37,6 +37,13 @@ public class FuzzTests
             .BeginAttachment()
             .AttachmentProps(Prop.Int32(0x3705, 5), Prop.Object(0x3701, IidMessage, inner))
             .ToArray();
+        // D-505: non-zero padding, an unreadable old-style date, a mapped old-style class, duplicates, trailing bytes.
+        var dirty = Prop.Binary(0x3FFE, new byte[] { 1, 2, 3 });
+        dirty.PadFill = 0xAB;
+        byte[] badDate = Dtr(new DateTime(2026, 1, 2, 3, 4, 5));
+        badDate[2] = 13;
+        yield return new TnefBuilder().MessageString(TnefBuilder.MessageClass, "IPM.Microsoft Mail.Note").Message(TnefBuilder.DateSent, badDate)
+            .MessageProps(dirty, Prop.Int32(0x0017, 1), Prop.Int32(0x0017, 2)).Raw(new byte[] { 1, 2, 3 }).ToArray();
     }
 
     [Fact]
@@ -70,6 +77,14 @@ public class FuzzTests
         // D-437, R1: 8-bit strings stored with their own NUL, the entry giving the stream's size.
         yield return new MsgBuilder().Stream(0x001A, 0x001E, Encoding.Latin1.GetBytes("IPM.Note\0"), declaredSize: 9)
                                      .Stream(0x0E04, 0x001E, Encoding.Latin1.GetBytes("To\0"), declaredSize: 3).ToArray();
+        // D-505: an unreferenced stream, an object storage property, dirty reserved bytes, a duplicate, a wrong count.
+        var d = new MsgBuilder().Unicode(0x0037, "s").Int32(0x0017, 1).Int32(0x0017, 2)
+            .Fixed(0x0E07, 0x0003, new byte[] { 1, 0, 0, 0, 9, 9, 9, 9 }).Fixed(0x6789, 0x000D, BitConverter.GetBytes(0xFFFFFFFFu));
+        d.ExtraNodes.Add(MsgBuilder.Node("Olk10SideProps_0001", new byte[] { 1, 2, 3, 4 }));
+        d.ExtraNodes.Add(MsgBuilder.Storage("__substg1.0_6789000D",
+            new List<Chuvadi.Internal.Crypto.CfbContainer.Node> { MsgBuilder.Node("Contents", new byte[] { 5, 6 }) }));
+        d.PatchHeader = h => { h[0] = 1; h[16] = 4; };
+        yield return d.ToArray();
     }
 
     [Fact]
@@ -108,6 +123,9 @@ public class FuzzTests
             Encoding.Latin1.GetBytes("{\\rtf1\\ansi\\ansicpg1251\\fromhtml1\\deff0{\\fonttbl{\\f0 A;}{\\f1\\fcharset128 B;}{\\f2\\cpg950 C;}}"
                 + "{\\*\\htmltag64 <p>}\\htmlrtf {\\f1 \\'82\\'a0}\\htmlrtf0 \\uc2\\u8364\\'80\\'80{\\*\\mhtmltag x}\\bin3 abc\\par\\tab\\~\\_\\-\\{\\}\\\\\\plain\\f2 \\'a4\\'40{\\*\\htmltag72 </p>}}"),
             Encoding.Latin1.GetBytes("{\\rtf1\\ansi\\fromtext \\deff0{\\fonttbl{\\f0\\fcharset204 A;}}\\pard\\plain Line\\'e0\\par\\line x\\tab y\\u-3?{\\pict 0102}\\lquote\\emdash}"),
+            // D-505: fields, text destinations, joiners, breaks, a charset without a code page, a truncated end.
+            Encoding.Latin1.GetBytes("{\\rtf1\\fromtext {\\fonttbl{\\f1\\fcharset2 S;}}{\\field{\\*\\fldinst {HYPERLINK \"x\\\\y\" \\u8364?}}{\\fldrslt r}}"
+                + "{\\header h}{\\*\\annotation a}{\\*\\shppict{\\pict 00}}{\\object{\\*\\objdata 01}}a\\zwj b\\zwnj\\rtlmark\\page\\cell\\f1 \\'61\\bin2 zz{\\u-10179?"),
         };
         // Both readings for every input, so the HTML path also sees "\fromtext" files and the reverse.
         int n = 0;
@@ -115,7 +133,7 @@ public class FuzzTests
         {
             var o = new MapiReaderOptions();
             RtfDeencapsulator.Detect(data, o, null, default);
-            RtfDeencapsulator.Extract(data, (n++ & 1) == 0, o, null, default);
+            RtfDeencapsulator.Extract(data, (n++ & 1) == 0, o, null, default, new List<MapiWarning>());
         });
     }
 
@@ -130,6 +148,15 @@ public class FuzzTests
         _ = m.Subject; _ = m.From?.ToString(); _ = m.Recipients.Count;
         foreach (var p in m.Properties) { p.GetValue(); p.GetRawElements(); }
         m.GetTextBody(); m.GetHtmlBody(); m.GetRtfBody(); m.GetHtmlFromRtf(); m.GetTextFromRtf();
+        // D-505: the warnings paths and the listings of what the model has no slot for.
+        foreach (var w in m.Warnings) _ = w.ToString();
+        m.GetRtfBody(out _); m.GetHtmlFromRtf(out _); m.GetTextFromRtf(out _);
+        _ = m.TrailingDataOffset; _ = m.StoredRecipientCount; _ = m.NonZeroReservedCount;
+        if (m.GetStorageEntries() is { } entries)
+            foreach (var e in entries) if (!e.IsStorage) e.ReadAllBytes();
+        foreach (var p in m.Properties)
+            if (p.GetObjectStorageEntries() is { } objects)
+                foreach (var e in objects) if (!e.IsStorage) e.ReadAllBytes();
         foreach (var r in m.Recipients) foreach (var p in r.Properties) p.GetValue();
         foreach (var a in m.Attachments)
         {
@@ -162,6 +189,7 @@ public class FuzzTests
             defaultCases = 1;
             baseSeed = replay;
         }
+        // wall-clock: fuzz time budget
         while (seconds > 0 ? clock.Elapsed.TotalSeconds < seconds : cases < defaultCases)
         {
             int seed = baseSeed + cases++;

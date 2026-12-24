@@ -266,3 +266,147 @@ coordinator uses them from D-198 on. Where the coordinator's number was not list
 - Spec: GFM 0.29 "Autolinks (extension)", valid domain; silent on a domain that starts with a period or a hyphen, and on escapes inside it.
 - Frozen behaviour: a domain may not start with a period; single-label and hyphen-only hosts link after http://, https:// and ftp://; a backslash before "_" right after the scheme ends the domain ("http://-\\_" links "http://-\\").
 - Rules: R-MD-0251, R-MD-0252
+
+## Footnotes (D-509, MK-04): open, for Arun's ruling
+
+The three footnote examples (GFM extensions "Footnotes", "When a footnote is used multiple times, we insert multiple
+backrefs.", "Footnote reference labels are href escaped"; cases ext-0023 to ext-0025) decide the syntax, the HTML,
+numbering by first reference, back links and id escaping, and the code matches all three (29 / 29). Everything below
+they do not decide. Each case gives the input, what the code does now, why, and the alternative. Nothing here is
+frozen yet: the outputs of ext-0023 to ext-0025, doc-0027 and doc-0028 with footnotes on are frozen after the ruling.
+Outputs are with MarkdownOptions.Gfm() and default HTML options (the full HTML is in experiment E-0035).
+
+### R5-0035
+- Status: open, proposed as built (D-509)
+- Question: a footnote definition inside a block quote or a list item.
+- Cases: "t[^a]\n\n> [^a]: in a quote\n" and "t[^a]\n\n- [^a]: in an item\n": the definition is a FootnoteDefinition inside the quote or item; the footnote is rendered in the section; the quote renders as "<blockquote>\n</blockquote>" and the item as "<li>\n</li>".
+- Spec: silent (the examples have definitions at the top level only).
+- Choice and why: a definition may stand in any container, like every other block, and stays in the tree where it was written (as the BRIEF asks); the renderer leaves every definition out of the main flow, so an otherwise empty container renders empty. This keeps one rule for where blocks may start.
+- Alternative: accept a definition only at the top level, so "> [^a]: x" would be a block quote holding a paragraph "[^a]: x" (and no footnote).
+- Rules: R-MD-0297
+
+### R5-0036
+- Status: open, proposed as built (D-509)
+- Question: a reference inside a definition, including a definition that refers to itself.
+- Cases: "t[^a]\n\n[^a]: see [^b]\n\n[^b]: bee\n": a is 1, b is 2, b's reference sits inside a's item. "t[^a]\n\n[^a]: me [^a]\n": the inner reference gets id "fnref-a-2" and the footnote gets two back links (1 and 1-2). "t\n\n[^a]: see [^b]\n\n[^b]: bee\n": no reference in the document, so neither is used (UnusedFootnoteDefinition x2).
+- Spec: silent.
+- Choice and why: references are counted in the order the HTML is written (the document, then each used definition in number order), so every number, id and back link agrees with the page; a footnote is used only when a chain of references reaches it from the document.
+- Alternative: ignore references inside definitions (render them as text, or as links without numbers or back links).
+- Rules: R-MD-0304
+
+### R5-0037
+- Status: open, proposed as built (D-509)
+- Question: a reference inside link text or an image description.
+- Cases: "[see [^a]](/u)\n\n[^a]: x\n" renders "<p>[see <sup ...>1</sup>](/u)</p>": the reference forms and the link does not. "![see [^a]](/i.png)\n\n[^a]: x\n" renders the image with alt "see [^a]"; the footnote is not used (UnusedFootnoteDefinition x1).
+- Spec: silent. CommonMark "Links": links may not contain other links, and when a link forms the "[" openers before it become inactive; an image description may contain links.
+- Choice and why: a reference is a link, so it follows the same rule (and the HTML never nests <a> in <a>); inside an image description it is alt text (see R5-0048).
+- Alternative: let the outer link form and drop the inner reference to text.
+- Rules: R-MD-0306
+
+### R5-0038
+- Status: open, proposed as built (D-509)
+- Question: rendering a subtree rather than the whole document: is there a footnotes section?
+- Cases: rendering only the first paragraph of "t[^a] u\n\n[^a]: x\n" gives "<p>t<sup ...>1</sup> u</p>" with no section; rendering the FootnoteDefinition node itself gives "<p>x</p>".
+- Spec: silent.
+- Choice and why: only a MarkdownDocument has a section, so a page assembled from pieces does not get one section per piece; references in a subtree keep their numbers from the whole document, so they still match the document's section. Only a whole document reports UnusedFootnoteDefinition.
+- Alternative: give every rendered subtree a section for the footnotes it references.
+- Rules: R-MD-0299
+
+### R5-0039
+- Status: open, proposed as built (D-509)
+- Question: data-sourcepos on the footnote elements.
+- Cases: "t[^a] u\n\n[^a]: x\n" with SourcePositions: "<li id=\"fn-a\" data-sourcepos=\"3:1-3:7\">" and "<p data-sourcepos=\"3:7-3:7\">x ..."; <section>, <ol> and <sup> carry none.
+- Spec: silent.
+- Choice and why: data-sourcepos is written on blocks only (as everywhere else in this renderer); the list item stands for the definition block. The section and its list come from no source text, and references are inlines.
+- Alternative: no data-sourcepos anywhere in the section.
+- Rules: R-MD-0300
+
+### R5-0040
+- Status: open, proposed as built (D-509)
+- Question: label case and whitespace.
+- Cases: "[^A] and [^a]\n\n[^a]: x\n": both are references to footnote 1, with ids "fnref-a" and "fnref-a-2". "[^a  b] and [^a b]\n\n[^a b]: x\n": both use the id "fn-a%20b".
+- Spec: silent; the BRIEF says labels match through LinkReferenceDefinition.NormalizeLabel (case-folded, whitespace collapsed).
+- Choice and why: ids come from the definition's label as written (percent-encoded, as example 25 shows), so every reference to one footnote shares one id base whatever case or spacing it was written in.
+- Alternative: build ids from the normalized label (lower case, single spaces), or from each reference's own text.
+- Rules: R-MD-0301
+
+### R5-0041
+- Status: open, proposed as built (D-509)
+- Question: a definition with nothing after the colon.
+- Cases: "t[^a]\n\n[^a]:\n" renders "<li id=\"fn-a\">\n<a href=\"#fnref-a\" ...>↩</a>\n</li>". "t[^a]\n\n[^a]:\n\n    later\n": "later" (after a blank line) is the definition's paragraph.
+- Spec: example 23 shows "[^codeblock-note]:" with its content on the next, indented line; it does not show an empty definition or a blank line before the content.
+- Choice and why: the definition is a container whose content is indented 4 columns, and blank lines stay inside it (as inside a list item with content); an empty definition still exists, so its references link to something.
+- Alternative: an empty definition followed by a blank line ends there (as a list item that starts empty does), or is not a definition at all.
+- Rules: R-MD-0302
+
+### R5-0042
+- Status: open, proposed as built (D-509)
+- Question: a definition that interrupts a paragraph, and a paragraph line right after a definition (lazy continuation).
+- Cases: "para\n[^a]: x\n\nt[^a]\n": "[^a]: x" ends the paragraph "para" and starts the definition. "t[^a]\n\n[^a]: first\nlazy line\n": "lazy line" continues the footnote's paragraph. Also "[^a]: x\n[b]: /b\n": "[b]: /b" is a lazy line of the footnote's paragraph, so it is footnote text, not a link reference definition.
+- Spec: silent; CommonMark "Link reference definitions": a link reference definition cannot interrupt a paragraph; "Paragraph continuation text" (lazy lines) applies to paragraphs inside containers.
+- Choice and why: a "[^label]:" line is distinctive, and lists of definitions at the end of a document often mix footnotes and links; letting it interrupt a paragraph keeps "[a]: /u" followed by "[^b]: x" working. Lazy continuation follows CommonMark for every container. The cost is the last case: a link definition written right after a footnote, without a blank line, becomes footnote text.
+- Alternative: a footnote definition cannot interrupt a paragraph, like a link reference definition (so "[^b]: x" right after "[a]: /u" would be paragraph text); or a line that is itself a definition is never a lazy line.
+- Rules: R-MD-0303
+
+### R5-0043
+- Status: open, proposed as built (D-509)
+- Question: the numbering when a definition comes before its first reference.
+- Cases: "[^b]: bee\n\n[^a]: ay\n\nt[^a] u[^b]\n": a is 1 and b is 2; the section lists a, then b.
+- Spec: example 23 numbers by first reference, but all its definitions come after their references.
+- Choice and why: numbering by first reference wherever the definitions are; the reader meets numbers in order.
+- Alternative: number by definition order.
+- Rules: R-MD-0298
+
+### R5-0044
+- Status: open, proposed as built (D-509)
+- Question: footnotes inside table cells.
+- Cases: "| a | b |\n|---|---|\n| x[^a] | y |\n\n[^a]: note\n": the cell renders "<td>x<sup ...>1</sup></td>"; the section follows the table.
+- Spec: silent.
+- Choice and why: a reference is an inline, and cells hold inlines like paragraphs; a definition cannot stand in a cell, because a cell holds no blocks.
+- Alternative: no references inside cells.
+- Rules: R-MD-0305
+
+### R5-0045
+- Status: open, proposed as built (D-509)
+- Question: a reference followed by a link tail, and "![^label]" followed by an image tail.
+- Cases: "[^a](/u) and [^a][b]\n\n[^a]: x\n[b]: /b\n": both are references, followed by the text "(/u)" and "[b]". "![^a](/i.png)\n\n[^a]: x\n": "!" then the reference, then "(/i.png)" as text.
+- Spec: example 23 has "text![^1]" (a "!" then a reference) with no tail; nothing else.
+- Choice and why: when the label matches a footnote, the reference is tried first, as example 23 requires after "!"; one order everywhere is simpler to predict than one that depends on what follows.
+- Alternative: try the link or image tail first, so "[^a](/u)" is a link with text "^a" and "![^a](/i.png)" an image.
+- Rules: R-MD-0293
+
+### R5-0046
+- Status: open, proposed as built (D-509)
+- Question: what happens to a second definition of a label.
+- Cases: "t[^a]\n\n[^a]: x\n\n[^a]: y\n": footnote 1 is "x"; "y" is not rendered; DuplicateFootnoteDefinition x1 (aud-0013); no UnusedFootnoteDefinition for it.
+- Spec: the BRIEF decides that the first wins and the later one reports DuplicateFootnoteDefinition.
+- Choice and why: the later definition stays in the tree (it is a block where it was written), and it counts against the definition budget, because it is a node that was made; it is not reported as unused as well, since the parser already said why it is not used.
+- Alternative: report UnusedFootnoteDefinition for it too; or keep it out of the budget.
+- Rules: R-MD-0292
+
+### R5-0047
+- Status: open, proposed as built (D-509)
+- Question: a "[^...]:" line that cannot start a footnote definition.
+- Cases: "[^]: x\n" (blank label) renders "<p>[^]: x</p>". With MaxLinkReferenceDefinitions 1, "t[^a] [^b]\n\n[^a]: one\n\n[^b]: two\n" keeps "[^b]: two" as paragraph text (LinkDefinitionLimitReached x1) and "[^b]" as text. With MaxNestingDepth 2, "t[^a]\n\n> [^a]: deep\n" keeps "[^a]: deep" as a paragraph in the quote (NestingLimitReached x1) and "t[^a]" as text.
+- Spec: the BRIEF says a "[^label]:" line starts a footnote definition, never a link reference definition.
+- Choice and why: such a line is never a link reference definition either (with footnotes off, CommonMark makes "[^]: x" one); it stays text, so a limit never turns a footnote into a link.
+- Alternative: let "[^]: x" be a link reference definition (label "^") when it is not a footnote.
+- Rules: R-MD-0287
+
+### R5-0048
+- Status: open, proposed as built (D-509)
+- Question: a reference in plain text: image alt text and heading ids.
+- Cases: "![see [^a]](/i.png)\n\n[^a]: x\n": alt "see [^a]". "## Intro[^a]\n\n[^a]: x\n" with HeadingIds: the id is made from "Intro[^a]", so "introa" (the label, not the number).
+- Spec: silent.
+- Choice and why: plain text shows the reference as it was written, "[^label]"; a reference that only appears in alt text has nothing to link back to, so it is not a use.
+- Alternative: write the footnote's number in alt text (and count the use).
+- Rules: R-MD-0295
+
+### R5-0049
+- Status: open, proposed as built (D-509)
+- Question: a FootnoteReference with no definition, which only a tree built in code can have.
+- Cases: a document built in code holding a paragraph with FootnoteReference("x") renders "<p>[^x]</p>".
+- Spec: silent (the parser never makes one).
+- Choice and why: writing the reference as its text loses nothing and links nowhere broken.
+- Alternative: render a numbered reference with a dangling link.
+- Rules: R-MD-0307

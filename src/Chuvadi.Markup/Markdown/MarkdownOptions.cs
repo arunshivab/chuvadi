@@ -28,6 +28,20 @@ namespace Chuvadi.Markup.Markdown
         /// <summary>GFM extended autolinks (bare <c>www.</c>, <c>http(s)://</c>, <c>ftp://</c> and email addresses). Default true.</summary>
         public bool Autolinks { get; set; } = true;
 
+        /// <summary>
+        /// GFM footnotes (<c>[^label]</c> references and <c>[^label]:</c> definitions). Default true. When off, a
+        /// <c>[^label]:</c> line is an ordinary link reference definition (CommonMark) and the document reports
+        /// <see cref="MarkupWarningCode.FootnoteNotSupported"/>.
+        /// </summary>
+        public bool Footnotes { get; set; } = true;
+
+        /// <summary>
+        /// YAML-style front matter: when the text starts with a line <c>---</c>, everything up to the next line that is
+        /// <c>---</c> or <c>...</c> is kept byte for byte in <see cref="MarkdownDocument.FrontMatter"/> and not parsed as
+        /// Markdown. Not part of CommonMark or GFM. Default false.
+        /// </summary>
+        public bool FrontMatter { get; set; }
+
         /// <summary>Resource limits. Default <see cref="MarkupLimits.Strict"/>, safe for untrusted input (D-429); set <c>new MarkupLimits()</c> for the larger trusted-input limits.</summary>
         public MarkupLimits Limits { get; set; } = MarkupLimits.Strict();
 
@@ -38,9 +52,10 @@ namespace Chuvadi.Markup.Markdown
             TaskLists = false,
             Strikethrough = false,
             Autolinks = false,
+            Footnotes = false,
         };
 
-        /// <summary>CommonMark plus the GFM extensions (tables, task lists, strikethrough, autolinks). Same as <c>new MarkdownOptions()</c>.</summary>
+        /// <summary>CommonMark plus the GFM extensions (tables, task lists, strikethrough, autolinks, footnotes). Same as <c>new MarkdownOptions()</c>.</summary>
         public static MarkdownOptions Gfm() => new MarkdownOptions();
 
         /// <summary>Returns a copy (limits are cloned too).</summary>

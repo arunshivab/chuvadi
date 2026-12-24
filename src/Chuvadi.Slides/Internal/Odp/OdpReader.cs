@@ -101,7 +101,48 @@ internal sealed class OdpDeck
             }
         }
 
-        return new Presentation(SlidesFormat.Odp, size, 1, slides, Properties(), ActiveContent(), Ctx.Warnings, Images, false);
+        IReadOnlyList<CustomShow> shows = Shows(pres);
+        var fonts = new List<EmbeddedFont>();
+        Fonts(styles?.Root, fonts);
+        Fonts(content.Root, fonts);
+
+        return new Presentation(SlidesFormat.Odp, size, 1, slides, Properties(), ActiveContent(), Ctx.Warnings, Images, false) { EmbeddedFonts = fonts, CustomShows = shows };
+    }
+
+    private readonly HashSet<string> _fontParts = new(StringComparer.Ordinal);
+
+    /// <summary>Fonts stored in the package: style:font-face with svg:font-face-src/svg:font-face-uri pointing into it
+    /// (an address outside the package is reported, never fetched).</summary>
+    private void Fonts(XElement? root, List<EmbeddedFont> into)
+    {
+        XElement? decls = root?.Element(Odf.Office + "font-face-decls");
+        if (decls is null) return;
+        foreach (XElement f in decls.Elements(Odf.Style + "font-face"))
+        {
+            string family = (Odf.A(f, Odf.Svg, "font-family") ?? Odf.A(f, Odf.Style, "name") ?? "").Trim('\'', '"');
+            bool bold = Odf.A(f, Odf.Svg, "font-weight") is "bold" or "600" or "700" or "800" or "900";
+            bool italic = Odf.A(f, Odf.Svg, "font-style") is "italic" or "oblique";
+            EmbeddedFontStyle style = bold ? (italic ? EmbeddedFontStyle.BoldItalic : EmbeddedFontStyle.Bold) : italic ? EmbeddedFontStyle.Italic : EmbeddedFontStyle.Regular;
+            foreach (XElement uri in f.Elements(Odf.Svg + "font-face-src").Elements(Odf.Svg + "font-face-uri"))
+            {
+                string? href = Odf.A(uri, Odf.XLink, "href");
+                if (href is null || href.Length == 0) continue;
+                if (href.Contains(':', StringComparison.Ordinal) || href.StartsWith('/'))
+                {
+                    External.Add(new ExternalReference(ExternalReferenceKind.Other, href, "content.xml"));
+                    continue;
+                }
+                string part = href.StartsWith("./", StringComparison.Ordinal) ? href[2..] : href;
+                if (!Zip.Contains(part))
+                {
+                    Ctx.Warn(SlidesWarningCode.MissingPart, "An embedded font's file is missing from the package.", null, part);
+                    continue;
+                }
+                if (!_fontParts.Add(part)) continue;
+                string? format = uri.Element(Odf.Svg + "font-face-format") is XElement ff ? Odf.A(ff, Odf.Svg, "string") : null;
+                into.Add(new EmbeddedFont(Images, part, family, style, format, Math.Max(0, Zip.LengthOf(part))));
+            }
+        }
     }
 
     /// <summary>ODF 1.3 Part 2 §4.8: a file entry with manifest:encryption-data is encrypted; such files are refused.</summary>
@@ -157,6 +198,13 @@ internal sealed class OdpDeck
         var chains = new[] { pageStyle, masterStyle };
         bool hidden = OdfStyles.Prop(chains, "drawing-page-properties", Odf.Presentation, "visibility") == "hidden"
             || Odf.A(page, Odf.Presentation, "visibility") == "hidden";
+        // D-505: a transition or an automatic timing on the page is not in the model.
+        if (OdfStyles.Prop(chains, "drawing-page-properties", Odf.Presentation, "transition-type") is not null
+            || OdfStyles.Prop(chains, "drawing-page-properties", Odf.Presentation, "transition-style") is string ts && ts != "none"
+            || OdfStyles.Prop(chains, "drawing-page-properties", Odf.Smil, "type") is not null
+            || OdfStyles.Prop(chains, "drawing-page-properties", Odf.Presentation, "duration") is not null)
+            Ctx.WarnOnce(SlidesWarningFeatures.Transition, SlidesWarningCode.ContentNotDrawn,
+                "Slide transitions and timings are not part of the model.", null, null);
 
         int shapeCount = 0;
         int Count() => ++shapeCount;
@@ -170,6 +218,7 @@ internal sealed class OdpDeck
             if (!_mastersRead.Add(master)) Ctx.CountElements(MasterElements(master), "styles.xml");
             var mr = new OdpShapeReader(this, StyleScope.Styles, ShapeOrigin.Master, ctx, Count);
             shapes.AddRange(mr.ReadChildren(master, masterPage: true));
+            mr.FlushMissingFills();
         }
         var sr = new OdpShapeReader(this, StyleScope.Content, ShapeOrigin.Slide, ctx, Count);
         shapes.AddRange(sr.ReadChildren(page, masterPage: false));
@@ -190,21 +239,13 @@ internal sealed class OdpDeck
         }
 
         var comments = new List<SlideComment>();
-        foreach (XElement a in page.Elements(Odf.Office + "annotation"))
-        {
-            var text = new System.Text.StringBuilder();
-            foreach (XElement p in a.Elements(Odf.Text + "p"))
-            {
-                if (text.Length > 0) text.Append('\n');
-                text.Append(sr.PlainText(p));
-            }
-            Ctx.CountText(text.Length, "content.xml");
-            string? date = a.Element(Odf.Dc + "date")?.Value;
-            DateTimeOffset? created = date is not null && DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset d) ? d : null;
-            long? x = Odf.Length(a, Odf.Svg, "x"), y = Odf.Length(a, Odf.Svg, "y");
-            comments.Add(new SlideComment(a.Element(Odf.Dc + "creator")?.Value, null, created, text.ToString(),
-                x is long xv && y is long yv ? new EmuPoint(xv, yv) : null, false, Array.Empty<SlideComment>()));
-        }
+        // ODF's office:annotation, and LibreOffice's officeooo:annotation (http://openoffice.org/2009/office), which it
+        // writes for slide comments with the same children (dc:creator, dc:date, text:p; svg:x, svg:y): rev3, audit F-1.
+        foreach (XElement a in page.Elements())
+            if (a.Name == Odf.Office + "annotation" || a.Name == Odf.OfficeOoo + "annotation")
+                comments.Add(sr.Comment(a));
+        comments.AddRange(sr.InlineComments);
+        sr.FlushMissingFills();
 
         return new Slide(index, index + 1, hidden, Odf.A(page, Odf.Draw, "name"), masterName, bg, shapes, notes, comments, "content.xml");
     }
@@ -259,9 +300,55 @@ internal sealed class OdpDeck
         DateTimeOffset? D(XName n) => T(n) is string s && DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset d) ? d : null;
         var keywords = new List<string>();
         foreach (XElement k in m.Elements(Odf.Meta + "keyword")) keywords.Add(k.Value);
+        // 1.2.0: ODF 1.3 Part 3 §4.3.2 and §4.3.3, as stored. ODF has no category, company or manager.
+        var custom = new List<CustomProperty>();
+        foreach (XElement u in m.Elements(Odf.Meta + "user-defined"))
+        {
+            if (!CustomProps.Room(custom, Ctx, "meta.xml")) break;
+            custom.Add(CustomProps.FromOdf(u, Odf.Meta, Ctx, "meta.xml"));
+        }
         return new PresentationProperties(T(Odf.Dc + "title"), T(Odf.Dc + "subject"), T(Odf.Meta + "initial-creator") ?? T(Odf.Dc + "creator"),
             keywords.Count == 0 ? null : string.Join(", ", keywords), T(Odf.Dc + "description"), T(Odf.Dc + "creator"),
-            D(Odf.Meta + "creation-date"), D(Odf.Dc + "date"));
+            D(Odf.Meta + "creation-date"), D(Odf.Dc + "date"))
+        {
+            Language = T(Odf.Dc + "language"),
+            LastPrinted = D(Odf.Meta + "print-date"),
+            Revision = T(Odf.Meta + "editing-cycles"),
+            Application = T(Odf.Meta + "generator"),
+            Template = (string?)m.Element(Odf.Meta + "template")?.Attribute(Odf.XLink + "href"),
+            Custom = custom,
+        };
+    }
+
+    /// <summary>
+    /// 1.2.0: custom shows (ODF 1.3 Part 3 §10.9.3.8 presentation:show; §19.408 presentation:pages is a
+    /// list of draw:name values separated by U+002C, played in that order, repeats allowed). A name that is not a page is
+    /// reported and left out. ODF 1.3 has no sections.
+    /// </summary>
+    private IReadOnlyList<CustomShow> Shows(XElement pres)
+    {
+        var shows = new List<CustomShow>();
+        foreach (XElement settings in pres.Elements(Odf.Presentation + "settings"))
+            foreach (XElement show in settings.Elements(Odf.Presentation + "show"))
+            {
+                if (Ctx.Options.MaxCustomShows is int max && shows.Count >= max)
+                {
+                    Ctx.WarnOnce(SlidesWarningFeatures.CustomShow, SlidesWarningCode.ContentNotDrawn,
+                        $"More than {max} {Plural.Noun(max, "custom show", "custom shows")}; the rest are not kept (SlidesReadOptions.MaxCustomShows).", null, "content.xml", "limit");
+                    return shows;
+                }
+                var idx = new List<int>();
+                string pages = Odf.A(show, Odf.Presentation, "pages") ?? "";
+                if (pages.Length > 0)
+                    foreach (string name in pages.Split(','))
+                    {
+                        if (PageIndex.TryGetValue(name, out int i)) idx.Add(i);
+                        else Ctx.WarnOnce(SlidesWarningFeatures.CustomShow, SlidesWarningCode.UnresolvedReference,
+                            "A custom show names a page that is not in the presentation; it is left out of the show.", null, "content.xml", name);
+                    }
+                shows.Add(new CustomShow(Odf.A(show, Odf.Presentation, "name") ?? "", null, idx));
+            }
+        return shows;
     }
 
     private ActiveContentReport ActiveContent()

@@ -117,7 +117,7 @@ internal static class LoadBenchmarkTest
                 sheet.Hyperlinks.Add(new Hyperlink($"A{i}", target: $"https://example.com/item/{i}"));
             }
             Collect();
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var ms = new MemoryStream();
             wb.SaveTo(ms);
             sw.Stop();

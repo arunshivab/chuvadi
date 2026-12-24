@@ -104,7 +104,7 @@ internal sealed class TnefBuilder
         return b;
     }
     private static int Pad(int n) => (4 - (n & 3)) & 3;
-    internal static byte[] Padded(byte[] v) => v.Concat(new byte[Pad(v.Length)]).ToArray();
+    internal static byte[] Padded(byte[] v, byte fill = 0) => v.Concat(Enumerable.Repeat(fill, Pad(v.Length))).ToArray();
 
     /// <summary>One encapsulated property ([MS-OXTNEF] 2.1.3.4).</summary>
     internal sealed class Prop
@@ -112,6 +112,8 @@ internal sealed class TnefBuilder
         public ushort Id; public ushort Type; public Guid? Set; public uint? Lid; public string? Name;
         public byte[][] Values = Array.Empty<byte[]>(); public bool Fixed; public bool Multi;
         public uint? SizeOverride;
+        /// <summary>The byte padding is filled with (the spec's writers use zero).</summary>
+        public byte PadFill;
 
         public byte[] Encode()
         {
@@ -136,7 +138,7 @@ internal sealed class TnefBuilder
             else
             {
                 ms.Write(U32((uint)Values.Length));
-                foreach (var v in Values) { ms.Write(U32(SizeOverride ?? (uint)v.Length)); ms.Write(Padded(v)); }
+                foreach (var v in Values) { ms.Write(U32(SizeOverride ?? (uint)v.Length)); ms.Write(Padded(v, PadFill)); }
             }
             return ms.ToArray();
         }

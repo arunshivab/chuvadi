@@ -51,7 +51,8 @@ public sealed class MapiAttachment
         if (Kind == MapiAttachmentKind.ByReference)
             ReferencePath = BagValues.String(p, PropIds.AttachLongPathname, ct) ?? BagValues.String(p, PropIds.AttachPathname, ct);
 
-        FileNameWarnings = FileNameChecks.Check(FileName, ShortFileName, MimeType);
+        StoredMethod = method;
+        FileNameWarnings = FileNameChecks.Check(FileName, ShortFileName, MimeType, DisplayName);
     }
 
     // With no PidTagAttachMethod (legacy TNEF): the stored data and attAttachRendData decide ([MS-OXTNEF] 2.1.3.3.15).
@@ -70,6 +71,8 @@ public sealed class MapiAttachment
     /// <summary>PidTagAttachFilename (the 8.3 name), exactly as stored.</summary>
     public string? ShortFileName { get; }
     public string? DisplayName { get; }
+    /// <summary>PidTagAttachMethod as stored (for <see cref="MapiWarningCode.TypedValueOutOfRange"/>).</summary>
+    internal int? StoredMethod { get; }
     public string? Extension { get; }
     /// <summary>PidTagAttachMimeTag, exactly as stored (never guessed from the name or the data).</summary>
     public string? MimeType { get; }

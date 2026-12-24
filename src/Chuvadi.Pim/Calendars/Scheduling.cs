@@ -13,8 +13,18 @@ public enum SchedulingMethod
     Cancel,
     /// <summary>REPLY: an attendee's answer, sent to the organiser.</summary>
     Reply,
-    /// <summary>Any other METHOD (PUBLISH, ADD, COUNTER, DECLINECOUNTER, REFRESH, X- methods): shown, not acted on.</summary>
+    /// <summary>Any other METHOD (an X- method, or one this library does not know): shown, not acted on.</summary>
     Other,
+    /// <summary>PUBLISH: the organiser posts an event; no replies are expected (RFC 5546 §3.2.1). New in 0.3.0; 0.2.0 read it as Other.</summary>
+    Publish,
+    /// <summary>ADD: the organiser adds instances to an existing recurring event (§3.2.4). New in 0.3.0.</summary>
+    Add,
+    /// <summary>REFRESH: an attendee asks the organiser for the latest version (§3.2.6). New in 0.3.0.</summary>
+    Refresh,
+    /// <summary>COUNTER: an attendee proposes a change, such as a new time; see <see cref="SchedulingItem.Proposal"/> (§3.2.7). New in 0.3.0.</summary>
+    Counter,
+    /// <summary>DECLINECOUNTER: the organiser turns down an attendee's COUNTER (§3.2.8). New in 0.3.0.</summary>
+    DeclineCounter,
 }
 
 /// <summary>How a scheduling item compares with the version the app already holds (RFC 5546 §2.1.5).</summary>
@@ -75,13 +85,7 @@ public sealed class SchedulingMessage
     {
         if (calendar is null) throw new ArgumentNullException(nameof(calendar));
         if (calendar.Method is not string text) return null;
-        SchedulingMethod method = text.Trim().ToUpperInvariant() switch
-        {
-            "REQUEST" => SchedulingMethod.Request,
-            "CANCEL" => SchedulingMethod.Cancel,
-            "REPLY" => SchedulingMethod.Reply,
-            _ => SchedulingMethod.Other,
-        };
+        SchedulingMethod method = MethodOf(text);
         var problems = new List<PimWarning>();
         void Problem(int line, string message) => problems.Add(new PimWarning(PimWarningCode.SchedulingProblem, line, message));
 
@@ -94,6 +98,12 @@ public sealed class SchedulingMessage
         var items = new List<SchedulingItem>();
         foreach (CalendarComponent c in calendar.Components)
         {
+            if (c is CalendarJournal or CalendarFreeBusy)
+            {
+                // D-507: shown, not hidden. The component is still in Calendar; this message has no item for it.
+                Problem(c.LineNumber, $"{c.Name.Trim().ToUpperInvariant()} is not described as a scheduling item (only VEVENT and VTODO are); it is kept in the calendar.");
+                continue;
+            }
             if (c is not (CalendarEvent or CalendarToDo)) continue;
             var item = (CalendarItem)c;
             var own = new List<string>();
@@ -106,15 +116,75 @@ public sealed class SchedulingMessage
         return new SchedulingMessage(calendar, method, text, items, problems);
     }
 
-    /// <summary>The required properties of RFC 5546 §3.2 (VEVENT) and §3.4 (VTODO) for REQUEST, REPLY and CANCEL.</summary>
+    /// <summary>METHOD as a <see cref="SchedulingMethod"/> (case and surrounding spaces ignored; <see cref="MethodText"/> keeps it as written).</summary>
+    internal static SchedulingMethod MethodOf(string text) => text.Trim().ToUpperInvariant() switch
+    {
+        "REQUEST" => SchedulingMethod.Request,
+        "CANCEL" => SchedulingMethod.Cancel,
+        "REPLY" => SchedulingMethod.Reply,
+        "PUBLISH" => SchedulingMethod.Publish,
+        "ADD" => SchedulingMethod.Add,
+        "REFRESH" => SchedulingMethod.Refresh,
+        "COUNTER" => SchedulingMethod.Counter,
+        "DECLINECOUNTER" => SchedulingMethod.DeclineCounter,
+        _ => SchedulingMethod.Other,
+    };
+
+    /// <summary>One method's restriction table: what a VEVENT or VTODO must carry, and what it must not.</summary>
+    internal sealed record MethodRule(string[] Required, string[] Forbidden, bool SequenceAboveZero = false);
+
+    private static readonly string[] RefreshEventForbidden = { "ATTACH", "CATEGORIES", "CLASS", "CONTACT", "CREATED", "DESCRIPTION", "DTEND", "DTSTART",
+        "DURATION", "EXDATE", "GEO", "LAST-MODIFIED", "LOCATION", "PRIORITY", "RDATE", "RELATED-TO", "REQUEST-STATUS", "RESOURCES", "RRULE", "SEQUENCE",
+        "STATUS", "SUMMARY", "TRANSP", "URL", "VALARM" };
+    private static readonly string[] RefreshToDoForbidden = { "ATTACH", "CATEGORIES", "CLASS", "COMMENT", "COMPLETED", "CONTACT", "CREATED", "DESCRIPTION",
+        "DTSTART", "DUE", "DURATION", "EXDATE", "GEO", "LAST-MODIFIED", "LOCATION", "ORGANIZER", "PERCENT-COMPLETE", "PRIORITY", "RDATE", "RELATED-TO",
+        "REQUEST-STATUS", "RESOURCES", "RRULE", "SEQUENCE", "STATUS", "URL", "VALARM" };
+    private static readonly string[] AddForbidden = { "EXDATE", "RDATE", "RECURRENCE-ID", "REQUEST-STATUS", "RRULE" };
+
+    /// <summary>
+    /// RFC 5546 restriction tables for the methods added in 0.3.0: §3.2 for VEVENT (key false) and §3.4 for VTODO (key
+    /// true). Required: presence 1 or 1+ (ATTENDEE may repeat; the others once). Forbidden: presence 0 (properties, and
+    /// the VALARM component where the table lists it).
+    /// </summary>
+    internal static readonly Dictionary<(SchedulingMethod Method, bool ToDo), MethodRule> Rules = new()
+    {
+        [(SchedulingMethod.Publish, false)] = new(new[] { "DTSTAMP", "DTSTART", "ORGANIZER", "SUMMARY", "UID" }, new[] { "ATTENDEE", "REQUEST-STATUS" }),
+        [(SchedulingMethod.Add, false)] = new(new[] { "DTSTAMP", "DTSTART", "ORGANIZER", "SEQUENCE", "SUMMARY", "UID" }, AddForbidden, SequenceAboveZero: true),
+        [(SchedulingMethod.Refresh, false)] = new(new[] { "ATTENDEE", "DTSTAMP", "ORGANIZER", "UID" }, RefreshEventForbidden),
+        [(SchedulingMethod.Counter, false)] = new(new[] { "DTSTAMP", "DTSTART", "ORGANIZER", "SEQUENCE", "SUMMARY", "UID" }, Array.Empty<string>()),
+        [(SchedulingMethod.DeclineCounter, false)] = new(new[] { "ATTENDEE", "DTSTAMP", "ORGANIZER", "SEQUENCE", "UID" }, new[] { "VALARM" }),
+        [(SchedulingMethod.Publish, true)] = new(new[] { "DTSTAMP", "DTSTART", "ORGANIZER", "PRIORITY", "SUMMARY", "UID" }, new[] { "ATTENDEE", "REQUEST-STATUS" }),
+        [(SchedulingMethod.Add, true)] = new(new[] { "DTSTAMP", "ORGANIZER", "PRIORITY", "SEQUENCE", "SUMMARY", "UID" }, AddForbidden, SequenceAboveZero: true),
+        [(SchedulingMethod.Refresh, true)] = new(new[] { "ATTENDEE", "DTSTAMP", "UID" }, RefreshToDoForbidden),
+        [(SchedulingMethod.Counter, true)] = new(new[] { "ATTENDEE", "DTSTAMP", "ORGANIZER", "PRIORITY", "SUMMARY", "UID" }, Array.Empty<string>()),
+        [(SchedulingMethod.DeclineCounter, true)] = new(new[] { "ATTENDEE", "DTSTAMP", "ORGANIZER", "SEQUENCE", "UID" }, new[] { "VALARM" }),
+    };
+
+    /// <summary>The required properties of RFC 5546 §3.2 (VEVENT) and §3.4 (VTODO).</summary>
     private static void Check(CalendarItem item, SchedulingMethod method, Action<int, string> problem)
     {
         string kind = item.Name.Trim().ToUpperInvariant();
+        string methodName = method == SchedulingMethod.DeclineCounter ? "DECLINECOUNTER" : method.ToString().ToUpperInvariant();
+        string article = methodName[0] is 'A' or 'E' or 'I' or 'O' or 'U' ? "an" : "a";
         void Need(string name)
         {
             int n = item.FindProperties(name).Count;
-            if (n == 0) problem(item.LineNumber, $"{kind} in a {method.ToString().ToUpperInvariant()} has no {name}.");
-            else if (n > 1) problem(item.LineNumber, $"{kind} in a {method.ToString().ToUpperInvariant()} has {n} {name} properties; RFC 5546 allows one.");
+            if (n == 0) problem(item.LineNumber, $"{kind} in {article} {methodName} has no {name}.");
+            else if (n > 1 && name != "ATTENDEE") problem(item.LineNumber, $"{kind} in {article} {methodName} has {n} {name} properties; RFC 5546 allows one.");
+        }
+        if (Rules.TryGetValue((method, item is CalendarToDo), out MethodRule? rule))
+        {
+            // 0.3.0: the whole table for the method (RFC 5546 §3.2 / §3.4).
+            foreach (string name in rule.Required) Need(name);
+            foreach (string name in rule.Forbidden)
+            {
+                int n = name == "VALARM" ? item.Alarms.Count : item.FindProperties(name).Count;
+                if (n > 0) problem(item.LineNumber, $"{kind} in {article} {methodName} has {n} {name}{(name == "VALARM" ? "" : " propert" + (n == 1 ? "y" : "ies"))}; RFC 5546 says it has none (kept as read).");
+            }
+            if (rule.SequenceAboveZero && item.FindProperty("SEQUENCE") is CalendarProperty sq
+                && int.TryParse(sq.EscapedValue.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int seq) && seq == 0)
+                problem(item.LineNumber, $"{kind} in {article} {methodName} has SEQUENCE 0; RFC 5546 requires it to be greater than 0.");
+            return;
         }
         Need("UID");
         Need("DTSTAMP");
@@ -122,6 +192,7 @@ public sealed class SchedulingMessage
         int attendees = item.FindProperties("ATTENDEE").Count;
         switch (method)
         {
+
             case SchedulingMethod.Request:
                 if (item is CalendarEvent) { Need("DTSTART"); }
                 if (item.FindProperty("SUMMARY") is null) problem(item.LineNumber, $"{kind} in a REQUEST has no SUMMARY.");
@@ -168,7 +239,14 @@ public sealed class SchedulingItem
         Responses = responses;
         CancelledAttendees = cancelled;
         CancelsWholeSeries = method == SchedulingMethod.Cancel && !IsSingleOccurrence;
+        Proposal = method == SchedulingMethod.Counter ? new SchedulingProposal(item) : null;
     }
+
+    /// <summary>
+    /// For a COUNTER: what the attendee proposes (0.3.0). Null for other methods. The library never applies it:
+    /// the organiser's app decides, and answers with a new REQUEST or a DECLINECOUNTER (RFC 5546 §3.2.7).
+    /// </summary>
+    public SchedulingProposal? Proposal { get; }
 
     /// <summary>The VEVENT or VTODO as read.</summary>
     public CalendarItem Item { get; }
@@ -215,6 +293,69 @@ public sealed class SchedulingItem
     /// <summary>DTSTAMP as UTC (RFC 5545 requires UTC; a value without "Z" is taken as UTC too).</summary>
     internal DateTime? StampUtc => Stamp is CalendarDateTime s ? DateTime.SpecifyKind(s.Value, DateTimeKind.Utc) : null;
 }
+
+/// <summary>
+/// What a COUNTER proposes (RFC 5546 §3.2.7), as written: the times, length, place and title the attendee sends back.
+/// Compare it with the event you hold with <see cref="Changes"/>. New in 0.3.0.
+/// </summary>
+public sealed class SchedulingProposal
+{
+    /// <summary>The properties a proposal is compared on, in this order.</summary>
+    internal static readonly string[] Compared = { "DTSTART", "DTEND", "DUE", "DURATION", "LOCATION", "SUMMARY", "DESCRIPTION" };
+
+    internal SchedulingProposal(CalendarItem item)
+    {
+        Item = item;
+        Start = item.Start;
+        End = item.EndValue;
+        Location = item.FindProperty("LOCATION")?.Value;
+        Summary = item.FindProperty("SUMMARY")?.Value;
+        Duration = item.FindProperty("DURATION") is CalendarProperty d ? CalendarDuration.Parse(d.Value) : null;
+        Attendees = item.Attendees;
+        Comment = item.Comments.Count == 0 ? null : string.Join("\n", item.Comments);
+    }
+
+    /// <summary>The COUNTER's VEVENT or VTODO as read.</summary>
+    public CalendarItem Item { get; }
+    /// <summary>The proposed DTSTART, as written.</summary>
+    public CalendarDateTime? Start { get; }
+    /// <summary>The proposed DTEND (or a to-do's DUE), as written.</summary>
+    public CalendarDateTime? End { get; }
+    /// <summary>The proposed DURATION, when the counter gives one instead of an end.</summary>
+    public CalendarDuration? Duration { get; }
+    /// <summary>The proposed LOCATION text.</summary>
+    public string? Location { get; }
+    /// <summary>The proposed SUMMARY text.</summary>
+    public string? Summary { get; }
+    /// <summary>The ATTENDEE lines of the counter, as written (the mail's sender says who sent it; that is the app's).</summary>
+    public IReadOnlyList<CalendarAddress> Attendees { get; }
+    /// <summary>The counter's COMMENT text (the attendee's note), several joined with a line break, or null.</summary>
+    public string? Comment { get; }
+
+    /// <summary>
+    /// Every compared property (DTSTART, DTEND, DUE, DURATION, LOCATION, SUMMARY, DESCRIPTION) whose value or TZID
+    /// differs between <paramref name="held"/> and the counter, compared exactly as written (no time zone is
+    /// resolved and nothing is normalised: "10:00 Z" and "15:30 Asia/Kolkata" are reported as different). A property
+    /// present on one side only is a change. Nothing is changed.
+    /// </summary>
+    public IReadOnlyList<SchedulingChange> Changes(CalendarItem held)
+    {
+        if (held is null) throw new ArgumentNullException(nameof(held));
+        var r = new List<SchedulingChange>();
+        foreach (string name in Compared)
+        {
+            CalendarProperty? a = held.FindProperty(name), b = Item.FindProperty(name);
+            if (a is null && b is null) continue;
+            if (a is not null && b is not null && a.EscapedValue == b.EscapedValue && a.GetParameter("TZID") == b.GetParameter("TZID")
+                && a.GetParameter("VALUE") == b.GetParameter("VALUE")) continue;
+            r.Add(new SchedulingChange(name, a, b));
+        }
+        return r;
+    }
+}
+
+/// <summary>One property a COUNTER proposes to change: the held line and the proposed line, as read (either may be absent).</summary>
+public sealed record SchedulingChange(string Name, CalendarProperty? Held, CalendarProperty? Proposed);
 
 /// <summary>One attendee's answer in a REPLY.</summary>
 public sealed class SchedulingResponse

@@ -235,7 +235,7 @@ namespace Chuvadi.Markup.ManualTests
 
         public static void HostileInputStaysBounded()
         {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             string deep = string.Concat(Enumerable.Repeat("<div><b><table><tr><td>", 20_000));
             var r = HtmlSanitizer.Sanitize(deep, SamplePolicies.Viewer());
             Require(r.Html.Length > 0, "output produced");

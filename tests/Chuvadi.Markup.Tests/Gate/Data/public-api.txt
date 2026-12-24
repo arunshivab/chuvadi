@@ -11,10 +11,20 @@ Chuvadi.Markup.Css.CssDeclaration :: property System.Collections.Generic.List<Ch
 Chuvadi.Markup.Css.CssDeclaration :: property System.String Name { get; set; }
 Chuvadi.Markup.Css.CssDeclaration :: property System.String ValueText { get; }
 Chuvadi.Markup.Css.CssDeclaration | sealed class
+Chuvadi.Markup.Css.CssDeclarationsResult :: property System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.MarkupWarning> Warnings { get; }
+Chuvadi.Markup.Css.CssDeclarationsResult :: property System.Collections.Generic.List<Chuvadi.Markup.Css.CssDeclaration> Declarations { get; }
+Chuvadi.Markup.Css.CssDeclarationsResult | sealed class
 Chuvadi.Markup.Css.CssFunction :: .ctor(System.String name)
 Chuvadi.Markup.Css.CssFunction :: property System.Collections.Generic.List<Chuvadi.Markup.Css.CssComponentValue> Arguments { get; }
 Chuvadi.Markup.Css.CssFunction :: property System.String Name { get; }
 Chuvadi.Markup.Css.CssFunction | sealed class : Chuvadi.Markup.Css.CssComponentValue
+Chuvadi.Markup.Css.CssMatchOptions :: .ctor()
+Chuvadi.Markup.Css.CssMatchOptions :: property Chuvadi.Markup.Html.HtmlElement Scope { get; set; }
+Chuvadi.Markup.Css.CssMatchOptions :: property System.String DefaultLanguage { get; set; }
+Chuvadi.Markup.Css.CssMatchOptions :: property System.String TargetId { get; set; }
+Chuvadi.Markup.Css.CssMatchOptions :: property System.Threading.CancellationToken CancellationToken { get; set; }
+Chuvadi.Markup.Css.CssMatchOptions | sealed class
+Chuvadi.Markup.Css.CssParser :: static Chuvadi.Markup.Css.CssDeclarationsResult ParseDeclarationsDetailed(System.String css, Chuvadi.Markup.MarkupLimits limits = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Css.CssParser :: static Chuvadi.Markup.Css.CssStyleSheet ParseStyleSheet(System.String css, Chuvadi.Markup.MarkupLimits limits = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Css.CssParser :: static System.Collections.Generic.List<Chuvadi.Markup.Css.CssDeclaration> ParseDeclarations(System.String css, Chuvadi.Markup.MarkupLimits limits = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Css.CssParser | sealed class
@@ -23,6 +33,34 @@ Chuvadi.Markup.Css.CssRule :: property System.Collections.Generic.List<Chuvadi.M
 Chuvadi.Markup.Css.CssRule :: property System.Collections.Generic.List<Chuvadi.Markup.Css.CssRule> Rules { get; }
 Chuvadi.Markup.Css.CssRule :: property System.String PreludeText { get; }
 Chuvadi.Markup.Css.CssRule | abstract class
+Chuvadi.Markup.Css.CssSelector :: System.Boolean Matches(Chuvadi.Markup.Html.HtmlElement element, Chuvadi.Markup.Css.CssMatchOptions options = null)
+Chuvadi.Markup.Css.CssSelector :: override System.String ToString()
+Chuvadi.Markup.Css.CssSelector :: property Chuvadi.Markup.Css.CssSpecificity Specificity { get; }
+Chuvadi.Markup.Css.CssSelector :: property System.String PseudoElement { get; }
+Chuvadi.Markup.Css.CssSelector | sealed class
+Chuvadi.Markup.Css.CssSelectorList :: System.Boolean Matches(Chuvadi.Markup.Html.HtmlElement element, Chuvadi.Markup.Css.CssMatchOptions options = null)
+Chuvadi.Markup.Css.CssSelectorList :: System.Nullable<Chuvadi.Markup.Css.CssSpecificity> MatchSpecificity(Chuvadi.Markup.Html.HtmlElement element, Chuvadi.Markup.Css.CssMatchOptions options = null)
+Chuvadi.Markup.Css.CssSelectorList :: override System.String ToString()
+Chuvadi.Markup.Css.CssSelectorList :: property Chuvadi.Markup.Css.CssSelector Item { get; }
+Chuvadi.Markup.Css.CssSelectorList :: property System.Int32 Count { get; }
+Chuvadi.Markup.Css.CssSelectorList :: static Chuvadi.Markup.Css.CssSelectorList Parse(System.String text, Chuvadi.Markup.Css.CssSelectorParseOptions options = null)
+Chuvadi.Markup.Css.CssSelectorList :: static Chuvadi.Markup.Css.CssSelectorParseResult ParseDetailed(System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.Css.CssComponentValue> prelude, Chuvadi.Markup.Css.CssSelectorParseOptions options = null)
+Chuvadi.Markup.Css.CssSelectorList :: static Chuvadi.Markup.Css.CssSelectorParseResult ParseDetailed(System.String text, Chuvadi.Markup.Css.CssSelectorParseOptions options = null)
+Chuvadi.Markup.Css.CssSelectorList :: virtual System.Collections.Generic.IEnumerator<Chuvadi.Markup.Css.CssSelector> GetEnumerator()
+Chuvadi.Markup.Css.CssSelectorList | sealed class | System.Collections.Generic.IEnumerable<Chuvadi.Markup.Css.CssSelector>, System.Collections.Generic.IReadOnlyCollection<Chuvadi.Markup.Css.CssSelector>, System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.Css.CssSelector>, System.Collections.IEnumerable
+Chuvadi.Markup.Css.CssSelectorParseOptions :: .ctor()
+Chuvadi.Markup.Css.CssSelectorParseOptions :: property Chuvadi.Markup.Css.CssSelectorList Parent { get; set; }
+Chuvadi.Markup.Css.CssSelectorParseOptions :: property Chuvadi.Markup.MarkupLimits Limits { get; set; }
+Chuvadi.Markup.Css.CssSelectorParseOptions :: property System.Collections.Generic.IReadOnlyDictionary<System.String,System.String> Namespaces { get; set; }
+Chuvadi.Markup.Css.CssSelectorParseOptions :: property System.String DefaultNamespace { get; set; }
+Chuvadi.Markup.Css.CssSelectorParseOptions | sealed class
+Chuvadi.Markup.Css.CssSelectorParseResult :: property Chuvadi.Markup.Css.CssSelectorList Selectors { get; }
+Chuvadi.Markup.Css.CssSelectorParseResult :: property System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.MarkupWarning> Warnings { get; }
+Chuvadi.Markup.Css.CssSelectorParseResult | sealed class
+Chuvadi.Markup.Css.CssSerializer :: static Chuvadi.Markup.MarkupTextResult SerializeDetailed(Chuvadi.Markup.Css.CssRule rule)
+Chuvadi.Markup.Css.CssSerializer :: static Chuvadi.Markup.MarkupTextResult SerializeDetailed(Chuvadi.Markup.Css.CssStyleSheet sheet)
+Chuvadi.Markup.Css.CssSerializer :: static Chuvadi.Markup.MarkupTextResult SerializeDetailed(System.Collections.Generic.IEnumerable<Chuvadi.Markup.Css.CssComponentValue> values)
+Chuvadi.Markup.Css.CssSerializer :: static Chuvadi.Markup.MarkupTextResult SerializeDetailed(System.Collections.Generic.IEnumerable<Chuvadi.Markup.Css.CssDeclaration> declarations)
 Chuvadi.Markup.Css.CssSerializer :: static System.String Ident(System.String s)
 Chuvadi.Markup.Css.CssSerializer :: static System.String Serialize(Chuvadi.Markup.Css.CssRule rule)
 Chuvadi.Markup.Css.CssSerializer :: static System.String Serialize(Chuvadi.Markup.Css.CssStyleSheet sheet)
@@ -35,11 +73,23 @@ Chuvadi.Markup.Css.CssSimpleBlock :: property System.Char Close { get; }
 Chuvadi.Markup.Css.CssSimpleBlock :: property System.Char Open { get; }
 Chuvadi.Markup.Css.CssSimpleBlock :: property System.Collections.Generic.List<Chuvadi.Markup.Css.CssComponentValue> Values { get; }
 Chuvadi.Markup.Css.CssSimpleBlock | sealed class : Chuvadi.Markup.Css.CssComponentValue
+Chuvadi.Markup.Css.CssSpecificity :: .ctor(System.Int32 ids, System.Int32 classes, System.Int32 types)
+Chuvadi.Markup.Css.CssSpecificity :: override System.Boolean Equals(System.Object obj)
+Chuvadi.Markup.Css.CssSpecificity :: override System.Int32 GetHashCode()
+Chuvadi.Markup.Css.CssSpecificity :: override System.String ToString()
+Chuvadi.Markup.Css.CssSpecificity :: property System.Int32 Classes { get; }
+Chuvadi.Markup.Css.CssSpecificity :: property System.Int32 Ids { get; }
+Chuvadi.Markup.Css.CssSpecificity :: property System.Int32 Types { get; }
+Chuvadi.Markup.Css.CssSpecificity :: virtual System.Boolean Equals(Chuvadi.Markup.Css.CssSpecificity other)
+Chuvadi.Markup.Css.CssSpecificity :: virtual System.Int32 CompareTo(Chuvadi.Markup.Css.CssSpecificity other)
+Chuvadi.Markup.Css.CssSpecificity | struct | System.IComparable<Chuvadi.Markup.Css.CssSpecificity>, System.IEquatable<Chuvadi.Markup.Css.CssSpecificity>
 Chuvadi.Markup.Css.CssStyleRule :: .ctor()
+Chuvadi.Markup.Css.CssStyleRule :: property Chuvadi.Markup.Css.CssSelectorList Selectors { get; }
 Chuvadi.Markup.Css.CssStyleRule :: property System.String SelectorText { get; }
 Chuvadi.Markup.Css.CssStyleRule | sealed class : Chuvadi.Markup.Css.CssRule
 Chuvadi.Markup.Css.CssStyleSheet :: .ctor()
 Chuvadi.Markup.Css.CssStyleSheet :: override System.String ToString()
+Chuvadi.Markup.Css.CssStyleSheet :: property System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.MarkupWarning> Warnings { get; }
 Chuvadi.Markup.Css.CssStyleSheet :: property System.Collections.Generic.List<Chuvadi.Markup.Css.CssRule> Rules { get; }
 Chuvadi.Markup.Css.CssStyleSheet | sealed class
 Chuvadi.Markup.Css.CssToken :: override System.String ToString()
@@ -130,6 +180,7 @@ Chuvadi.Markup.Html.HtmlDocument :: property Chuvadi.Markup.Html.HtmlQuirksMode 
 Chuvadi.Markup.Html.HtmlDocument :: property System.Boolean CanHaveChildren { get; }
 Chuvadi.Markup.Html.HtmlDocument :: property System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.Html.HtmlParseError> ParseErrors { get; }
 Chuvadi.Markup.Html.HtmlDocument :: property System.Int32 ParseErrorCount { get; }
+Chuvadi.Markup.Html.HtmlDocument :: property System.Int32 ReplacementCount { get; }
 Chuvadi.Markup.Html.HtmlDocument :: property System.String Title { get; }
 Chuvadi.Markup.Html.HtmlDocument :: property System.Text.Encoding Encoding { get; }
 Chuvadi.Markup.Html.HtmlDocument :: static Chuvadi.Markup.Html.HtmlElement CreateElement(System.String localName, Chuvadi.Markup.Html.HtmlNamespace ns = Html)
@@ -239,6 +290,9 @@ Chuvadi.Markup.Html.HtmlQuirksMode :: value LimitedQuirks = 2
 Chuvadi.Markup.Html.HtmlQuirksMode :: value NoQuirks = 0
 Chuvadi.Markup.Html.HtmlQuirksMode :: value Quirks = 1
 Chuvadi.Markup.Html.HtmlQuirksMode | enum | System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+Chuvadi.Markup.Html.HtmlSerializer :: static Chuvadi.Markup.MarkupTextResult SerializeChildrenDetailed(Chuvadi.Markup.Html.HtmlNode node, Chuvadi.Markup.Html.HtmlSerializerOptions options = null, System.Threading.CancellationToken cancellationToken = null)
+Chuvadi.Markup.Html.HtmlSerializer :: static Chuvadi.Markup.MarkupTextResult SerializeDetailed(Chuvadi.Markup.Html.HtmlNode node, Chuvadi.Markup.Html.HtmlSerializerOptions options = null, System.Threading.CancellationToken cancellationToken = null)
+Chuvadi.Markup.Html.HtmlSerializer :: static System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.MarkupWarning> SerializeDetailed(Chuvadi.Markup.Html.HtmlNode node, System.IO.TextWriter writer, Chuvadi.Markup.Html.HtmlSerializerOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Html.HtmlSerializer :: static System.String EscapeAttribute(System.String value)
 Chuvadi.Markup.Html.HtmlSerializer :: static System.String EscapeText(System.String text)
 Chuvadi.Markup.Html.HtmlSerializer :: static System.String Serialize(Chuvadi.Markup.Html.HtmlNode node, Chuvadi.Markup.Html.HtmlSerializerOptions options = null, System.Threading.CancellationToken cancellationToken = null)
@@ -329,6 +383,17 @@ Chuvadi.Markup.Markdown.Emphasis :: property Chuvadi.Markup.Markdown.MarkdownNod
 Chuvadi.Markup.Markdown.Emphasis :: property System.Boolean CanHaveChildren { get; }
 Chuvadi.Markup.Markdown.Emphasis :: property System.Char Delimiter { get; set; }
 Chuvadi.Markup.Markdown.Emphasis | sealed class : Chuvadi.Markup.Markdown.MarkdownInline
+Chuvadi.Markup.Markdown.FootnoteDefinition :: .ctor(System.String label)
+Chuvadi.Markup.Markdown.FootnoteDefinition :: override System.Void Accept(Chuvadi.Markup.Markdown.MarkdownVisitor visitor)
+Chuvadi.Markup.Markdown.FootnoteDefinition :: property Chuvadi.Markup.Markdown.MarkdownNodeKind Kind { get; }
+Chuvadi.Markup.Markdown.FootnoteDefinition :: property System.Boolean CanHaveChildren { get; }
+Chuvadi.Markup.Markdown.FootnoteDefinition :: property System.String Label { get; set; }
+Chuvadi.Markup.Markdown.FootnoteDefinition | sealed class : Chuvadi.Markup.Markdown.MarkdownBlock
+Chuvadi.Markup.Markdown.FootnoteReference :: .ctor(System.String label)
+Chuvadi.Markup.Markdown.FootnoteReference :: override System.Void Accept(Chuvadi.Markup.Markdown.MarkdownVisitor visitor)
+Chuvadi.Markup.Markdown.FootnoteReference :: property Chuvadi.Markup.Markdown.MarkdownNodeKind Kind { get; }
+Chuvadi.Markup.Markdown.FootnoteReference :: property System.String Label { get; set; }
+Chuvadi.Markup.Markdown.FootnoteReference | sealed class : Chuvadi.Markup.Markdown.MarkdownInline
 Chuvadi.Markup.Markdown.HardBreak :: .ctor()
 Chuvadi.Markup.Markdown.HardBreak :: override System.Void Accept(Chuvadi.Markup.Markdown.MarkdownVisitor visitor)
 Chuvadi.Markup.Markdown.HardBreak :: property Chuvadi.Markup.Markdown.MarkdownNodeKind Kind { get; }
@@ -404,6 +469,7 @@ Chuvadi.Markup.Markdown.ListKind :: value Ordered = 1
 Chuvadi.Markup.Markdown.ListKind | enum | System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
 Chuvadi.Markup.Markdown.MarkdownBlock :: property System.Boolean IsBlock { get; }
 Chuvadi.Markup.Markdown.MarkdownBlock | abstract class : Chuvadi.Markup.Markdown.MarkdownNode
+Chuvadi.Markup.Markdown.MarkdownConverter :: static Chuvadi.Markup.MarkupTextResult ToHtmlDetailed(System.String markdown, Chuvadi.Markup.Markdown.MarkdownOptions parseOptions = null, Chuvadi.Markup.Markdown.MarkdownHtmlOptions htmlOptions = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Markdown.MarkdownConverter :: static Chuvadi.Markup.Sanitization.SanitizeResult ToSafeHtml(System.String markdown, Chuvadi.Markup.Sanitization.SanitizerPolicy policy = null, Chuvadi.Markup.Markdown.MarkdownOptions parseOptions = null, Chuvadi.Markup.Markdown.MarkdownHtmlOptions htmlOptions = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Markdown.MarkdownConverter :: static System.String ToHtml(System.String markdown, Chuvadi.Markup.Markdown.MarkdownOptions parseOptions = null, Chuvadi.Markup.Markdown.MarkdownHtmlOptions htmlOptions = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Markdown.MarkdownConverter | static class
@@ -413,6 +479,8 @@ Chuvadi.Markup.Markdown.MarkdownDocument :: override System.Void Accept(Chuvadi.
 Chuvadi.Markup.Markdown.MarkdownDocument :: property Chuvadi.Markup.Markdown.MarkdownNodeKind Kind { get; }
 Chuvadi.Markup.Markdown.MarkdownDocument :: property System.Boolean CanHaveChildren { get; }
 Chuvadi.Markup.Markdown.MarkdownDocument :: property System.Collections.Generic.IReadOnlyDictionary<System.String,Chuvadi.Markup.Markdown.LinkReferenceDefinition> LinkDefinitions { get; }
+Chuvadi.Markup.Markdown.MarkdownDocument :: property System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.MarkupWarning> Warnings { get; }
+Chuvadi.Markup.Markdown.MarkdownDocument :: property System.String FrontMatter { get; }
 Chuvadi.Markup.Markdown.MarkdownDocument :: property System.String Source { get; }
 Chuvadi.Markup.Markdown.MarkdownDocument | sealed class : Chuvadi.Markup.Markdown.MarkdownBlock
 Chuvadi.Markup.Markdown.MarkdownHtmlOptions :: .ctor()
@@ -428,8 +496,11 @@ Chuvadi.Markup.Markdown.MarkdownHtmlOptions :: property System.Boolean SourcePos
 Chuvadi.Markup.Markdown.MarkdownHtmlOptions :: property System.Boolean TagFilter { get; set; }
 Chuvadi.Markup.Markdown.MarkdownHtmlOptions :: property System.Boolean XhtmlVoidElements { get; set; }
 Chuvadi.Markup.Markdown.MarkdownHtmlOptions :: property System.String CodeLanguageClassPrefix { get; set; }
+Chuvadi.Markup.Markdown.MarkdownHtmlOptions :: property System.String FootnoteIdPrefix { get; set; }
 Chuvadi.Markup.Markdown.MarkdownHtmlOptions :: property System.String HeadingIdPrefix { get; set; }
 Chuvadi.Markup.Markdown.MarkdownHtmlOptions | sealed class
+Chuvadi.Markup.Markdown.MarkdownHtmlRenderer :: static Chuvadi.Markup.MarkupTextResult RenderDetailed(Chuvadi.Markup.Markdown.MarkdownNode node, Chuvadi.Markup.Markdown.MarkdownHtmlOptions options = null, System.Threading.CancellationToken cancellationToken = null)
+Chuvadi.Markup.Markdown.MarkdownHtmlRenderer :: static System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.MarkupWarning> RenderDetailed(Chuvadi.Markup.Markdown.MarkdownNode node, System.IO.TextWriter writer, Chuvadi.Markup.Markdown.MarkdownHtmlOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Markdown.MarkdownHtmlRenderer :: static System.String Render(Chuvadi.Markup.Markdown.MarkdownNode node, Chuvadi.Markup.Markdown.MarkdownHtmlOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Markdown.MarkdownHtmlRenderer :: static System.Void Render(Chuvadi.Markup.Markdown.MarkdownNode node, System.IO.TextWriter writer, Chuvadi.Markup.Markdown.MarkdownHtmlOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Markdown.MarkdownHtmlRenderer | static class
@@ -454,6 +525,8 @@ Chuvadi.Markup.Markdown.MarkdownNodeKind :: value CodeBlock = 4
 Chuvadi.Markup.Markdown.MarkdownNodeKind :: value CodeSpan = 13
 Chuvadi.Markup.Markdown.MarkdownNodeKind :: value Document = 0
 Chuvadi.Markup.Markdown.MarkdownNodeKind :: value Emphasis = 14
+Chuvadi.Markup.Markdown.MarkdownNodeKind :: value FootnoteDefinition = 22
+Chuvadi.Markup.Markdown.MarkdownNodeKind :: value FootnoteReference = 23
 Chuvadi.Markup.Markdown.MarkdownNodeKind :: value HardBreak = 20
 Chuvadi.Markup.Markdown.MarkdownNodeKind :: value Heading = 7
 Chuvadi.Markup.Markdown.MarkdownNodeKind :: value HtmlBlock = 5
@@ -476,6 +549,8 @@ Chuvadi.Markup.Markdown.MarkdownOptions :: .ctor()
 Chuvadi.Markup.Markdown.MarkdownOptions :: Chuvadi.Markup.Markdown.MarkdownOptions Clone()
 Chuvadi.Markup.Markdown.MarkdownOptions :: property Chuvadi.Markup.MarkupLimits Limits { get; set; }
 Chuvadi.Markup.Markdown.MarkdownOptions :: property System.Boolean Autolinks { get; set; }
+Chuvadi.Markup.Markdown.MarkdownOptions :: property System.Boolean Footnotes { get; set; }
+Chuvadi.Markup.Markdown.MarkdownOptions :: property System.Boolean FrontMatter { get; set; }
 Chuvadi.Markup.Markdown.MarkdownOptions :: property System.Boolean Strikethrough { get; set; }
 Chuvadi.Markup.Markdown.MarkdownOptions :: property System.Boolean Tables { get; set; }
 Chuvadi.Markup.Markdown.MarkdownOptions :: property System.Boolean TaskLists { get; set; }
@@ -490,6 +565,8 @@ Chuvadi.Markup.Markdown.MarkdownVisitor :: virtual System.Void VisitCodeBlock(Ch
 Chuvadi.Markup.Markdown.MarkdownVisitor :: virtual System.Void VisitCodeSpan(Chuvadi.Markup.Markdown.CodeSpan node)
 Chuvadi.Markup.Markdown.MarkdownVisitor :: virtual System.Void VisitDocument(Chuvadi.Markup.Markdown.MarkdownDocument node)
 Chuvadi.Markup.Markdown.MarkdownVisitor :: virtual System.Void VisitEmphasis(Chuvadi.Markup.Markdown.Emphasis node)
+Chuvadi.Markup.Markdown.MarkdownVisitor :: virtual System.Void VisitFootnoteDefinition(Chuvadi.Markup.Markdown.FootnoteDefinition node)
+Chuvadi.Markup.Markdown.MarkdownVisitor :: virtual System.Void VisitFootnoteReference(Chuvadi.Markup.Markdown.FootnoteReference node)
 Chuvadi.Markup.Markdown.MarkdownVisitor :: virtual System.Void VisitHardBreak(Chuvadi.Markup.Markdown.HardBreak node)
 Chuvadi.Markup.Markdown.MarkdownVisitor :: virtual System.Void VisitHeading(Chuvadi.Markup.Markdown.Heading node)
 Chuvadi.Markup.Markdown.MarkdownVisitor :: virtual System.Void VisitHtmlBlock(Chuvadi.Markup.Markdown.HtmlBlock node)
@@ -508,6 +585,8 @@ Chuvadi.Markup.Markdown.MarkdownVisitor :: virtual System.Void VisitTableRow(Chu
 Chuvadi.Markup.Markdown.MarkdownVisitor :: virtual System.Void VisitText(Chuvadi.Markup.Markdown.TextInline node)
 Chuvadi.Markup.Markdown.MarkdownVisitor :: virtual System.Void VisitThematicBreak(Chuvadi.Markup.Markdown.ThematicBreak node)
 Chuvadi.Markup.Markdown.MarkdownVisitor | abstract class
+Chuvadi.Markup.Markdown.MarkdownWriter :: static Chuvadi.Markup.MarkupTextResult WriteDetailed(Chuvadi.Markup.Markdown.MarkdownNode node, Chuvadi.Markup.Markdown.MarkdownWriterOptions options = null, System.Threading.CancellationToken cancellationToken = null)
+Chuvadi.Markup.Markdown.MarkdownWriter :: static System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.MarkupWarning> WriteDetailed(Chuvadi.Markup.Markdown.MarkdownNode node, System.IO.TextWriter writer, Chuvadi.Markup.Markdown.MarkdownWriterOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Markdown.MarkdownWriter :: static System.String Write(Chuvadi.Markup.Markdown.MarkdownNode node, Chuvadi.Markup.Markdown.MarkdownWriterOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Markdown.MarkdownWriter :: static System.Void Write(Chuvadi.Markup.Markdown.MarkdownNode node, System.IO.TextWriter writer, Chuvadi.Markup.Markdown.MarkdownWriterOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Markdown.MarkdownWriter | static class
@@ -626,6 +705,47 @@ Chuvadi.Markup.MarkupLimits :: property System.Int32 MaxTableColumns { get; set;
 Chuvadi.Markup.MarkupLimits :: property System.Int64 MaxOutputChars { get; set; }
 Chuvadi.Markup.MarkupLimits :: static Chuvadi.Markup.MarkupLimits Strict()
 Chuvadi.Markup.MarkupLimits | sealed class
+Chuvadi.Markup.MarkupTextResult :: property System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.MarkupWarning> Warnings { get; }
+Chuvadi.Markup.MarkupTextResult :: property System.String Text { get; }
+Chuvadi.Markup.MarkupTextResult | sealed class
+Chuvadi.Markup.MarkupWarning :: override System.String ToString()
+Chuvadi.Markup.MarkupWarning :: property Chuvadi.Markup.MarkupWarningCode Code { get; }
+Chuvadi.Markup.MarkupWarning :: property Chuvadi.Markup.MarkupWarningSeverity Severity { get; }
+Chuvadi.Markup.MarkupWarning :: property System.Int32 Count { get; }
+Chuvadi.Markup.MarkupWarning :: property System.Nullable<Chuvadi.Markup.SourceSpan> Span { get; }
+Chuvadi.Markup.MarkupWarning :: property System.String Message { get; }
+Chuvadi.Markup.MarkupWarning | sealed class
+Chuvadi.Markup.MarkupWarningCode :: value CodeInfoTruncated = 7
+Chuvadi.Markup.MarkupWarningCode :: value ContentNotSerializable = 13
+Chuvadi.Markup.MarkupWarningCode :: value CssBadUrl = 9
+Chuvadi.Markup.MarkupWarningCode :: value CssNestingLimitReached = 22
+Chuvadi.Markup.MarkupWarningCode :: value CssSelectorInvalid = 25
+Chuvadi.Markup.MarkupWarningCode :: value CssSelectorUnsupported = 26
+Chuvadi.Markup.MarkupWarningCode :: value DuplicateFootnoteDefinition = 15
+Chuvadi.Markup.MarkupWarningCode :: value DuplicateLinkDefinition = 2
+Chuvadi.Markup.MarkupWarningCode :: value FootnoteNotSupported = 14
+Chuvadi.Markup.MarkupWarningCode :: value FormattingNotExpressible = 23
+Chuvadi.Markup.MarkupWarningCode :: value HardBreakFlattened = 0
+Chuvadi.Markup.MarkupWarningCode :: value InvalidCssDeclaration = 8
+Chuvadi.Markup.MarkupWarningCode :: value InvalidEscape = 19
+Chuvadi.Markup.MarkupWarningCode :: value LikelyUtf16 = 18
+Chuvadi.Markup.MarkupWarningCode :: value LinkDefinitionLimitReached = 12
+Chuvadi.Markup.MarkupWarningCode :: value ListChildMoved = 1
+Chuvadi.Markup.MarkupWarningCode :: value NestingLimitReached = 10
+Chuvadi.Markup.MarkupWarningCode :: value NullCharacterReplaced = 20
+Chuvadi.Markup.MarkupWarningCode :: value RawHtmlNewlineFlattened = 3
+Chuvadi.Markup.MarkupWarningCode :: value RawHtmlStripped = 6
+Chuvadi.Markup.MarkupWarningCode :: value TableCellsDiscarded = 4
+Chuvadi.Markup.MarkupWarningCode :: value TableLimitReached = 11
+Chuvadi.Markup.MarkupWarningCode :: value TableRowsLeaveTable = 24
+Chuvadi.Markup.MarkupWarningCode :: value TaskStateNotExpressible = 17
+Chuvadi.Markup.MarkupWarningCode :: value TextReadsAsLink = 21
+Chuvadi.Markup.MarkupWarningCode :: value UnsafeUrlRemoved = 5
+Chuvadi.Markup.MarkupWarningCode :: value UnusedFootnoteDefinition = 16
+Chuvadi.Markup.MarkupWarningCode | enum | System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+Chuvadi.Markup.MarkupWarningSeverity :: value Approximation = 1
+Chuvadi.Markup.MarkupWarningSeverity :: value ContentLoss = 0
+Chuvadi.Markup.MarkupWarningSeverity | enum | System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
 Chuvadi.Markup.Sanitization.BlockedResource :: .ctor(System.String Url, Chuvadi.Markup.Sanitization.ResourceKind Kind, System.String Element, System.String Attribute)
 Chuvadi.Markup.Sanitization.BlockedResource :: Chuvadi.Markup.Sanitization.BlockedResource <Clone>$()
 Chuvadi.Markup.Sanitization.BlockedResource :: System.Void Deconstruct(System.String& Url, Chuvadi.Markup.Sanitization.ResourceKind& Kind, System.String& Element, System.String& Attribute)
@@ -674,11 +794,13 @@ Chuvadi.Markup.Sanitization.ResourceRequest :: virtual System.Boolean Equals(Chu
 Chuvadi.Markup.Sanitization.ResourceRequest | struct | System.IEquatable<Chuvadi.Markup.Sanitization.ResourceRequest>
 Chuvadi.Markup.Sanitization.SanitizeResult :: property Chuvadi.Markup.Html.HtmlDocumentFragment Fragment { get; }
 Chuvadi.Markup.Sanitization.SanitizeResult :: property System.Boolean IsStable { get; }
+Chuvadi.Markup.Sanitization.SanitizeResult :: property System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.MarkupWarning> ConversionWarnings { get; }
 Chuvadi.Markup.Sanitization.SanitizeResult :: property System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.Sanitization.BlockedResource> BlockedResources { get; }
 Chuvadi.Markup.Sanitization.SanitizeResult :: property System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.Sanitization.SanitizerAction> Actions { get; }
 Chuvadi.Markup.Sanitization.SanitizeResult :: property System.Collections.Generic.IReadOnlyList<System.String> Warnings { get; }
 Chuvadi.Markup.Sanitization.SanitizeResult :: property System.Int32 ActionCount { get; }
 Chuvadi.Markup.Sanitization.SanitizeResult :: property System.Int32 Passes { get; }
+Chuvadi.Markup.Sanitization.SanitizeResult :: property System.Int32 ReplacementCount { get; }
 Chuvadi.Markup.Sanitization.SanitizeResult :: property System.String Html { get; }
 Chuvadi.Markup.Sanitization.SanitizeResult :: property System.String Title { get; }
 Chuvadi.Markup.Sanitization.SanitizeResult | sealed class
@@ -727,6 +849,7 @@ Chuvadi.Markup.Sanitization.SanitizerPolicy :: property System.Boolean AllowRela
 Chuvadi.Markup.Sanitization.SanitizerPolicy :: property System.Boolean AllowStyleAttribute { get; set; }
 Chuvadi.Markup.Sanitization.SanitizerPolicy :: property System.Boolean AllowSvg { get; set; }
 Chuvadi.Markup.Sanitization.SanitizerPolicy :: property System.Boolean AllowSvgDataImages { get; set; }
+Chuvadi.Markup.Sanitization.SanitizerPolicy :: property System.Boolean FormValuesAsText { get; set; }
 Chuvadi.Markup.Sanitization.SanitizerPolicy :: property System.Boolean LinksOpenInNewWindow { get; set; }
 Chuvadi.Markup.Sanitization.SanitizerPolicy :: property System.Boolean ReplaceBlockedCssImagesWithNone { get; set; }
 Chuvadi.Markup.Sanitization.SanitizerPolicy :: property System.Boolean TransferBodyStyle { get; set; }
@@ -778,11 +901,13 @@ Chuvadi.Markup.SourceSpan :: property System.Int32 Length { get; }
 Chuvadi.Markup.SourceSpan :: property System.Int32 Start { get; }
 Chuvadi.Markup.SourceSpan :: virtual System.Boolean Equals(Chuvadi.Markup.SourceSpan other)
 Chuvadi.Markup.SourceSpan | struct | System.IEquatable<Chuvadi.Markup.SourceSpan>
+Chuvadi.Markup.Text.PlainText :: static Chuvadi.Markup.MarkupTextResult ToHtmlDetailed(System.String text, Chuvadi.Markup.Text.TextToHtmlOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Text.PlainText :: static Chuvadi.Markup.Text.PlainTextDocument Read(System.IO.Stream stream, Chuvadi.Markup.Text.PlainTextReadOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Text.PlainText :: static Chuvadi.Markup.Text.PlainTextDocument Read(System.ReadOnlySpan<System.Byte> bytes, Chuvadi.Markup.Text.PlainTextReadOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Text.PlainText :: static System.String ToHtml(System.String text, Chuvadi.Markup.Text.TextToHtmlOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Text.PlainText | static class
 Chuvadi.Markup.Text.PlainTextDocument :: property Chuvadi.Markup.Text.TextEncodingSource EncodingSource { get; }
+Chuvadi.Markup.Text.PlainTextDocument :: property System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.MarkupWarning> Warnings { get; }
 Chuvadi.Markup.Text.PlainTextDocument :: property System.Int32 BomLength { get; }
 Chuvadi.Markup.Text.PlainTextDocument :: property System.Int32 LineCount { get; }
 Chuvadi.Markup.Text.PlainTextDocument :: property System.Int32 LongestLineChars { get; }
@@ -792,12 +917,14 @@ Chuvadi.Markup.Text.PlainTextDocument :: property System.Text.Encoding Encoding 
 Chuvadi.Markup.Text.PlainTextDocument | sealed class
 Chuvadi.Markup.Text.PlainTextReadOptions :: .ctor()
 Chuvadi.Markup.Text.PlainTextReadOptions :: property Chuvadi.Markup.MarkupLimits Limits { get; set; }
+Chuvadi.Markup.Text.PlainTextReadOptions :: property System.Boolean DetectUtf16WithoutBom { get; set; }
 Chuvadi.Markup.Text.PlainTextReadOptions :: property System.Text.Encoding Encoding { get; set; }
 Chuvadi.Markup.Text.PlainTextReadOptions :: property System.Text.Encoding FallbackEncoding { get; set; }
 Chuvadi.Markup.Text.PlainTextReadOptions | sealed class
 Chuvadi.Markup.Text.TextEncodingSource :: value ByteOrderMark = 0
 Chuvadi.Markup.Text.TextEncodingSource :: value Caller = 1
 Chuvadi.Markup.Text.TextEncodingSource :: value Fallback = 3
+Chuvadi.Markup.Text.TextEncodingSource :: value Utf16Pattern = 4
 Chuvadi.Markup.Text.TextEncodingSource :: value Utf8Check = 2
 Chuvadi.Markup.Text.TextEncodingSource | enum | System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
 Chuvadi.Markup.Text.TextLayout :: value Paragraphs = 2

@@ -51,6 +51,9 @@ Each one throws `SlidesSecurityLimitException` (`Limit`, `Actual`, `Allowed`, `P
 | `MaxFormulaSteps` | 5,000 | 50,000 | Geometry formulas (guides, ODF equations) that take too long; a formula that refers to itself is always refused. |
 | `MaxStyleChainDepth` | 32 | 64 | Long style chains, including a .ppt chain of title masters. An ODF chain that loops is cut with a warning; a title-master chain that loops ends at the loop. |
 | `MaxSpinCount` | 500,000 | 500,000 | A password-protected file whose key derivation would take minutes; checked before derivation starts, because derivation cannot be cancelled. |
+| `MaxCustomProperties` (1.2.0) | 1,000 | 100,000 | Too many user-defined document properties. Over it, the first are kept and the rest reported (no exception). |
+| `MaxCustomShows` (1.2.0) | 1,000 | 100,000 | Too many custom shows; kept and reported as above. |
+| `MaxSections` (1.2.0) | 1,000 | 100,000 | Too many sections; kept and reported as above. |
 | `MaxRecords` (.ppt) | 2,000,000 | 20,000,000 | Too many binary records. |
 | `MaxRecordDepth` (.ppt) | 32 | 64 | Records nested to exhaust the stack. |
 | `MaxPersistObjects` (.ppt) | 200,000 | 2,000,000 | A huge persist directory. |
@@ -81,7 +84,12 @@ stream size → `MaxPartBytes`, directory entries → `MaxRecords`, storage dept
   number; after the first page, each reading counts the master's elements against `MaxElements` again. Warnings from
   building shared shapes name the master or layout part and no slide.
 - **Warnings are capped.** One load keeps the first 10,000 warnings, then one last warning saying that further ones are
-  not listed (with the next one's text), so a file of damaged shapes cannot fill memory with warnings.
+  not listed (with the next one's text), so a file of damaged shapes cannot fill memory with warnings. The D-505
+  "not in the model" warnings are reported once per feature, slide and part, so they cannot multiply per shape.
+- **Embedded fonts** (1.1.0; `.ppt` from 1.2.0) are read like pictures: only when asked for, within
+  `MaxImageBytes`, never parsed, installed or checked here. A `.ppt` font's offset and length come from its record,
+  which the record reader has already bounded by the stream. A custom property's binary value is bounded by
+  `MaxImageBytes` too. An `.odp` font address outside the package is reported and never fetched.
 - **Cancellation.** The token is checked on every XML node, in every long loop and between records, so a load can
   be stopped at any point. Reading a picture after the load takes a token too (`SlideImage.ReadAllBytes(CancellationToken)`,
   `OpenRead(CancellationToken)`); the inflating of a compressed `.ppt` metafile is checked before and after, not during.

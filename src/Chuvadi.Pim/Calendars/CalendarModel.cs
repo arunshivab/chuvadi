@@ -164,6 +164,33 @@ public class CalendarComponent
         return r;
     }
 
+    /// <summary>
+    /// The values of an RDATE written as periods ("start/end" or "start/duration"; VALUE=PERIOD, or a "/" in the value),
+    /// in order. <paramref name="badEnds"/> counts periods whose second half cannot be read; they are kept with no end.
+    /// </summary>
+    internal static List<CalendarPeriod> ParsePeriods(CalendarProperty p, out int badEnds)
+    {
+        badEnds = 0;
+        var r = new List<CalendarPeriod>();
+        string? value = p.GetParameter("VALUE");
+        bool dateOnly = string.Equals(value, "DATE", StringComparison.OrdinalIgnoreCase);
+        string? tzid = p.GetParameter("TZID");
+        foreach (string part in p.EscapedValue.Split(','))
+        {
+            int slash = part.IndexOf('/');
+            if (slash < 0) continue;
+            if (!CalendarDateTime.TryParse(part[..slash], tzid, dateOnly, out CalendarDateTime start)) continue; // counted by ParseDateList
+            string second = part[(slash + 1)..].Trim();
+            CalendarDateTime? end = null;
+            CalendarDuration? dur = null;
+            if (second.Length > 0 && (second[0] is 'P' or 'p' or '+' or '-')) dur = CalendarDuration.Parse(second);
+            else if (CalendarDateTime.TryParse(second, tzid, dateOnly, out CalendarDateTime e)) end = e;
+            if (end is null && dur is null) badEnds++;
+            r.Add(new CalendarPeriod(start, end, dur, part));
+        }
+        return r;
+    }
+
     public override string ToString() => Name;
 }
 

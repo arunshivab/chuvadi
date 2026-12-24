@@ -1,4 +1,4 @@
-# Chuvadi.Pim: platform readiness (0.1.0)
+# Chuvadi.Pim: platform readiness (0.2.0)
 
 | Question | Answer | How it was checked |
 |---|---|---|

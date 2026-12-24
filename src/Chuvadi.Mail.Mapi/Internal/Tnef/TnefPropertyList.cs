@@ -31,6 +31,8 @@ internal ref struct TnefPropertyList
     private readonly MapiReaderOptions _options;
     private readonly string _path;
     private int _pos;
+    private int _nonZeroPads;
+    private int _firstNonZeroPad;
 
     private TnefPropertyList(ReadOnlyMemory<byte> data, MapiReaderOptions options, string path)
     {
@@ -39,18 +41,31 @@ internal ref struct TnefPropertyList
         _options = options;
         _path = path;
         _pos = 0;
+        _nonZeroPads = 0;
+        _firstNonZeroPad = 0;
+    }
+
+    /// <summary>D-505, T2: one warning per property list for padding bytes that aren't zero.</summary>
+    private readonly void ReportPadding(List<MapiWarning>? warnings)
+    {
+        if (_nonZeroPads > 0)
+            warnings?.Add(new MapiWarning(MapiWarningCode.NonZeroPadding, _path, _firstNonZeroPad,
+                $"{_nonZeroPads} padding run(s) in a TNEF property list hold non-zero bytes (first at byte {_firstNonZeroPad} of the list)."));
     }
 
     /// <summary>Reads one property list from the start of <paramref name="data"/>.</summary>
-    public static List<RawTnefProperty> Read(ReadOnlyMemory<byte> data, MapiReaderOptions options, string path, bool isAttachment, CancellationToken ct)
+    public static List<RawTnefProperty> Read(ReadOnlyMemory<byte> data, MapiReaderOptions options, string path, bool isAttachment, CancellationToken ct,
+        List<MapiWarning>? warnings = null)
     {
         var reader = new TnefPropertyList(data, options, path);
         var list = reader.ReadList(isAttachment, ct);
+        reader.ReportPadding(warnings);
         return list;
     }
 
     /// <summary>Reads an attRecipTable: a row count, then one property list per row.</summary>
-    public static List<List<RawTnefProperty>> ReadRecipientTable(ReadOnlyMemory<byte> data, MapiReaderOptions options, string path, CancellationToken ct)
+    public static List<List<RawTnefProperty>> ReadRecipientTable(ReadOnlyMemory<byte> data, MapiReaderOptions options, string path, CancellationToken ct,
+        List<MapiWarning>? warnings = null)
     {
         var reader = new TnefPropertyList(data, options, path);
         uint rows = reader.UInt32();
@@ -63,6 +78,7 @@ internal ref struct TnefPropertyList
         var result = new List<List<RawTnefProperty>>((int)rows);
         for (uint i = 0; i < rows; i++)
             result.Add(reader.ReadList(isAttachment: false, ct));
+        reader.ReportPadding(warnings);
         return result;
     }
 
@@ -113,7 +129,7 @@ internal ref struct TnefPropertyList
                 if (bytes > (uint)Remaining)
                     throw Error($"A TNEF property name declares {bytes} bytes but only {Remaining} remain.");
                 ReadOnlySpan<byte> s = Take((int)bytes);
-                Skip(Pad((int)bytes));
+                SkipPadding(Pad((int)bytes));
                 var w = MapiValueWarnings.None;
                 // The length includes the 2-byte terminator ([MS-OXTNEF] 2.1.3.4); exactly one is removed.
                 string text = PropertyDecoder.DecodeUnicode(s, terminatorExpected: true, ref w);
@@ -144,7 +160,7 @@ internal ref struct TnefPropertyList
                 int start = _pos;
                 Take(contentSize).CopyTo(raw.AsSpan(i * contentSize));
                 elements[i] = _memory.Slice(start, contentSize);
-                Skip(Pad(contentSize));
+                SkipPadding(Pad(contentSize));
             }
             return new RawTnefProperty { Id = id, Type = type, Name = name, Raw = raw, Elements = elements };
         }
@@ -170,7 +186,7 @@ internal ref struct TnefPropertyList
                         throw Error($"The TNEF property 0x{id:X4}{(ushort)type:X4} declares a {size}-byte value but only {Remaining} bytes remain.");
                     elements[i] = _memory.Slice(_pos, (int)size);
                     Skip((int)size);
-                    Skip(Pad((int)size));
+                    SkipPadding(Pad((int)size));
                     total += size;
                 }
                 byte[] raw;
@@ -231,6 +247,19 @@ internal ref struct TnefPropertyList
     // Padding at the very end of the data may be missing; the reader accepts that ([MS-OXTNEF] permits non-zero
     // padding, and a missing final pad loses no data).
     private void Skip(int n) => _pos += Math.Min(n, Remaining);
+
+    /// <summary>Skips padding; padding is not data, but non-zero padding is reported (D-505, T2).</summary>
+    private void SkipPadding(int n)
+    {
+        int k = Math.Min(n, Remaining);
+        foreach (byte b in _span.Slice(_pos, k))
+            if (b != 0)
+            {
+                if (_nonZeroPads++ == 0) _firstNonZeroPad = _pos;
+                break;
+            }
+        _pos += k;
+    }
 
     private MapiFormatException Error(string message) => new(message, _path);
 }

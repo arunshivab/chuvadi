@@ -178,6 +178,7 @@ public sealed class LegacyDocumentTests
         var rng = new Random(20261127);
         var unexpected = new List<string>();
         int runs = 0, loaded = 0;
+        // wall-clock: fuzz time budget
         while (seconds > 0 ? sw.Elapsed.TotalSeconds < seconds : runs < 3000)
         {
             var (seed, pw) = seeds[runs % 2];

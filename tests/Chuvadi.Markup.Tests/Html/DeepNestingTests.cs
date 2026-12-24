@@ -30,7 +30,7 @@ namespace Chuvadi.Markup.Tests.Html
         public void TwoHundredThousandLevels_ParseQuickly_AndDegrade(string unit)
         {
             string html = Rep(unit, 200_000) + "x";
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var doc = HtmlParser.Parse(html, new HtmlParserOptions { Limits = new MarkupLimits() });
             sw.Stop();
             Assert.True(sw.Elapsed.TotalSeconds < 5, "took " + sw.Elapsed.TotalSeconds);
@@ -42,7 +42,7 @@ namespace Chuvadi.Markup.Tests.Html
         public void FiveHundredThousandBlockquotes_Sanitized_RefusedQuicklyOrCompleted()
         {
             string html = Rep("<blockquote>", 500_000) + "x";
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             try
             {
                 var r = HtmlSanitizer.Sanitize(html);

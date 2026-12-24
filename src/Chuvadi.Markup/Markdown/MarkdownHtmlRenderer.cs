@@ -8,12 +8,11 @@ using Chuvadi.Markup.Internal;
 
 namespace Chuvadi.Markup.Markdown
 {
-    // TRACE R-MD-0278
+    // TRACE R-MD-0282
     /// <summary>
-    /// Renders a <see cref="MarkdownDocument"/> (or any subtree) to HTML. With the matching options the output
-    /// matches 652 of the 652 CommonMark 0.31.2 spec examples, 651 of the 672 GFM 0.29 spec examples (the
-    /// differing examples are listed in the gate's baseline scores) and 26 of the 26 GFM extension tests, footnotes
-    /// excluded. The renderer is iterative, so tree depth never threatens the stack.
+    /// Renders a <see cref="MarkdownDocument"/> (or any subtree) to HTML. Output matches the CommonMark and
+    /// GFM spec examples byte for byte, and the GFM extension tests including footnotes. The renderer is iterative,
+    /// so tree depth never threatens the stack.
     /// </summary>
     public static class MarkdownHtmlRenderer
     {
@@ -37,6 +36,39 @@ namespace Chuvadi.Markup.Markdown
             new HtmlWriter(sink, options, node, cancellationToken).Run();
         }
 
+        /// <summary>
+        /// Renders a node and its descendants to a string, and says what the HTML leaves out or approximates:
+        /// <see cref="MarkupWarningCode.UnsafeUrlRemoved"/>, <see cref="MarkupWarningCode.RawHtmlStripped"/>,
+        /// <see cref="MarkupWarningCode.CodeInfoTruncated"/> and <see cref="MarkupWarningCode.UnusedFootnoteDefinition"/>.
+        /// The text is exactly what <see cref="Render(MarkdownNode, MarkdownHtmlOptions?, CancellationToken)"/> returns.
+        /// </summary>
+        public static MarkupTextResult RenderDetailed(MarkdownNode node, MarkdownHtmlOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(node);
+            options ??= new MarkdownHtmlOptions();
+            var sink = new OutputSink(options.Limits.MaxOutputChars);
+            // TRACE R-MD-0291
+            var warnings = new MarkupWarningCollector();
+            new HtmlWriter(sink, options, node, cancellationToken, warnings).Run();
+            return new MarkupTextResult(sink.ToString(), warnings.ToList());
+        }
+
+        /// <summary>
+        /// Renders a node and its descendants to a writer, and returns the warnings described on
+        /// <see cref="RenderDetailed(MarkdownNode, MarkdownHtmlOptions?, CancellationToken)"/>. The writer receives exactly
+        /// what <see cref="Render(MarkdownNode, TextWriter, MarkdownHtmlOptions?, CancellationToken)"/> writes.
+        /// </summary>
+        public static IReadOnlyList<MarkupWarning> RenderDetailed(MarkdownNode node, TextWriter writer, MarkdownHtmlOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(node);
+            ArgumentNullException.ThrowIfNull(writer);
+            options ??= new MarkdownHtmlOptions();
+            var sink = new OutputSink(writer, options.Limits.MaxOutputChars);
+            var warnings = new MarkupWarningCollector();
+            new HtmlWriter(sink, options, node, cancellationToken, warnings).Run();
+            return warnings.ToList();
+        }
+
         /// <summary>One rendering pass: a depth-first walk with an explicit stack of enter and leave steps.</summary>
         private sealed class HtmlWriter
         {
@@ -48,8 +80,12 @@ namespace Chuvadi.Markup.Markdown
             private readonly Stack<(MarkdownNode Node, bool Leaving)> _stack = new();
             private Slugs? _slugs;
 
-            public HtmlWriter(OutputSink sink, MarkdownHtmlOptions options, MarkdownNode root, CancellationToken token)
+            // the warnings of a RenderDetailed call; null for Render, which reports nothing
+            private readonly MarkupWarningCollector? _warnings;
+
+            public HtmlWriter(OutputSink sink, MarkdownHtmlOptions options, MarkdownNode root, CancellationToken token, MarkupWarningCollector? warnings = null)
             {
+                _warnings = warnings;
                 _out = sink;
                 _o = options;
                 _root = root;
@@ -63,6 +99,14 @@ namespace Chuvadi.Markup.Markdown
             public void Run()
             {
                 _stack.Push((_root, false));
+                Drain();
+                // TRACE R-MD-0294
+                // the footnotes section closes a whole document; a subtree has none (D-509, MK-04)
+                if (_fn is not null && _root is MarkdownDocument) FootnoteSection();
+            }
+
+            private void Drain()
+            {
                 while (_stack.Count > 0)
                 {
                     _poll.Tick();
@@ -230,7 +274,7 @@ namespace Chuvadi.Markup.Markdown
                             Write("</p>\n");
                             break;
                         }
-                        RawHtml(html.Html, block: true);
+                        RawHtml(html.Html, html);
                         break;
 
                     case Table:
@@ -286,7 +330,7 @@ namespace Chuvadi.Markup.Markdown
                     case Link link:
                         // TRACE R-MD-0178
                         Write("<a href=\"");
-                        Url(link.Destination);
+                        Url(link.Destination, link);
                         Write('"');
                         if (link.Title is not null)
                         {
@@ -303,7 +347,19 @@ namespace Chuvadi.Markup.Markdown
                         break;
 
                     case HtmlInline hi:
-                        RawHtml(hi.Html, block: false);
+                        RawHtml(hi.Html, hi);
+                        break;
+
+                    // TRACE R-MD-0299
+                    // a definition rendered on its own (as the root) is written as its blocks
+                    case FootnoteDefinition when !ReferenceEquals(node, _root):
+                        // TRACE R-MD-0294
+                        // a definition is not rendered where it was written; the section renders the used ones
+                        EnsureFootnotes();
+                        break;
+
+                    case FootnoteReference fr:
+                        FootnoteRef(fr);
                         break;
 
                     default:
@@ -317,6 +373,12 @@ namespace Chuvadi.Markup.Markdown
                 switch (node)
                 {
                     case Paragraph p:
+                        if (ReferenceEquals(p, _backrefParagraph))
+                        {
+                            Write(' ');
+                            Backrefs(_backrefInfo!);
+                            _backrefParagraph = null;
+                        }
                         if (!InTightList(p)) Write("</p>\n");
                         break;
                     case Heading h:
@@ -355,6 +417,223 @@ namespace Chuvadi.Markup.Markdown
                 }
             }
 
+            // ------------------------------------------------------------ footnotes (D-509, MK-04)
+
+            /// <summary>One used footnote: its first definition, the id text, its number and its references.</summary>
+            private sealed class FootnoteInfo
+            {
+                public FootnoteInfo(FootnoteDefinition def) => Def = def;
+                public FootnoteDefinition Def { get; }
+                public int Number { get; set; }
+                public int Total { get; set; }
+                public int Seen { get; set; }
+            }
+
+            private sealed class FootnoteState
+            {
+                public readonly Dictionary<string, FootnoteInfo> ByKey = new();
+                public readonly List<FootnoteInfo> Order = new();
+            }
+
+            private FootnoteState? _fn;
+            private Paragraph? _backrefParagraph;
+            private FootnoteInfo? _backrefInfo;
+
+            // TRACE R-MD-0294
+            /// <summary>
+            /// Built on the first footnote node met, so a document without footnotes pays nothing. Labels match their
+            /// first definition (document order). Footnotes are numbered by their first reference in the order the
+            /// HTML is written: the document outside definitions, then each used definition in number order (so a
+            /// definition used only from another one follows it). A reference inside an image description is alt text,
+            /// not a use. Each definition no reference uses is reported (a duplicate is reported by the parser).
+            /// </summary>
+            private void EnsureFootnotes()
+            {
+                if (_fn is not null) return;
+                var state = new FootnoteState();
+                _fn = state;
+                MarkdownNode top = _root;
+                while (top.Parent is not null) top = top.Parent;
+                var stack = new Stack<MarkdownNode>();
+                stack.Push(top);
+                while (stack.Count > 0)
+                {
+                    _poll.Tick();
+                    var n = stack.Pop();
+                    if (n is FootnoteDefinition d)
+                        state.ByKey.TryAdd(LinkReferenceDefinition.NormalizeLabel(d.Label), new FootnoteInfo(d));
+                    if (n is MarkdownInline || !n.CanHaveChildren) continue;
+                    var kids = n.Children;
+                    for (int i = kids.Count - 1; i >= 0; i--) stack.Push(kids[i]);
+                }
+                // TRACE R-MD-0298
+                // numbered by first reference: the document first, so a definition written before its first reference
+                // takes the number of that reference
+                CountReferences(top, state, stack);
+                // TRACE R-MD-0304
+                // then the references inside used definitions, in number order: a footnote used only from another one
+                // comes after it, and a definition referring to itself gets one more back link
+                for (int k = 0; k < state.Order.Count; k++) CountReferences(state.Order[k].Def, state, stack);
+                // TRACE R-MD-0299
+                // only a whole document has a footnotes section, so only it reports unused definitions
+                if (_warnings is not null && _root is MarkdownDocument)
+                    foreach (var info in state.ByKey.Values)
+                        if (info.Number == 0) _warnings.Report(MarkupWarningCode.UnusedFootnoteDefinition, info.Def.Span);
+            }
+
+            /// <summary>The references below <paramref name="from"/>, in document order, outside nested definitions and images.</summary>
+            private void CountReferences(MarkdownNode from, FootnoteState state, Stack<MarkdownNode> stack)
+            {
+                stack.Clear();
+                var kids = from.Children;
+                for (int i = kids.Count - 1; i >= 0; i--) stack.Push(kids[i]);
+                while (stack.Count > 0)
+                {
+                    _poll.Tick();
+                    var n = stack.Pop();
+                    if (n is FootnoteDefinition || n is Image) continue;
+                    if (n is FootnoteReference r)
+                    {
+                        if (state.ByKey.TryGetValue(LinkReferenceDefinition.NormalizeLabel(r.Label), out var info))
+                        {
+                            if (info.Number == 0)
+                            {
+                                state.Order.Add(info);
+                                info.Number = state.Order.Count;
+                            }
+                            info.Total++;
+                        }
+                        continue;
+                    }
+                    if (!n.CanHaveChildren) continue;
+                    var c = n.Children;
+                    for (int i = c.Count - 1; i >= 0; i--) stack.Push(c[i]);
+                }
+            }
+
+            private FootnoteInfo? FootnoteOf(string label)
+            {
+                EnsureFootnotes();
+                return _fn!.ByKey.TryGetValue(LinkReferenceDefinition.NormalizeLabel(label), out var info) && info.Number > 0 ? info : null;
+            }
+
+            // TRACE R-MD-0301
+            // ids are made from the definition's label as written, percent-encoded as a URL is; references in another
+            // case or spacing share them (extensions "Footnote reference labels are href escaped")
+            private void FootnoteIdText(FootnoteInfo info) => UrlBody(info.Def.Label);
+
+            // TRACE R-MD-0294
+            /// <summary>
+            /// A reference: a superscript link to the definition, numbered; its id carries "-2", "-3" for the second
+            /// and later references to the same footnote. Ids and fragments start with FootnoteIdPrefix. A reference
+            /// with no definition (a tree built in code) is written as its text.
+            /// </summary>
+            private void FootnoteRef(FootnoteReference r)
+            {
+                var info = FootnoteOf(r.Label);
+                if (info is null)
+                {
+                    // TRACE R-MD-0307
+                    // a reference with no used definition (only in a tree built in code) is written as its text
+                    Text("[^" + r.Label + "]");
+                    return;
+                }
+                info.Seen++;
+                string number = info.Number.ToString(CultureInfo.InvariantCulture);
+                Write("<sup class=\"footnote-ref\"><a href=\"#");
+                Text(_o.FootnoteIdPrefix);
+                Write("fn-");
+                FootnoteIdText(info);
+                Write("\" id=\"");
+                Text(_o.FootnoteIdPrefix);
+                Write("fnref-");
+                FootnoteIdText(info);
+                if (info.Seen > 1)
+                {
+                    Write('-');
+                    Write(info.Seen.ToString(CultureInfo.InvariantCulture));
+                }
+                Write("\" data-footnote-ref>");
+                Write(number);
+                Write("</a></sup>");
+            }
+
+            /// <summary>The back links of a footnote: one per reference, separated by a space.</summary>
+            private void Backrefs(FootnoteInfo info)
+            {
+                string number = info.Number.ToString(CultureInfo.InvariantCulture);
+                for (int k = 1; k <= info.Total; k++)
+                {
+                    if (k > 1) Write(' ');
+                    string idx = k == 1 ? number : number + "-" + k.ToString(CultureInfo.InvariantCulture);
+                    Write("<a href=\"#");
+                    Text(_o.FootnoteIdPrefix);
+                    Write("fnref-");
+                    FootnoteIdText(info);
+                    if (k > 1)
+                    {
+                        Write('-');
+                        Write(k.ToString(CultureInfo.InvariantCulture));
+                    }
+                    Write("\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"");
+                    Write(idx);
+                    Write("\" aria-label=\"Back to reference ");
+                    Write(idx);
+                    Write("\">\u21A9");
+                    if (k > 1)
+                    {
+                        Write("<sup class=\"footnote-ref\">");
+                        Write(k.ToString(CultureInfo.InvariantCulture));
+                        Write("</sup>");
+                    }
+                    Write("</a>");
+                }
+            }
+
+            // TRACE R-MD-0294
+            /// <summary>
+            /// The section after the document: one list item per used footnote, in number order. The back links go
+            /// at the end of the definition's last block when it is a paragraph, otherwise on a line of their own.
+            /// </summary>
+            private void FootnoteSection()
+            {
+                var order = _fn!.Order;
+                if (order.Count == 0) return;
+                NewLine();
+                Write("<section class=\"footnotes\" data-footnotes>\n<ol>\n");
+                for (int k = 0; k < order.Count; k++)
+                {
+                    var info = order[k];
+                    var def = info.Def;
+                    Write("<li id=\"");
+                    Text(_o.FootnoteIdPrefix);
+                    Write("fn-");
+                    FootnoteIdText(info);
+                    Write('"');
+                    // TRACE R-MD-0300
+                    // the list item carries the definition's data-sourcepos; the section, the list and the
+                    // references (inline) carry none
+                    SourcePos(def);
+                    Write(">\n");
+                    var kids = def.Children;
+                    var last = kids.Count > 0 ? kids[kids.Count - 1] as Paragraph : null;
+                    _backrefParagraph = last;
+                    _backrefInfo = info;
+                    for (int i = kids.Count - 1; i >= 0; i--) _stack.Push((kids[i], false));
+                    Drain();
+                    if (last is null)
+                    {
+                        NewLine();
+                        Backrefs(info);
+                        Write('\n');
+                    }
+                    _backrefParagraph = null;
+                    NewLine();
+                    Write("</li>\n");
+                }
+                Write("</ol>\n</section>\n");
+            }
+
             // TRACE R-MD-0179
             private void CodeBlock(CodeBlock code)
             {
@@ -363,6 +642,10 @@ namespace Chuvadi.Markup.Markdown
                 SourcePos(code);
                 Write("><code");
                 string language = code.IsFenced ? code.Language : string.Empty;
+                // TRACE R-MD-0289
+                // the info string holds text the HTML does not show: anything after the first word, the first word
+                // when no class prefix is written, or any info string on a code block that is not fenced (D-509, G13)
+                if (_warnings is not null && InfoTruncated(code)) _warnings.Report(MarkupWarningCode.CodeInfoTruncated, code.Span);
                 if (language.Length > 0 && !string.IsNullOrEmpty(_o.CodeLanguageClassPrefix))
                 {
                     Write(" class=\"");
@@ -375,11 +658,22 @@ namespace Chuvadi.Markup.Markdown
                 Write("</code></pre>\n");
             }
 
+            private bool InfoTruncated(CodeBlock code)
+            {
+                string info = code.Info;
+                if (info.Length == 0) return false;
+                if (!code.IsFenced) return info.Trim(' ', '\t').Length > 0;
+                string language = code.Language;
+                for (int i = language.Length; i < info.Length; i++)
+                    if (info[i] != ' ' && info[i] != '\t') return true;
+                return language.Length > 0 && string.IsNullOrEmpty(_o.CodeLanguageClassPrefix);
+            }
+
             // TRACE R-MD-0180
             private void ImageTag(Image image)
             {
                 Write("<img src=\"");
-                Url(image.Destination);
+                Url(image.Destination, image);
                 Write("\" alt=\"");
                 Text(PlainText(image));
                 Write('"');
@@ -415,6 +709,9 @@ namespace Chuvadi.Markup.Markdown
                         case HtmlInline h:
                             if (withHtml) sb.Append(h.Html);
                             break;
+                        // TRACE R-MD-0295
+                        // a footnote reference reads as written, "[^label]" (image alt text, heading ids)
+                        case FootnoteReference f: sb.Append("[^").Append(f.Label).Append(']'); break;
                         default:
                             for (int i = n.Children.Count - 1; i >= 0; i--) stack.Push(n.Children[i]);
                             break;
@@ -429,9 +726,20 @@ namespace Chuvadi.Markup.Markdown
             /// unreserved marks, and well-formed %XX escapes) are percent-encoded as UTF-8, then the result is
             /// escaped for an attribute.
             /// </summary>
-            private void Url(string url)
+            private void Url(string url, MarkdownNode? node = null)
             {
-                if (_o.UnsafeUrls == UnsafeUrlPolicy.Remove && UrlSafety.IsDangerous(url)) url = string.Empty;
+                if (_o.UnsafeUrls == UnsafeUrlPolicy.Remove && UrlSafety.IsDangerous(url))
+                {
+                    url = string.Empty;
+                    // TRACE R-MD-0289
+                    // once per link, image or autolink whose URL was removed (D-509, G11)
+                    if (node is not null) _warnings?.Report(MarkupWarningCode.UnsafeUrlRemoved, node.Span);
+                }
+                UrlBody(url);
+            }
+
+            private void UrlBody(string url)
+            {
                 var sb = new StringBuilder(url.Length + 8);
                 Span<byte> bytes = stackalloc byte[4];
                 for (int i = 0; i < url.Length; i++)
@@ -478,11 +786,14 @@ namespace Chuvadi.Markup.Markdown
                 => CharUtil.IsAsciiAlnum(c) || "-_.!~*'();/?:@&=+$,#".IndexOf(c) >= 0;
 
             // TRACE R-MD-0182
-            private void RawHtml(string html, bool block)
+            private void RawHtml(string html, MarkdownNode node)
             {
                 switch (_o.RawHtml)
                 {
                     case RawHtmlMode.Strip:
+                        // TRACE R-MD-0289
+                        // once per HtmlBlock or HtmlInline left out (D-509, G12)
+                        _warnings?.Report(MarkupWarningCode.RawHtmlStripped, node.Span);
                         return;
                     case RawHtmlMode.Escape:
                         Text(html);

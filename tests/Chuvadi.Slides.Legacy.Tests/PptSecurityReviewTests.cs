@@ -205,7 +205,7 @@ public class PptSecurityReviewTests
             new() { Name = "Current User", Type = CfbContainer.TypeStream, Data = cu },
             new() { Name = "PowerPoint Document", Type = CfbContainer.TypeStream, Data = d },
         });
-        var sw = Stopwatch.StartNew();
+        var sw = CpuWatch.StartNew();
         var ex = Assert.Throws<SlidesFormatException>(() => LegacySlides.Load(new MemoryStream(ms.ToArray()), "pw"));
         Assert.Contains("overlap", ex.Message);
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), "took " + sw.Elapsed);

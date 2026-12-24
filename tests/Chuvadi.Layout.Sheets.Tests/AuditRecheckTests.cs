@@ -65,7 +65,7 @@ public class AuditRecheckTests
             return;
         }
         byte[] xlsx = CraftedXlsx.JoinedText(30_000, 2_000);
-        Stopwatch sw = Stopwatch.StartNew();
+        CpuWatch sw = CpuWatch.StartNew();
         using LaidOutDocument d = SheetsLayout.Open(xlsx);
         d.GetPage(0);
         sw.Stop();

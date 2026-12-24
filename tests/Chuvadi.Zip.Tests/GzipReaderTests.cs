@@ -445,7 +445,7 @@ namespace Chuvadi.Zip.Tests
             using (var g = new GZipStream(big, CompressionLevel.Optimal, true))
                 for (int i = 0; i < 32; i++) { for (int k = 0; k < chunk.Length; k++) chunk[k] = (byte)(rnd.Next(16) + 'a'); g.Write(chunk, 0, chunk.Length); }
             var gz = big.ToArray();
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             long total = GzipReader.CopyTo(new MemoryStream(gz), Stream.Null, Open);
             sw.Stop();
             Assert.Equal(32L << 20, total);

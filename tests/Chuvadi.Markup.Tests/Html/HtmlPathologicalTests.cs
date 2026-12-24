@@ -83,7 +83,7 @@ namespace Chuvadi.Markup.Tests.Html
         public void ParsesWithinBudget(string name)
         {
             string html = Build(name);
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             try
             {
                 var doc = HtmlParser.Parse(html);
@@ -102,7 +102,7 @@ namespace Chuvadi.Markup.Tests.Html
         public void SanitizesWithinBudget(string name)
         {
             string html = Build(name);
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             try
             {
                 var r = HtmlSanitizer.Sanitize(html, TestPolicies.Viewer());
@@ -118,7 +118,7 @@ namespace Chuvadi.Markup.Tests.Html
         public void StrictLimitsRejectHugeInputQuickly()
         {
             var o = new HtmlParserOptions { Limits = MarkupLimits.Strict() };
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             Assert.Throws<MarkupLimitExceededException>(() => HtmlParser.Parse(new string('x', o.Limits.MaxInputChars + 1), o));
             Assert.True(sw.Elapsed.TotalSeconds < 1);
         }

@@ -23,7 +23,7 @@ namespace Chuvadi.Markup.Tests.Gate
     {
         /// <summary>SHA-256 of Gate/Data/expected.jsonl.gz. A refreeze (an approved rule-5 change only) changes this
         /// value in the same PR, together with the refreeze report.</summary>
-        public const string ExpectedSha256 = "9DFC091875B1DF5EC732BA064F26F7F6F6ACD60D302F4F0E17DA312B6EE096D6";
+        public const string ExpectedSha256 = "41490981BD966D47896BAF398F9A091F08279592ECCC02AA7CFE43CD8DEC1FA1";
 
         internal static string DataDir => Path.Combine(AppContext.BaseDirectory, "Gate", "Data");
 
@@ -35,7 +35,7 @@ namespace Chuvadi.Markup.Tests.Gate
 
         public static IEnumerable<object[]> Sets() =>
             new[] { "commonmark", "gfm-spec", "gfm-extensions", "documents", "fuzz", "limits", "labels", "urls", "pathological",
-                    "contract", "diff-core", "diff-full", "slugs", "diff-domain", "pins" }.Select(s => new object[] { s });
+                    "contract", "diff-core", "diff-full", "slugs", "diff-domain", "pins", "audit" }.Select(s => new object[] { s });
 
         [Fact]
         public void FrozenDataIsTheReviewedFile()

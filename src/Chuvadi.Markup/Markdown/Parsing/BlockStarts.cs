@@ -120,7 +120,7 @@ namespace Chuvadi.Markup.Markdown.Parsing
         {
             var parent = paragraph.Parent!;
             // TRACE R-MD-0086
-            int used = LinkReferenceReader.Read(_src, paragraph.Lines!, _document, _definitions);
+            int used = LinkReferenceReader.Read(_src, paragraph.Lines!, _document, _definitions, _options.Footnotes);
             if (used > 0) paragraph.Lines!.RemoveRange(0, used);
             if (paragraph.Lines!.Count == 0) return false;
             // TRACE R-MD-0087
@@ -204,7 +204,7 @@ namespace Chuvadi.Markup.Markdown.Parsing
             var listOwner = container;
             while (listOwner.Kind == BlockKind.Paragraph || listOwner.Kind == BlockKind.ThematicBreak) listOwner = listOwner.Parent!;
             bool continuesList = listOwner.Kind == BlockKind.List && SameType((ListBlock)listOwner.Node, ordered, c, delimiter);
-            if (continuesList ? !HasRoom(listOwner, BlockKind.ListItem, 1) : !HasRoom(container, BlockKind.List, 2)) return false;
+            bool room = continuesList ? Fits(listOwner, BlockKind.ListItem, 1) : Fits(container, BlockKind.List, 2);
 
             // marker position and the spaces after it
             int baseColumn = _line.Column;
@@ -223,6 +223,15 @@ namespace Chuvadi.Markup.Markdown.Parsing
                     _line.Restore(saved);
                     return false;
                 }
+            }
+            // TRACE R-MD-0076
+            // no room for the depth limit: checked after the other refusals, so the warning names only items that
+            // would have opened (R-MD-0286)
+            if (!room)
+            {
+                _line.Restore(saved);
+                ReportNestingLimit();
+                return false;
             }
 
             // TRACE R-MD-0093
@@ -314,7 +323,7 @@ namespace Chuvadi.Markup.Markdown.Parsing
         {
             var lines = b.Lines!;
             // TRACE R-MD-0098
-            int used = LinkReferenceReader.Read(_src, lines, _document, _definitions);
+            int used = LinkReferenceReader.Read(_src, lines, _document, _definitions, _options.Footnotes);
             if (used > 0) lines.RemoveRange(0, used);
             if (lines.Count == 0) return false;
             // TRACE R-MD-0256

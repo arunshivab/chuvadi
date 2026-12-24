@@ -95,4 +95,15 @@ public enum MapiFileNameWarnings
     /// <summary>The name contains a character Windows does not allow in file names: ':', '*', '?', '"', '&lt;',
     /// '&gt;' or '|'. (A ':' can also name an NTFS alternate data stream.)</summary>
     WindowsInvalidCharacter = 1024,
+    /// <summary>The name hides its real extension behind a run of 8 or more blank characters before the last dot (spaces,
+    /// other Unicode spaces, or zero-width characters), as in "invoice.pdf" + 60 spaces + ".exe": a client that shows
+    /// the start of the name shows "invoice.pdf" (D-511, MP-01). From D-523 also a run further left when the text before it
+    /// already ends in an extension ("invoice.pdf" + 60 spaces + "a.exe"); the Braille blank (U+2800), the soft hyphen
+    /// (U+00AD) and other invisible characters count as blanks. A gap inside an ordinary name is not flagged.</summary>
+    PaddedName = 2048,
+    /// <summary>The attachment's display name (PidTagDisplayName), which many clients list, ends in a different
+    /// extension than its file name: "invoice.pdf" over "invoice.exe" (D-511, MP-02). A display name with no extension
+    /// is flagged only when the file name's extension is one Windows runs or installs, such as "invoice" over
+    /// "invoice.exe" (D-518); so the subject Outlook shows for an attached message (.msg, .eml) is not flagged.</summary>
+    DisplayNameDiffers = 4096,
 }

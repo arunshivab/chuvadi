@@ -67,8 +67,13 @@ namespace Chuvadi.Markup.Markdown.Parsing
         private readonly bool _strikethrough;
         private readonly bool _autolinks;
 
-        public InlineParser(InlineContent content, MarkdownDocument document, WorkBudget work, int emphasisDepthRoom, bool strikethrough, bool autolinks)
+        // the first footnote definition of each normalized label (null: footnotes off, or no definition)
+        private readonly Dictionary<string, FootnoteDefinition>? _footnotes;
+
+        public InlineParser(InlineContent content, MarkdownDocument document, WorkBudget work, int emphasisDepthRoom, bool strikethrough, bool autolinks,
+            Dictionary<string, FootnoteDefinition>? footnotes = null)
         {
+            _footnotes = footnotes;
             _strikethrough = strikethrough;
             _autolinks = autolinks;
             _content = content;

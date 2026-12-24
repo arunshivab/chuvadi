@@ -392,7 +392,7 @@ public static class ListsTests
             var sb = new StringBuilder();
             for (int i = 0; i < 40_000; i++) sb.Append("<w:abstractNum w:abstractNumId=\"").Append(i).Append("\"/>");
             var path = WithNumbering(outDir, "lists-many.docx", sb.ToString(), "<w:p/>");
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var doc = Document.Load(path);
             AssertTrue(doc.Numbering.Definitions.Count == 32_768 && sw.Elapsed.TotalSeconds < 20, $"{doc.Numbering.Definitions.Count} in {sw.Elapsed}");
         });

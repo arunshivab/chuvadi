@@ -120,7 +120,9 @@ public sealed class MapiAddress
 
     internal bool IsEmpty => DisplayName is null && AddressType is null && EmailAddress is null && SmtpAddress is null;
 
-    public override string ToString() => DisplayName is null ? EmailAddress ?? "" : $"{DisplayName} <{SmtpAddress ?? EmailAddress}>";
+    // D-511, MP-07: the SMTP address is preferred with or without a display name (an Exchange sender's EmailAddress
+    // is an X.500 DN).
+    public override string ToString() => DisplayName is null ? SmtpAddress ?? EmailAddress ?? "" : $"{DisplayName} <{SmtpAddress ?? EmailAddress}>";
 }
 
 /// <summary>One recipient of a message.</summary>

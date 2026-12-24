@@ -194,7 +194,7 @@ internal sealed class PptBuilder
     }
 
     public static byte[] BuildFull(IReadOnlyList<SlideSpec> slides, MasterSpec? master = null, byte[][]? docExtras = null, byte[]? summary = null,
-        byte[]? pictures = null, PptTestEncryption? encrypt = null)
+        byte[]? pictures = null, PptTestEncryption? encrypt = null, byte[]? fontCollection = null, byte[]? docSummary = null)
     {
         var doc = new MemoryStream();
         var offsets = new SortedDictionary<uint, uint>();
@@ -239,7 +239,7 @@ internal sealed class PptBuilder
             }
         }
         byte[] docAtom = Rec(0x03E9, 0, Concat(U32(5760, 4320, 4320, 5760, 1, 2, 0, 0), new byte[] { 1, 0, 0, 0, 0, 0, 0, 0 }), 1);
-        byte[] fonts = Container(0x07D5, 0,
+        byte[] fonts = fontCollection ?? Container(0x07D5, 0,
             Rec(0x0FB7, 0, Concat(Encoding.Unicode.GetBytes("Example Sans".PadRight(32, '\0')), new byte[4])),
             Rec(0x0FB7, 1, Concat(Encoding.Unicode.GetBytes("Example Serif".PadRight(32, '\0')), new byte[4])));
         var docKids = new List<byte[]> { docAtom, Container(0x03F2, 0, fonts) };
@@ -282,6 +282,7 @@ internal sealed class PptBuilder
         };
         if (pictures is not null) root.Add(new() { Name = "Pictures", Type = CfbContainer.TypeStream, Data = pictures });
         if (summary is not null) root.Add(new() { Name = "\u0005SummaryInformation", Type = CfbContainer.TypeStream, Data = summary });
+        if (docSummary is not null) root.Add(new() { Name = "\u0005DocumentSummaryInformation", Type = CfbContainer.TypeStream, Data = docSummary });
         using var ms = new MemoryStream();
         CfbContainer.Write(ms, root);
         return ms.ToArray();
@@ -303,6 +304,40 @@ internal sealed class PptBuilder
     }
 
     /// <summary>A minimal SummaryInformation stream with a code page and the title and author as 8-bit strings.</summary>
+    /// <summary>1.2.0 tests: a PropertySetStream ([MS-OLEPS] §2.21) with one or two sections, each a list of
+    /// (property id, TypedPropertyValue bytes) in order.</summary>
+    public static byte[] PropertySetStream(params (Guid Fmtid, (uint Pid, byte[] Value)[] Props)[] sections)
+    {
+        var built = new List<byte[]>();
+        foreach (var (_, props) in sections)
+        {
+            int headerLen = 8 + props.Length * 8;
+            var body = new MemoryStream();
+            var index = new List<(uint, uint)>();
+            foreach (var (pid, v) in props) { index.Add((pid, (uint)(headerLen + body.Length))); body.Write(v); }
+            var section = new MemoryStream();
+            section.Write(U32((uint)(headerLen + body.Length), (uint)props.Length));
+            foreach (var (pid, off) in index) section.Write(U32(pid, off));
+            section.Write(body.ToArray());
+            built.Add(section.ToArray());
+        }
+        var ms = new MemoryStream();
+        ms.Write(BitConverter.GetBytes((ushort)0xFFFE));
+        ms.Write(BitConverter.GetBytes((ushort)0));
+        ms.Write(U32(0x00020006));
+        ms.Write(new byte[16]);
+        ms.Write(U32((uint)sections.Length));
+        uint offset = (uint)(28 + 20 * sections.Length);
+        for (int i = 0; i < sections.Length; i++)
+        {
+            ms.Write(sections[i].Fmtid.ToByteArray());
+            ms.Write(U32(offset));
+            offset += (uint)built[i].Length;
+        }
+        foreach (byte[] s in built) ms.Write(s);
+        return ms.ToArray();
+    }
+
     public static byte[] Summary(int codePage, byte[] title, byte[] author)
     {
         var props = new List<(uint Pid, byte[] Value)>

@@ -53,16 +53,40 @@ In 378 of the 382, Markup's output is the same as cmark's (0.29). The groups:
    paragraph content; commonmark.js keeps it.
 5. **A lone `%` in an autolink (2).** commonmark.js percent-encodes it; Markup keeps it as written.
 
-## Category F against cmark-gfm (1,252)
+## Category F against cmark-gfm (1,252), triaged class by class (D-509, MK-14, 14 Dec 2026)
 
-cmark-gfm implements GFM 0.29 on top of CommonMark 0.29. Markup implements GFM 0.29 on top of CommonMark 0.31.2, so
-the CommonMark changes from 0.30 and 0.31 show up here, for example:
-- the HTML block start conditions;
-- what counts as Unicode punctuation;
-- declarations;
-- the end conditions of type 1 to 5 HTML blocks.
+The first triage explained these 1,252 with one reason (the CommonMark changes from 0.30 and 0.31). The feature-output
+audit (D-505) showed that a blanket reason can hide a defect, so each input is now placed by a fixed rule, using a
+third rendering: cmark-gfm's core alone, with no extension (CommonMark 0.29).
 
-On the GFM spec examples, Markup's score is 651 of 672, as published.
+| Class | Inputs | Rule | Verdict |
+|---|---|---|---|
+| R. Already a CommonMark-side difference | 63 | Markup's CommonMark output differs from commonmark.js too | The groups of the commonmark.js section above |
+| V. Core version | 60 | cmark's core (0.29) differs from commonmark.js (0.31.2), and Markup's CommonMark output equals commonmark.js | Specification: Markup implements CommonMark 0.31.2 |
+| X. In a GFM extension | 1,129 | The two cores agree with each other and with Markup | Below |
+
+The 1,129 in class X:
+
+| Group | Inputs | Verdict |
+|---|---|---|
+| Inputs from the sets frozen under D-232, D-237 and D-242 (diff-core, diff-full, diff-domain), each carrying its ruling in the case meta | 1,113 | Arun's rulings: G2 (501), N6 (210), K (166), N2 (150), G3 (43), G6 (15), N5 (13), N1 (7), N4 (5), C1 (2), N3 (1). Almost all are extended autolinks and their domains |
+| The GFM tag filter applied inside raw HTML that is not a tag (an HTML comment, a CDATA section, text in an HTML block) | 10 (1 fuzz, 9 generated) | Markup filters there too; cmark-gfm filters tags only. The safer side, and frozen behaviour. A question for Arun, because it changes text inside a comment (Q1 in the D-514 note) |
+| `~` next to emphasis | 4 (generated) | With strikethrough on, cmark-gfm also changes how `*` and `_` runs next to `~` flank. GFM's strikethrough section doesn't change the emphasis rules, and the cores (with `~` as ordinary punctuation) agree with Markup. Specification |
+| An underscore in the last domain label of a URL | 1 (generated) | The same rule as the G2 and K rulings |
+| A task marker in a list item that starts on the same line as its parent's (`- - [X] …`) | 1 (fuzz) | Markup makes it a task item; cmark-gfm doesn't. GFM 0.29 doesn't decide. Frozen behaviour; a question for Arun (Q2 in the D-514 note) |
+
+**Result:** every one of the 1,252 has a recorded reason, and none is a Markup defect. On the GFM spec examples,
+Markup's score is 651 of 672, as published.
+
+**Corpus gaps closed (MK-14).** The audit's headerless tables were invisible because no input had an all-empty header
+row. The export now ends with 42 fixed `probe-` inputs (after the generated ones, so no earlier id changed): headerless
+tables, footnotes, URL, `www.` and email text, whitespace at emphasis edges, `~` next to emphasis, task items and the
+tag filter inside comments. And cmark-gfm now runs with footnotes on, as Markup's GFM mode does since D-513. 20 new
+known differences come from this: the 5 headerless tables and the 12 footnote inputs (both wait for the clean-room
+revision 11, after which they must disappear and the list is updated), and three already explained above (an
+underscore in a domain, `~` next to emphasis, the nested task item). 30,437 inputs, 7,152 known differences.
+With revision 11 integrated (Markup 2.1.0, D-521) those 17 no longer differ (the three footnote spec examples among
+them) and nothing new differs: 7,135 known differences.
 
 ## What this means for the version
 
@@ -73,4 +97,4 @@ On the GFM spec examples, Markup's score is 651 of 672, as published.
 - **Group 3 is the only open question.** Today's behaviour stays unless Arun rules otherwise. If he does, the change
   goes through the clean room as a contract-level requirement, because the Markdown parser is the author's code.
 - **The CI job** fails when the list changes either way: a new difference, or one that's gone. So a later change in
-  Markup's output on 30,395 inputs, 20,000 of them outside the frozen gate, can't pass unseen.
+  Markup's output on 30,437 inputs, 20,042 of them outside the frozen gate, can't pass unseen.

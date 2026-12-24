@@ -18,6 +18,7 @@ namespace Chuvadi.Markup.Markdown.Parsing
         FencedCode,
         HtmlBlock,
         Table,
+        FootnoteDefinition,
     }
 
     /// <summary>
@@ -132,6 +133,9 @@ namespace Chuvadi.Markup.Markdown.Parsing
         /// may not be a table header itself (-1 for none).
         /// </summary>
         public int RefusedDelimiterLine { get; set; } = -1;
+
+        /// <summary>For a table: whether TableLimitReached was reported for a body row refused by the cell limit.</summary>
+        public bool CellLimitReported { get; set; }
 
         /// <summary>For a paragraph: its last line so far was a lazy continuation line, not yet passed to its ancestors.</summary>
         public bool HasLazyEnd { get; set; }

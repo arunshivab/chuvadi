@@ -13,16 +13,24 @@ namespace Chuvadi.Markup.Css
         private readonly string _s;
         private int _pos;
         private CancellationPoll _poll;
+        private readonly MarkupWarningCollector? _w;
+        private List<int>? _joined; // positions in _s where a CR LF pair became one LF (to map back to the original input)
 
         /// <summary>Creates a tokenizer (input is preprocessed: CR/FF to LF, NUL to U+FFFD).</summary>
         public CssTokenizer(string css, CancellationToken cancellationToken = default)
+            : this(css, null, cancellationToken)
+        {
+        }
+
+        internal CssTokenizer(string css, MarkupWarningCollector? warnings, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(css);
+            _w = warnings;
             _s = Preprocess(css);
             _poll = new CancellationPoll(cancellationToken);
         }
 
-        private static string Preprocess(string s)
+        private string Preprocess(string s)
         {
             if (s.IndexOfAny(new[] { '\r', '\f', '\0' }) < 0) return s;
             var sb = new StringBuilder(s.Length);
@@ -32,14 +40,37 @@ namespace Chuvadi.Markup.Css
                 if (c == '\r')
                 {
                     sb.Append('\n');
-                    if (i + 1 < s.Length && s[i + 1] == '\n') i++;
+                    if (i + 1 < s.Length && s[i + 1] == '\n')
+                    {
+                        i++;
+                        (_joined ??= new List<int>()).Add(sb.Length);
+                    }
                 }
                 else if (c == '\f') sb.Append('\n');
-                else if (c == '\0') sb.Append('�');
+                else if (c == '\0')
+                {
+                    // CSS Syntax 3, as the Markdown and plain-text readers do (D-513): U+FFFD, and reported
+                    _w?.Report(MarkupWarningCode.NullCharacterReplaced, new SourceSpan(i, 1));
+                    sb.Append('\uFFFD');
+                }
                 else sb.Append(c);
             }
             return sb.ToString();
         }
+
+        /// <summary>Maps a position in the preprocessed text back to the original input.</summary>
+        private int Original(int pos)
+        {
+            if (_joined is null) return pos;
+            int n = 0;
+            while (n < _joined.Count && _joined[n] <= pos) n++;
+            return pos + n;
+        }
+
+        private SourceSpan Span(int start, int end) => new SourceSpan(Original(start), Math.Max(0, Original(end) - Original(start)));
+
+        /// <summary>The end of the input, as a position in the original text (for warnings).</summary>
+        internal int OriginalLength => Original(_s.Length);
 
         /// <summary>Tokenizes the whole input (without the EOF token).</summary>
         public List<CssToken> TokenizeAll()
@@ -47,8 +78,11 @@ namespace Chuvadi.Markup.Css
             var list = new List<CssToken>();
             while (true)
             {
+                SkipComments();
+                int start = _pos;
                 var t = Next();
                 if (t.Type == CssTokenType.EndOfFile) return list;
+                t.Offset = Original(start);
                 list.Add(t);
             }
         }
@@ -99,12 +133,7 @@ namespace Chuvadi.Markup.Css
         public CssToken Next()
         {
             _poll.Tick();
-            // comments
-            while (At(_pos) == '/' && At(_pos + 1) == '*')
-            {
-                int end = _s.IndexOf("*/", _pos + 2, StringComparison.Ordinal);
-                _pos = end < 0 ? _s.Length : end + 2;
-            }
+            SkipComments();
             if (Eof(_pos)) return new CssToken(CssTokenType.EndOfFile);
             char c = _s[_pos];
             if (IsWs(c))
@@ -169,6 +198,9 @@ namespace Chuvadi.Markup.Css
                     return new CssToken(CssTokenType.Delim, "@");
                 case '\\':
                     if (ValidEscape(_pos)) return ConsumeIdentLike();
+                    // D-513 (MK-09): a backslash that starts no escape (before a newline, or at the end of the input) is
+                    // kept as written; one at the end of the input is reported (CSS Syntax 3 would read it as U+FFFD)
+                    if (Eof(_pos + 1)) _w?.Report(MarkupWarningCode.InvalidEscape, Span(_pos, _pos + 1));
                     _pos++;
                     return new CssToken(CssTokenType.Delim, "\\");
             }
@@ -176,6 +208,15 @@ namespace Chuvadi.Markup.Css
             if (IsIdentStart(c)) return ConsumeIdentLike();
             _pos++;
             return new CssToken(CssTokenType.Delim, c.ToString());
+        }
+
+        private void SkipComments()
+        {
+            while (At(_pos) == '/' && At(_pos + 1) == '*')
+            {
+                int end = _s.IndexOf("*/", _pos + 2, StringComparison.Ordinal);
+                _pos = end < 0 ? _s.Length : end + 2;
+            }
         }
 
         private string ConsumeIdentSequence()
@@ -209,7 +250,7 @@ namespace Chuvadi.Markup.Css
             char c = _s[_pos];
             if (IsHex(c))
             {
-                int cp = 0, n = 0;
+                int start = _pos - 1, cp = 0, n = 0;
                 while (n < 6 && !Eof(_pos) && IsHex(_s[_pos]))
                 {
                     cp = cp * 16 + Convert.ToInt32(_s[_pos].ToString(), 16);
@@ -217,6 +258,8 @@ namespace Chuvadi.Markup.Css
                     n++;
                 }
                 if (!Eof(_pos) && IsWs(_s[_pos])) _pos++;
+                // CSS Syntax 3: an escape for zero, a surrogate or past U+10FFFF reads as U+FFFD; reported (D-509, G15)
+                if (cp == 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) _w?.Report(MarkupWarningCode.InvalidEscape, Span(start, _pos));
                 CharUtil.AppendCodePoint(sb, cp);
                 return;
             }
@@ -239,7 +282,14 @@ namespace Chuvadi.Markup.Css
                 if (c == '\n') return new CssToken(CssTokenType.BadString, sb.ToString());
                 if (c == '\\')
                 {
-                    if (Eof(_pos + 1)) { _pos++; continue; }
+                    if (Eof(_pos + 1))
+                    {
+                        // D-513 (MK-09): a backslash at the end of the input is kept in the string (CSS Syntax 3 drops it), and reported
+                        _w?.Report(MarkupWarningCode.InvalidEscape, Span(_pos, _pos + 1));
+                        sb.Append('\\');
+                        _pos++;
+                        continue;
+                    }
                     if (_s[_pos + 1] == '\n') { _pos += 2; continue; }
                     _pos++;
                     ConsumeEscape(sb);
@@ -306,6 +356,7 @@ namespace Chuvadi.Markup.Css
 
         private CssToken ConsumeUrl()
         {
+            int urlStart = _pos;
             var sb = new StringBuilder();
             while (IsWs(At(_pos))) _pos++;
             while (true)
@@ -325,12 +376,12 @@ namespace Chuvadi.Markup.Css
                         if (!Eof(_pos)) _pos++;
                         return new CssToken(CssTokenType.Url, sb.ToString());
                     }
-                    ConsumeBadUrlRemnants();
+                    ConsumeBadUrlRemnants(urlStart);
                     return new CssToken(CssTokenType.BadUrl);
                 }
                 if (c == '"' || c == '\'' || c == '(' || IsNonPrintable(c))
                 {
-                    ConsumeBadUrlRemnants();
+                    ConsumeBadUrlRemnants(urlStart);
                     return new CssToken(CssTokenType.BadUrl);
                 }
                 if (c == '\\')
@@ -341,7 +392,7 @@ namespace Chuvadi.Markup.Css
                         ConsumeEscape(sb);
                         continue;
                     }
-                    ConsumeBadUrlRemnants();
+                    ConsumeBadUrlRemnants(urlStart);
                     return new CssToken(CssTokenType.BadUrl);
                 }
                 sb.Append(c);
@@ -349,7 +400,14 @@ namespace Chuvadi.Markup.Css
             }
         }
 
-        private void ConsumeBadUrlRemnants()
+        private void ConsumeBadUrlRemnants(int urlStart)
+        {
+            ConsumeBadUrlRemnantsCore();
+            // D-509 (G15): a bad url() has no value; what it held is lost, so it is reported
+            _w?.Report(MarkupWarningCode.CssBadUrl, Span(urlStart, _pos));
+        }
+
+        private void ConsumeBadUrlRemnantsCore()
         {
             while (!Eof(_pos))
             {

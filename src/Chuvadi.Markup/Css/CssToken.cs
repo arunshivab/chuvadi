@@ -80,6 +80,9 @@ namespace Chuvadi.Markup.Css
         /// </summary>
         public string Value { get; }
 
+        /// <summary>Where the token starts in the original input (for warnings; 0 for tokens built in code).</summary>
+        internal int Offset { get; set; }
+
         /// <summary>For hash tokens: true if the name would be a valid identifier ("id" type).</summary>
         public bool IsIdHash { get; internal set; }
 

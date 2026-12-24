@@ -273,6 +273,12 @@ namespace Chuvadi.Markup.Html
         /// <summary>How the encoding was determined, for byte input.</summary>
         public HtmlEncodingSource EncodingSource { get; internal set; }
 
+        /// <summary>
+        /// For byte input: how many invalid byte sequences the decoder replaced with U+FFFD (the replaced bytes are not in
+        /// the text). Zero for string input. U+FFFD characters that were already in the input are not counted.
+        /// </summary>
+        public int ReplacementCount { get; internal set; }
+
         /// <summary>The DOCTYPE node, if any.</summary>
         public HtmlDocumentType? DocumentType
         {
@@ -327,7 +333,7 @@ namespace Chuvadi.Markup.Html
         /// <inheritdoc />
         public override HtmlNode Clone(bool deep = true)
         {
-            var d = new HtmlDocument { QuirksMode = QuirksMode, Encoding = Encoding, EncodingSource = EncodingSource };
+            var d = new HtmlDocument { QuirksMode = QuirksMode, Encoding = Encoding, EncodingSource = EncodingSource, ReplacementCount = ReplacementCount };
             if (deep) CloneChildrenInto(d);
             return d;
         }

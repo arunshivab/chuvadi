@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using Chuvadi.Mail.Mapi.Internal;
+using Chuvadi.Mail.Mapi.Internal.Tnef;
 
 namespace Chuvadi.Mail.Mapi;
 
@@ -169,17 +171,23 @@ public sealed class MapiMessage : IDisposable
         LegacyMessageValues? legacy = source.Legacy;
         ct.ThrowIfCancellationRequested();
 
-        MessageClass = BagValues.String(p, PropIds.MessageClass, ct) ?? legacy?.MessageClass;
+        var warnings = new List<MapiWarning>(source.Warnings);
+        string? storedClass = BagValues.String(p, PropIds.MessageClass, ct);
+        MessageClass = storedClass ?? legacy?.MessageClass;
+        // D-505, T4: the approved [MS-OXTNEF] 2.3.3.4 mapping changes the typed value; say so.
+        if (storedClass is null && legacy?.StoredMessageClass is string oldClass && !string.Equals(oldClass, legacy.MessageClass, StringComparison.Ordinal))
+            warnings.Add(new MapiWarning(MapiWarningCode.LegacyClassMapped, source.Path, null,
+                $"MessageClass is \"{legacy.MessageClass}\", the newer name for the stored attMessageClass \"{oldClass}\"."));
+        Warnings = warnings;
         Subject = BagValues.String(p, PropIds.Subject, ct) ?? legacy?.Subject;
         SubjectPrefix = BagValues.String(p, PropIds.SubjectPrefix, ct);
         NormalizedSubject = BagValues.String(p, PropIds.NormalizedSubject, ct);
         From = Address(p, PropIds.SenderName, PropIds.SenderAddressType, PropIds.SenderEmailAddress, PropIds.SenderSmtpAddress, ct) ?? legacy?.From;
         SentRepresenting = Address(p, PropIds.SentRepresentingName, PropIds.SentRepresentingAddressType,
             PropIds.SentRepresentingEmailAddress, PropIds.SentRepresentingSmtpAddress, ct);
-        // D-437, R2: most real .msg files store these two with a terminating NUL; the typed values drop exactly one, as
-        // TNEF does. The property itself (Properties) keeps the stored value, flagged TrailingNull.
-        DisplayTo = DropOneTrailingNul(BagValues.String(p, PropIds.DisplayTo, ct));
-        DisplayCc = DropOneTrailingNul(BagValues.String(p, PropIds.DisplayCc, ct));
+        // D-518 (Q3): exactly as stored, a writer's trailing NUL included; TypedValueTrailingNul says so.
+        DisplayTo = BagValues.String(p, PropIds.DisplayTo, ct);
+        DisplayCc = BagValues.String(p, PropIds.DisplayCc, ct);
         DisplayBcc = BagValues.String(p, PropIds.DisplayBcc, ct);
         SentTime = BagValues.Time(p, PropIds.ClientSubmitTime, ct) ?? legacy?.SentTime;
         ReceivedTime = BagValues.Time(p, PropIds.MessageDeliveryTime, ct) ?? legacy?.ReceivedTime;
@@ -188,10 +196,36 @@ public sealed class MapiMessage : IDisposable
         InternetMessageId = BagValues.String(p, PropIds.InternetMessageId, ct);
         InReplyTo = BagValues.String(p, PropIds.InReplyToId, ct);
         TransportMessageHeaders = BagValues.String(p, PropIds.TransportMessageHeaders, ct);
-        Importance = BagValues.Int32(p, PropIds.Importance, ct) is int imp
+        foreach (var (member, value) in new (string, string?)[]
+                 {
+                     ("MessageClass", MessageClass), ("Subject", Subject), ("SubjectPrefix", SubjectPrefix),
+                     ("NormalizedSubject", NormalizedSubject), ("DisplayTo", DisplayTo), ("DisplayCc", DisplayCc),
+                     ("DisplayBcc", DisplayBcc), ("InternetMessageId", InternetMessageId), ("InReplyTo", InReplyTo),
+                     ("TransportMessageHeaders", TransportMessageHeaders),
+                 })
+            TrailingNul(warnings, source.Path, member, value);
+        TrailingNul(warnings, source.Path, "From", From);
+        TrailingNul(warnings, source.Path, "SentRepresenting", SentRepresenting);
+        // D-529 (Q4 (a), the r4 check's O-1): the old-style "on behalf of" attributes stay raw; say so when nothing typed holds it.
+        if (SentRepresenting is null && source.TnefAttributes is { } tnefAttributes)
+            foreach (var g in tnefAttributes.Where(a => a.Level == MapiTnefLevel.Message && a.Id is TnefIds.Owner or TnefIds.SentFor)
+                                            .GroupBy(a => a.Id).OrderBy(g => g.Key))
+                warnings.Add(new MapiWarning(MapiWarningCode.LegacyAttributeNotMapped, source.Path, g.First().Offset,
+                    $"{(g.Key == TnefIds.Owner ? "attOwner" : "attSentFor")} ({g.First().Length} bytes{(g.Count() > 1 ? $", {g.Count()} times" : "")}) "
+                    + "is kept raw in TnefAttributes and not mapped to SentRepresenting, which is null."));
+        // D-511, MP-03: a stored value outside the enum reads null, and says so.
+        void OutOfRange(string member, ushort id, int stored, string what) =>
+            warnings.Add(new MapiWarning(MapiWarningCode.TypedValueOutOfRange, source.Path, null,
+                $"{member} is {what}: the stored property 0x{id:X4} is {stored}, which the spec doesn't define. Properties keeps it."));
+        int? storedImportance = BagValues.Int32(p, PropIds.Importance, ct);
+        Importance = storedImportance is int imp
             ? (imp is >= 0 and <= 2 ? (MapiImportance)imp : null)
             : legacy?.Importance;
-        Sensitivity = BagValues.Int32(p, PropIds.Sensitivity, ct) is int sens && sens is >= 0 and <= 3 ? (MapiSensitivity)sens : null;
+        if (storedImportance is int badImp and not (>= 0 and <= 2)) OutOfRange("Importance", PropIds.Importance, badImp, "null");
+        int? storedSensitivity = BagValues.Int32(p, PropIds.Sensitivity, ct);
+        Sensitivity = storedSensitivity is int sens && sens is >= 0 and <= 3 ? (MapiSensitivity)sens : null;
+        if (storedSensitivity is int badSens and not (>= 0 and <= 3)) OutOfRange("Sensitivity", PropIds.Sensitivity, badSens, "null");
+        if (BagValues.Int32(p, PropIds.NativeBody, ct) is int badNb and not (>= 0 and <= 4)) OutOfRange("Body.NativeBody", PropIds.NativeBody, badNb, "null");
         Flags = BagValues.Int32(p, PropIds.MessageFlags, ct) is int fl ? (MapiMessageFlags)fl : legacy?.Flags;
         Security = SecurityOf(MessageClass);
 
@@ -211,9 +245,12 @@ public sealed class MapiMessage : IDisposable
             // The resend flags 0x10000000 and 0x80000000 may be combined with the type ([MS-OXOMSG] 2.2.3.1).
             int? baseType = rawType & ~unchecked((int)0x90000000);
             var type = baseType is >= 0 and <= 3 ? (MapiRecipientType)baseType.Value : MapiRecipientType.Unknown;
+            if (rawType is int badType && baseType is not (>= 0 and <= 3))
+                OutOfRange($"Recipients[{i}].Type", PropIds.RecipientType, badType, "Unknown");
             var address = Address(r, PropIds.DisplayName, PropIds.AddressType, PropIds.EmailAddress, PropIds.SmtpAddress, ct)
                           ?? new MapiAddress(null, null, null, null);
             recipients[i] = new MapiRecipient(i, type, address, r);
+            TrailingNul(warnings, source.Path, $"Recipients[{i}].Address", address);
         }
         recipientsOut = recipients;
 
@@ -222,6 +259,16 @@ public sealed class MapiMessage : IDisposable
         {
             ct.ThrowIfCancellationRequested();
             attachments[i] = new MapiAttachment(this, source.Attachments[i], i, ct);
+            if (attachments[i].Kind == MapiAttachmentKind.Unknown && attachments[i].StoredMethod is int badMethod)
+                OutOfRange($"Attachments[{i}].Kind", PropIds.AttachMethod, badMethod, "Unknown");
+            MapiAttachment at = attachments[i];
+            foreach (var (member, value) in new (string, string?)[]
+                     {
+                         ("FileName", at.FileName), ("ShortFileName", at.ShortFileName), ("DisplayName", at.DisplayName),
+                         ("Extension", at.Extension), ("MimeType", at.MimeType), ("ContentId", at.ContentId),
+                         ("ContentLocation", at.ContentLocation), ("ReferencePath", at.ReferencePath),
+                     })
+                TrailingNul(warnings, source.Path, $"Attachments[{i}].{member}", value);
         }
         attachmentsOut = attachments;
     }
@@ -241,17 +288,32 @@ public sealed class MapiMessage : IDisposable
     /// <summary>Whom the message was sent on behalf of (PidTagSentRepresenting*).</summary>
     public MapiAddress? SentRepresenting { get; private set; }
     /// <summary>
-    /// PidTagDisplayTo as stored, less one trailing NUL if the value ends in one (many .msg writers store it with its
-    /// terminator). The property in <see cref="Properties"/> keeps the stored value and flags
-    /// <see cref="MapiValueWarnings.TrailingNull"/>.
+    /// PidTagDisplayTo exactly as stored. Many .msg writers store it with its terminating NUL; that NUL is kept, and
+    /// <see cref="Warnings"/> has a <see cref="MapiWarningCode.TypedValueTrailingNul"/> for it (D-518), as for every
+    /// typed text member.
     /// </summary>
     public string? DisplayTo { get; private set; }
-    /// <summary>PidTagDisplayCc as stored, less one trailing NUL, as for <see cref="DisplayTo"/>.</summary>
+    /// <summary>PidTagDisplayCc exactly as stored, as for <see cref="DisplayTo"/>.</summary>
     public string? DisplayCc { get; private set; }
+    /// <summary>PidTagDisplayBcc exactly as stored, as for <see cref="DisplayTo"/>.</summary>
     public string? DisplayBcc { get; private set; }
 
-    private static string? DropOneTrailingNul(string? value) =>
-        value is { Length: > 0 } && value[^1] == '\0' ? value[..^1] : value;
+    // D-518 (Q3): a typed text member that ends in U+0000 keeps it and is reported.
+    private static void TrailingNul(List<MapiWarning> warnings, string path, string member, string? value)
+    {
+        if (value is { Length: > 0 } && value[^1] == '\0')
+            warnings.Add(new MapiWarning(MapiWarningCode.TypedValueTrailingNul, path, null,
+                $"{member} ends in U+0000, kept exactly as stored (most likely the writer's terminator)."));
+    }
+
+    private static void TrailingNul(List<MapiWarning> warnings, string path, string member, MapiAddress? a)
+    {
+        if (a is null) return;
+        TrailingNul(warnings, path, member + ".DisplayName", a.DisplayName);
+        TrailingNul(warnings, path, member + ".AddressType", a.AddressType);
+        TrailingNul(warnings, path, member + ".EmailAddress", a.EmailAddress);
+        TrailingNul(warnings, path, member + ".SmtpAddress", a.SmtpAddress);
+    }
     public IReadOnlyList<MapiRecipient> Recipients { get; private set; }
     /// <summary>PidTagClientSubmitTime, UTC.</summary>
     public DateTimeOffset? SentTime { get; private set; }
@@ -281,6 +343,44 @@ public sealed class MapiMessage : IDisposable
     public ushort? TnefKey => _source.TnefKey;
     /// <summary>True when bytes follow the last complete TNEF attribute. They are not read.</summary>
     public bool HasTrailingData => _source.HasTrailingData;
+    /// <summary>For a TNEF stream with trailing data, the offset of its first byte in the input; otherwise null.</summary>
+    public long? TrailingDataOffset => _source.TrailingDataOffset;
+
+    /// <summary>
+    /// What this message's container held that the model has no slot for, or that was read with a loss (D-505): a
+    /// stream no entry names, a count the header disagrees on, a duplicate property, an
+    /// unreadable old-style TNEF value, and so on. Found while opening, for this message, its recipients and its
+    /// attachments (a nested message has its own list). The values stay exactly as stored. Empty when there is nothing
+    /// to report.
+    /// </summary>
+    public IReadOnlyList<MapiWarning> Warnings { get; private set; } = Array.Empty<MapiWarning>();
+
+    /// <summary>.msg: the recipient count in the property stream's header ([MS-OXMSG] 2.4.1); null for TNEF. The
+    /// recipients are the storages found; a difference is a <see cref="MapiWarningCode.CountMismatch"/> warning.</summary>
+    public uint? StoredRecipientCount => _source.Header?.RecipientCount;
+    /// <summary>.msg: the attachment count in the property stream's header; null for TNEF.</summary>
+    public uint? StoredAttachmentCount => _source.Header?.AttachmentCount;
+    /// <summary>.msg: the next recipient id in the property stream's header; null for TNEF.</summary>
+    public uint? StoredNextRecipientId => _source.Header?.NextRecipientId;
+    /// <summary>.msg: the next attachment id in the property stream's header; null for TNEF.</summary>
+    public uint? StoredNextAttachmentId => _source.Header?.NextAttachmentId;
+    /// <summary>
+    /// .msg: how many places hold non-zero reserved bytes, which [MS-OXMSG] 2.4 says a reader ignores: property-stream
+    /// headers plus property entries (the unused part of an entry's 8-byte value), over this message, its recipients
+    /// and its attachments (a nested message has its own count). 0 when every reserved byte is zero; null for TNEF.
+    /// Real writers fill these bytes routinely, so this is a count, not a warning (D-518). The bytes stay in the file.
+    /// </summary>
+    public int? NonZeroReservedCount => _source.NonZeroReservedCount;
+
+    /// <summary>
+    /// .msg: every stream and storage in this message's own storage, read-only, with bounded reads, including any that
+    /// no property entry names (<see cref="MapiWarningCode.UnreferencedEntry"/>). Null for TNEF.
+    /// </summary>
+    public IReadOnlyList<MapiStorageEntry>? GetStorageEntries(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        return _source.StorageEntries(cancellationToken);
+    }
 
     // ---- Bodies -------------------------------------------------------------------------------------------------
 
@@ -311,14 +411,26 @@ public sealed class MapiMessage : IDisposable
     }
 
     /// <summary>The RTF body (PidTagRtfCompressed, decompressed), exactly as produced; null if there is none.</summary>
-    public byte[]? GetRtfBody(CancellationToken cancellationToken = default)
+    public byte[]? GetRtfBody(CancellationToken cancellationToken = default) => RtfBody(null, cancellationToken);
+
+    /// <summary>As <see cref="GetRtfBody(CancellationToken)"/>, with what was not part of the RTF reported
+    /// (<see cref="MapiWarningCode.CompressedRtfTrailingBytes"/>).</summary>
+    public byte[]? GetRtfBody(out IReadOnlyList<MapiWarning> warnings, CancellationToken cancellationToken = default)
+    {
+        var list = new List<MapiWarning>();
+        byte[]? rtf = RtfBody(list, cancellationToken);
+        warnings = list;
+        return rtf;
+    }
+
+    private byte[]? RtfBody(List<MapiWarning>? warnings, CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
         MapiProperty? p = Properties.Find(PropIds.RtfCompressed, MapiPropertyType.Binary);
         if (p is null)
             return null;
         ReadOnlyMemory<byte> compressed = p.GetRawBytes(cancellationToken);
-        return CompressedRtf.Decompress(compressed.Span, _context.Options, _source.Path, cancellationToken);
+        return CompressedRtf.Decompress(compressed.Span, _context.Options, _source.Path, cancellationToken, warnings);
     }
 
     /// <summary>
@@ -327,25 +439,67 @@ public sealed class MapiMessage : IDisposable
     /// RTF body or it doesn't encapsulate HTML. Characters are kept exactly as the RTF gives them; a lone surrogate, which
     /// UTF-8 cannot hold, becomes U+FFFD. Not sanitised: sanitise it before showing it.
     /// </summary>
-    public MapiHtmlBody? GetHtmlFromRtf(CancellationToken cancellationToken = default)
+    public MapiHtmlBody? GetHtmlFromRtf(CancellationToken cancellationToken = default) => HtmlFromRtf(null, cancellationToken);
+
+    /// <summary>
+    /// As <see cref="GetHtmlFromRtf(CancellationToken)"/>, with everything the RTF held that is not in the HTML reported:
+    /// pictures, objects and <c>\bin</c> data outside <c>\htmlrtf</c>, field instructions (with their text), text
+    /// destinations such as annotations, page and table breaks, skipped <c>\*\mhtmltag</c> groups, bytes that became
+    /// U+FFFD, and a truncated or over-long RTF. Empty when nothing was left out.
+    /// </summary>
+    public MapiHtmlBody? GetHtmlFromRtf(out IReadOnlyList<MapiWarning> warnings, CancellationToken cancellationToken = default)
     {
-        byte[]? rtf = GetRtfBody(cancellationToken);
+        var list = new List<MapiWarning>();
+        MapiHtmlBody? html = HtmlFromRtf(list, cancellationToken);
+        warnings = list;
+        return html;
+    }
+
+    private MapiHtmlBody? HtmlFromRtf(List<MapiWarning>? warnings, CancellationToken cancellationToken)
+    {
+        byte[]? rtf = RtfBody(warnings, cancellationToken);
         if (rtf is null || RtfDeencapsulator.Detect(rtf, _context.Options, _source.Path, cancellationToken) != RtfEncapsulation.Html)
             return null;
-        string html = RtfDeencapsulator.Extract(rtf, html: true, _context.Options, _source.Path, cancellationToken);
+        string html = RtfDeencapsulator.Extract(rtf, html: true, _context.Options, _source.Path, cancellationToken, warnings);
+        if (warnings is not null && LoneSurrogates(html) is int lone and > 0)
+            warnings.Add(new MapiWarning(MapiWarningCode.LoneSurrogateReplaced, _source.Path, null,
+                $"{lone} lone surrogate(s) from \\u escapes became U+FFFD; UTF-8 cannot hold them."));
         return new MapiHtmlBody(new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(html), 65001);
+    }
+
+    private static int LoneSurrogates(string s)
+    {
+        int n = 0;
+        for (int i = 0; i < s.Length; i++)
+        {
+            if (char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1])) { i++; continue; }
+            if (char.IsSurrogate(s[i])) n++;
+        }
+        return n;
     }
 
     /// <summary>
     /// The original plain text of an RTF body produced from plain text ([MS-OXRTFEX]: marked <c>\fromtext</c>). Null if
     /// there is no RTF body or it wasn't produced from plain text.
     /// </summary>
-    public string? GetTextFromRtf(CancellationToken cancellationToken = default)
+    public string? GetTextFromRtf(CancellationToken cancellationToken = default) => TextFromRtf(null, cancellationToken);
+
+    /// <summary>As <see cref="GetTextFromRtf(CancellationToken)"/>, with everything the RTF held that is not in the text
+    /// reported, as for <see cref="GetHtmlFromRtf(out IReadOnlyList{MapiWarning}, CancellationToken)"/>.</summary>
+    public string? GetTextFromRtf(out IReadOnlyList<MapiWarning> warnings, CancellationToken cancellationToken = default)
     {
-        byte[]? rtf = GetRtfBody(cancellationToken);
+        var list = new List<MapiWarning>();
+        string? text = TextFromRtf(list, cancellationToken);
+        warnings = list;
+        return text;
+    }
+
+    private string? TextFromRtf(List<MapiWarning>? warnings, CancellationToken cancellationToken)
+    {
+        byte[]? rtf = RtfBody(warnings, cancellationToken);
         if (rtf is null || RtfDeencapsulator.Detect(rtf, _context.Options, _source.Path, cancellationToken) != RtfEncapsulation.Text)
             return null;
-        return RtfDeencapsulator.Extract(rtf, html: false, _context.Options, _source.Path, cancellationToken);
+        return RtfDeencapsulator.Extract(rtf, html: false, _context.Options, _source.Path, cancellationToken, warnings);
     }
 
     /// <summary>The attachment whose content id (PidTagAttachContentId) is <paramref name="contentId"/>, for

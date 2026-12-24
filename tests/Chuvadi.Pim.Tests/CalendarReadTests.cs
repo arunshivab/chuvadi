@@ -38,7 +38,7 @@ public class CalendarReadTests
         Assert.Single(master.Overrides);
         Assert.Equal("Rao, Meena", master.Overrides[0].Attendees[1].CommonName);
         Assert.Equal("TENTATIVE", master.Overrides[0].FindProperty("X-MICROSOFT-CDO-BUSYSTATUS")!.Value);
-        Assert.Equal("Every week on Tuesday, until 29 Dec 2026 15:00 UTC; except 1 date", master.Recurrence!.ToDisplayText());
+        Assert.Equal("Every week on Tuesday, until 29 Dec 2026 15:00 UTC, weeks start on Sunday; except 1 date", master.Recurrence!.ToDisplayText()); // D-507: WKST is described
     }
 
     [Fact]
@@ -165,7 +165,7 @@ public class CalendarReadTests
     public void Caps_stop_expansion_and_say_so()
     {
         CalendarObject never = Cal("BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:x\nDTSTART:20260105T090000Z\nRRULE:FREQ=SECONDLY;BYMONTH=2;BYMONTHDAY=30\nEND:VEVENT\nEND:VCALENDAR");
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = CpuWatch.StartNew();
         OccurrenceResult r = never.Events.Single().Recurrence!.Expand(DateTimeOffset.MinValue, DateTimeOffset.MaxValue, new CalendarTimeResolver(never));
         Assert.True(r.Truncated);
         Assert.Contains("MaxRecurrenceIterations", r.Reason);
@@ -304,7 +304,7 @@ public class CalendarRegressionTests
         string ics = CalendarTestData.GoogleInvite.Replace("TZOFFSETFROM:+0530", "TZOFFSETFROM:+0530\nRRULE:FREQ=SECONDLY;BYSETPOS=-1").Replace("\n", "\r\n");
         CalendarObject cal = CalendarReader.Read(ics).Calendars.Single();
         var res = new CalendarTimeResolver(cal, new CalendarTimeOptions { MaxRecurrenceIterations = 200_000, MaxOccurrences = 200 });
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = CpuWatch.StartNew();
         OccurrenceResult r = cal.Events[0].Recurrence!.Expand(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2028, 1, 1, 0, 0, 0, TimeSpan.Zero), res);
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), sw.Elapsed.ToString());
         Assert.Equal(200, r.Occurrences.Count);

@@ -89,7 +89,16 @@ namespace Chuvadi.Markup.Html
             Offset = offset;
         }
 
-        /// <summary>Error code, e.g. <c>unexpected-null-character</c>.</summary>
+        /// <summary>
+        /// Error code: a WHATWG parse error code such as <c>unexpected-null-character</c>, or one of Chuvadi's own codes
+        /// for where a limit changed the result:
+        /// <c>chuvadi-attribute-value-truncated</c> (an attribute value cut at <see cref="MarkupLimits.MaxAttributeValueChars"/>),
+        /// <c>chuvadi-too-many-attributes</c> (attributes past <see cref="MarkupLimits.MaxAttributesPerElement"/> dropped),
+        /// <c>chuvadi-depth-limit</c> (a node placed under the deepest allowed ancestor because of
+        /// <see cref="MarkupLimits.MaxNestingDepth"/>; its content is kept, flatter than written) and
+        /// <c>chuvadi-formatting-limit</c> (the oldest active formatting element is no longer reconstructed, because the list
+        /// reached <see cref="MarkupLimits.MaxNestingDepth"/>).
+        /// </summary>
         public string Code { get; }
 
         /// <summary>Offset in the newline-normalized input.</summary>

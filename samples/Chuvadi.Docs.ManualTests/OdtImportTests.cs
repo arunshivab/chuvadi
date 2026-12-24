@@ -487,7 +487,7 @@ public static class OdtImportTests
             var deep = Odt(string.Concat(Enumerable.Repeat("<text:span>", 300)) + "x" + string.Concat(Enumerable.Repeat("</text:span>", 300)));
             AssertThrows<DocxSecurityLimitException>(() => Load(deep), "XML depth (default 256)");
             var bomb = Odt("<table:table><table:table-column/><table:table-row table:number-rows-repeated=\"100000000\"><table:table-cell><text:p>x</text:p></table:table-cell></table:table-row></table:table>");
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var ex = AssertLimit(() => Load(bomb));
             AssertTrue(ex.Limit == DocxLimit.Elements && sw.ElapsedMilliseconds < 10_000, "repeated rows count as elements");
             string Nested(int n) => n == 0 ? "<text:p>x</text:p>" : "<table:table><table:table-column/><table:table-row><table:table-cell>" + Nested(n - 1) + "</table:table-cell></table:table-row></table:table>";
@@ -526,6 +526,7 @@ public static class OdtImportTests
             var sw = Stopwatch.StartNew();
             int start = Environment.TickCount;
             long cases = 0, loaded = 0;
+            // wall-clock: fuzz time budget
             while (sw.Elapsed.TotalSeconds < seconds)
             {
                 int caseSeed = start + (int)cases++;
@@ -552,7 +553,7 @@ public static class OdtImportTests
                     if (b >= 0 && e > b) input = Odt(str[(b + 13)..e], autos);
                 }
                 long before = GC.GetAllocatedBytesForCurrentThread();
-                var t = Stopwatch.StartNew();
+                var t = CpuWatch.StartNew();
                 try
                 {
                     var doc = Load(input);

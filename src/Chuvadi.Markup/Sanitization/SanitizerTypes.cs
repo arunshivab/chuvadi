@@ -126,8 +126,9 @@ namespace Chuvadi.Markup.Sanitization
     public sealed class SanitizeResult
     {
         internal SanitizeResult(string html, Html.HtmlDocumentFragment fragment, List<SanitizerAction> actions, int actionCount,
-            List<BlockedResource> blocked, bool stable, int passes, string title, List<string> warnings)
+            List<BlockedResource> blocked, bool stable, int passes, string title, List<string> warnings, int replacementCount = 0)
         {
+            ReplacementCount = replacementCount;
             Html = html;
             Fragment = fragment;
             Actions = actions;
@@ -165,5 +166,18 @@ namespace Chuvadi.Markup.Sanitization
 
         /// <summary>Notes such as the plain-text fallback being used.</summary>
         public IReadOnlyList<string> Warnings { get; }
+
+        /// <summary>
+        /// For byte input: how many invalid byte sequences the decoder replaced with U+FFFD before sanitizing (the same as
+        /// <see cref="Html.HtmlDocument.ReplacementCount"/>). Zero for string input.
+        /// </summary>
+        public int ReplacementCount { get; }
+
+        /// <summary>
+        /// For <see cref="Markdown.MarkdownConverter.ToSafeHtml"/>: what the Markdown stage (parsing and rendering) did not
+        /// carry exactly, one entry per code (D-509). The sanitizer's own changes are in <see cref="Actions"/>. Empty for
+        /// HTML input.
+        /// </summary>
+        public IReadOnlyList<MarkupWarning> ConversionWarnings { get; internal set; } = System.Array.Empty<MarkupWarning>();
     }
 }

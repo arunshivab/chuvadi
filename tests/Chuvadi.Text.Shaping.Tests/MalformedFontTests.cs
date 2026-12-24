@@ -99,7 +99,7 @@ public class MalformedFontTests
     public void EveryFixtureWalksItsLayoutTablesWithoutThrowing()
     {
         // The layout views over every d.6 fixture that loads and every M3 variant: no exception, no hang.
-        Stopwatch time = Stopwatch.StartNew();
+        CpuWatch time = CpuWatch.StartNew();
         foreach (object[] f in Fixtures())
         {
             if (OpenTypeFont.TryLoad(Build((string)f[0]), 0, out OpenTypeFont? font))
@@ -125,7 +125,7 @@ public class MalformedFontTests
         ShapingFont font = ShapingFont.Get(OpenTypeFont.Load(data));
         ShapeOptions options = new ShapeOptions { Script = Script.Parse(script), Language = Language.Default };
         string text = string.Concat(codePoints.Split(' ').Select(h => char.ConvertFromUtf32(int.Parse(h, NumberStyles.HexNumber, CultureInfo.InvariantCulture))));
-        Stopwatch watch = Stopwatch.StartNew();
+        CpuWatch watch = CpuWatch.StartNew();
         ShapedRun run = TextShaper.Shape(font, text, options);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"shaping took {watch.Elapsed.TotalMilliseconds} ms");
         return run;

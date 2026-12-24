@@ -88,7 +88,7 @@ public class PrintedPagesTests
     {
         // The Reader's case (D-282): A1 and XFD1048576. Before D-291 opening built every page record (3.3 GB, 5.9 s)
         // and then failed on MaxPages.
-        Stopwatch watch = Stopwatch.StartNew();
+        CpuWatch watch = CpuWatch.StartNew();
         using LaidOutDocument doc = Open(Measured("extent-a1-xfd1048576.xlsx"));
         LaidOutPage first = doc.GetPage(0);
         watch.Stop();

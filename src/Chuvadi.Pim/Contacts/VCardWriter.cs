@@ -127,10 +127,27 @@ public static class VCardWriter
         if (card.Find("FN") is null) Note(notes, PimWarningCode.RequiredPropertyMissing, $"{where}: FN is required and missing; nothing was added.");
         if (!v4 && card.Find("N") is null) Note(notes, PimWarningCode.RequiredPropertyMissing, $"{where}: N is required in 3.0 and missing; nothing was added.");
 
+        bool seenVersion = false;
         foreach (VCardProperty p in card.Properties)
         {
             ct.ThrowIfCancellationRequested();
-            if (p.NameIs("VERSION") || p.NameIs("BEGIN") || p.NameIs("END")) continue;
+            if (p.NameIs("VERSION"))
+            {
+                // One VERSION is written (the target). A second one in the card is reported, not written (D-507).
+                if (!p.IsMalformed && seenVersion)
+                    Note(notes, PimWarningCode.DuplicateProperty,
+                        $"{where}: VERSION is given more than once{LineText(p)} (\"{Short(p.RawValue)}\"); one VERSION line is written.");
+                seenVersion = true;
+                continue;
+            }
+            if ((p.NameIs("BEGIN") || p.NameIs("END")) && !p.IsMalformed && p.Value.Trim().Equals("VCARD", StringComparison.OrdinalIgnoreCase))
+            {
+                // Cannot come from the reader (it nests cards instead); a program-made one would break the card's structure.
+                Note(notes, PimWarningCode.DuplicateProperty,
+                    $"{where}: a {p.Name}:VCARD property{LineText(p)} is not written; the writer writes the card's own BEGIN and END lines.");
+                continue;
+            }
+            // Other BEGIN:x / END:x lines inside a card (an application's own block) are written as read (D-507).
             if (labelsMapped.Contains(p)) continue;
             if (p.IsMalformed)
                 throw new PimWriteException(PimWriteProblem.MalformedProperty,

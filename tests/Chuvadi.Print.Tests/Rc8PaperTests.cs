@@ -384,6 +384,7 @@ public class Rc8PaperTests
         PrintResult result = new PrintJob(FakeDocument.Uniform(1, A4)).WithRasterizer(new FakeRasterizer()).PrintTo(target);
         Assert.Equal(PrintJobStatus.Failed, result.Status);
         Assert.Equal("The printer is not accepting jobs (printer-state-reasons: paused).", result.Error);
+        // wall-clock: a printer wait over the network
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30));
         Assert.Empty(printer.PrintJobs);
 
@@ -413,6 +414,7 @@ public class Rc8PaperTests
         PrintResult result = new PrintJob(FakeDocument.Uniform(1, A4)).SubmitTo(target);
         Assert.Equal(PrintJobStatus.Failed, result.Status);
         Assert.StartsWith("The printer did not accept jobs within 0.3 seconds", result.Error);
+        // wall-clock: a printer wait over the network
         Assert.True(clock.Elapsed >= TimeSpan.FromMilliseconds(250));
         Assert.True(AttributeReads(printer) > 2);
         Assert.Empty(printer.PrintJobs);
@@ -428,6 +430,7 @@ public class Rc8PaperTests
         var clock = Stopwatch.StartNew();
         PrintResult result = await Task.Run(() => new PrintJob(FakeDocument.Uniform(1, A4)).WithRasterizer(new FakeRasterizer()).PrintTo(target, cts.Token));
         Assert.Equal(PrintJobStatus.Cancelled, result.Status);
+        // wall-clock: a printer wait over the network
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30));
         Assert.Empty(printer.PrintJobs);
     }

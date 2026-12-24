@@ -48,6 +48,15 @@ public sealed class Presentation : IDisposable
     public ActiveContentReport ActiveContent { get; }
     /// <summary>What was skipped or could not be shown, and why.</summary>
     public IReadOnlyList<SlidesWarning> Warnings { get; }
+    /// <summary>The fonts stored in the file (.pptx and .odp), in the file's order; empty when there are none. A .ppt's
+    /// embedded fonts are not exposed yet: a warning says when a file has them.</summary>
+    public IReadOnlyList<EmbeddedFont> EmbeddedFonts { get; internal init; } = Array.Empty<EmbeddedFont>();
+
+    /// <summary>1.2.0: the sections, in file order (empty when the format or file has none).</summary>
+    public IReadOnlyList<SlideSection> Sections { get; internal init; } = Array.Empty<SlideSection>();
+
+    /// <summary>1.2.0: the custom shows, in file order.</summary>
+    public IReadOnlyList<CustomShow> CustomShows { get; internal init; } = Array.Empty<CustomShow>();
 
     /// <summary>
     /// Reads a presentation (.pptx or .odp; the format is detected from the bytes). The stream is read to its end
@@ -97,7 +106,19 @@ public sealed class Presentation : IDisposable
 
     /// <summary>The text of every slide, in shape order. See <see cref="TextExtractOptions"/>.</summary>
     public string ExtractText(TextExtractOptions? options = null, CancellationToken cancellationToken = default)
-        => TextExtractor.Extract(this, options ?? new TextExtractOptions(), cancellationToken);
+        => TextExtractor.Extract(this, options ?? new TextExtractOptions(), null, cancellationToken);
+
+    /// <summary>
+    /// The same text as <see cref="ExtractText"/>, with a list of what it left out and why: content the options exclude
+    /// (hidden slides and shapes, master and layout shapes, notes, comments, alt text) and shapes whose content has no
+    /// text form (charts, SmartArt, embedded objects, media). 1.1.0 rev3 (audit F-3): nothing is left out silently.
+    /// </summary>
+    public TextExtractResult ExtractTextDetailed(TextExtractOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var omitted = new List<TextOmission>();
+        string text = TextExtractor.Extract(this, options ?? new TextExtractOptions(), omitted, cancellationToken);
+        return new TextExtractResult(text, omitted);
+    }
 
     /// <summary>Releases the pictures' source. Pictures can no longer be read afterwards.</summary>
     public void Dispose() => _images?.Dispose();
@@ -175,4 +196,55 @@ public sealed class TextExtractOptions
     public bool IncludeComments { get; set; }
     /// <summary>Write "Slide n" before each slide's text. Default true.</summary>
     public bool SlideHeadings { get; set; } = true;
+    /// <summary>
+    /// Include each shape's alternative text, title and stored description (a chart's title, an object's program id),
+    /// as lines starting "Alt text: ", "Title: " and "Description: ", after the shape's own text. These are the only
+    /// searchable text of pictures, charts and objects. Default false, so the default output is unchanged.
+    /// </summary>
+    public bool IncludeAltText { get; set; }
 }
+
+/// <summary>What <see cref="Presentation.ExtractTextDetailed"/> returns: the text, and what it left out.</summary>
+public sealed class TextExtractResult
+{
+    internal TextExtractResult(string text, IReadOnlyList<TextOmission> omitted)
+    {
+        Text = text;
+        Omitted = omitted;
+    }
+
+    /// <summary>Exactly what <see cref="Presentation.ExtractText"/> returns for the same options.</summary>
+    public string Text { get; }
+
+    /// <summary>What is not in <see cref="Text"/>, in slide and shape order. Empty when nothing was left out.</summary>
+    public IReadOnlyList<TextOmission> Omitted { get; }
+}
+
+/// <summary>Why content is not in the extracted text.</summary>
+public enum TextOmissionKind
+{
+    /// <summary>A hidden slide (<see cref="TextExtractOptions.IncludeHiddenSlides"/> is off).</summary>
+    HiddenSlide,
+    /// <summary>A hidden shape with text (<see cref="TextExtractOptions.IncludeHiddenShapes"/> is off).</summary>
+    HiddenShape,
+    /// <summary>A master or layout shape with text (<see cref="TextExtractOptions.IncludeMasterAndLayoutShapes"/> is off).</summary>
+    MasterOrLayoutShape,
+    /// <summary>The slide's notes (<see cref="TextExtractOptions.IncludeNotes"/> is off).</summary>
+    Notes,
+    /// <summary>The slide's comments (<see cref="TextExtractOptions.IncludeComments"/> is off).</summary>
+    Comments,
+    /// <summary>A shape's alt text, title or description (<see cref="TextExtractOptions.IncludeAltText"/> is off).</summary>
+    AltText,
+    /// <summary>A chart, SmartArt diagram, embedded object, media or other <see cref="UnsupportedShape"/>: its content
+    /// has no text form here (whatever the options).</summary>
+    UnsupportedShape,
+}
+
+/// <summary>One thing left out of the extracted text.</summary>
+/// <param name="SlideIndex">The slide's <see cref="Slide.Index"/>.</param>
+/// <param name="Kind">Why it was left out.</param>
+/// <param name="ShapeId">The shape's id as stored, or null for slide-level items.</param>
+/// <param name="ShapeName">The shape's name as stored, or null.</param>
+/// <param name="Detail">More about it: for <see cref="TextOmissionKind.UnsupportedShape"/> the
+/// <see cref="UnsupportedKind"/> name; otherwise null.</param>
+public sealed record TextOmission(int SlideIndex, TextOmissionKind Kind, string? ShapeId, string? ShapeName, string? Detail);

@@ -21,7 +21,7 @@ Implemented from Microsoft's published Open Specifications only. No other implem
 - [MS-OXRTFEX] 2.2.3.2 names no code page for text outside `\htmltag` groups; it is decoded with the current font's code page, else the default, as RTF itself does. `\plain` resets the font to `\deff`.
 - [MS-OXTNEF] old-style dates (2.1.3.3.4) have no time zone; they are read as UTC.
 - [MS-OXMSG] 2.4.2.2 says a PtypString8 entry's size is the stream size plus 1. Two writers in the test-only corpus below record the stream's own size and store the NUL in the stream; that form is accepted (D-437), read exactly as stored and flagged `TrailingNull`.
-- [MS-OXMSG] 2.4.2.2 says a single-valued string stream holds no terminator. Most real files store PidTagDisplayTo and PidTagDisplayCc with one; the value is kept and flagged (B5), and the typed `DisplayTo` and `DisplayCc` drop one trailing NUL (D-437).
+- [MS-OXMSG] 2.4.2.2 says a single-valued string stream holds no terminator. Most real files store PidTagDisplayTo and PidTagDisplayCc with one; the value is kept and flagged (B5). From 0.2.0 the typed `DisplayTo`, `DisplayCc` and every other typed text member keep it too, and `Warnings` reports it (D-518, replacing D-437's drop).
 - [MS-OXTNEF] 3.1's sample message is inconsistent: its attMsgProps attribute doesn't match its own declared length or checksum. The test fixtures use only the parts that verify: the first eight attributes, and the first 38 encapsulated properties byte for byte.
 
 ## Test-only data

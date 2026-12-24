@@ -20,6 +20,10 @@ They are on by default (GUIDE.md). Every structural limit throws before memory i
 
 Inline binary data larger than its cap is not decoded at all: its size is worked out from the base64 length.
 
+Warning lists are bounded too: the reader's by `MaxWarnings`, and `Expand`'s (0.2.0) by
+`CalendarRecurrence.MaxExpandWarnings` (1,000); the rest are counted, not listed. Each expansion warning that can
+repeat (a leap second, an end past year 9999) is listed once.
+
 ## Time
 - **Linear reading:** reading is linear in the input. (A test reads a million one-space continuation lines inside a 10-second bound.)
 - **Bounded recurrence:**

@@ -13,8 +13,12 @@ internal sealed class MsgMessageSource : MessageSource, IDisposable
     private const string AttachmentPrefix = "__attach_version1.0_#";
     internal const string ObjectStorage = "__substg1.0_3701000D";
 
+    private const string NameMapStorage = "__nameid_version1.0";
+
     private readonly CfbReader _reader;
     private readonly bool _ownsReader;
+    private readonly CfbEntry _storage;
+    private readonly MapiReaderOptions _options;
     private readonly MsgProperties _props;
     private readonly List<MapiPropertyBag> _recipients = new();
     private readonly List<AttachmentSource> _attachments = new();
@@ -24,6 +28,12 @@ internal sealed class MsgMessageSource : MessageSource, IDisposable
     public override IReadOnlyList<MapiPropertyBag> RecipientBags => _recipients;
     public override IReadOnlyList<AttachmentSource> Attachments => _attachments;
     public override string Path { get; }
+    public override MsgHeaderValues? Header => _props.Header;
+    public override int? NonZeroReservedCount => _nonZeroReserved;
+    private readonly int _nonZeroReserved;
+
+    public override IReadOnlyList<MapiStorageEntry>? StorageEntries(CancellationToken cancellationToken) =>
+        MapiStorageEntry.List(_reader, _storage, _options, cancellationToken);
 
     /// <summary>Opens the top-level message. The reader is owned and disposed with the message.</summary>
     public static MsgMessageSource OpenTop(CfbReader reader, ReadContext context, CancellationToken ct)
@@ -44,9 +54,13 @@ internal sealed class MsgMessageSource : MessageSource, IDisposable
     {
         _reader = reader;
         _ownsReader = owns;
+        _storage = storage;
         Path = "/" + storage.Path;
         MapiReaderOptions o = context.Options;
-        _props = MsgProperties.Read(reader, storage, headerSize, inherited: null, names, o, isAttachment: false, ct);
+        _options = o;
+        var reserved = new ReservedTally();
+        _props = MsgProperties.Read(reader, storage, headerSize, inherited: null, names, o, isAttachment: false, Warnings, reserved, ct);
+        BagChecks.Duplicates(_props.Bag, Path, Warnings);
 
         List<CfbEntry> recipients = Numbered(storage, RecipientPrefix);
         if (o.MaxRecipients is int maxR && recipients.Count > maxR)
@@ -55,7 +69,10 @@ internal sealed class MsgMessageSource : MessageSource, IDisposable
         foreach (var r in recipients)
         {
             ct.ThrowIfCancellationRequested();
-            _recipients.Add(MsgProperties.Read(reader, r, MsgProperties.ObjectHeader, _props.Strings, names, o, isAttachment: false, ct).Bag);
+            var rp = MsgProperties.Read(reader, r, MsgProperties.ObjectHeader, _props.Strings, names, o, isAttachment: false, Warnings, reserved, ct);
+            BagChecks.Duplicates(rp.Bag, "/" + r.Path, Warnings);
+            Unreferenced(r, rp.Referenced, null);
+            _recipients.Add(rp.Bag);
         }
 
         List<CfbEntry> attachments = Numbered(storage, AttachmentPrefix);
@@ -66,8 +83,43 @@ internal sealed class MsgMessageSource : MessageSource, IDisposable
         foreach (var a in attachments)
         {
             ct.ThrowIfCancellationRequested();
-            var props = MsgProperties.Read(reader, a, MsgProperties.ObjectHeader, _props.Strings, names, o, isAttachment: true, ct);
+            var props = MsgProperties.Read(reader, a, MsgProperties.ObjectHeader, _props.Strings, names, o, isAttachment: true, Warnings, reserved, ct);
+            BagChecks.Duplicates(props.Bag, "/" + a.Path, Warnings);
+            // The attachment's data stream and object storage are modelled (ReadData, OpenEmbeddedMessage,
+            // GetOleStorageEntries) even without an entry naming them.
+            props.Referenced.Add("__substg1.0_37010102");
+            props.Referenced.Add(ObjectStorage);
+            Unreferenced(a, props.Referenced, null);
             _attachments.Add(new MsgAttachmentSource(reader, a, props.Bag, names, o));
+        }
+
+        // D-505, M1: anything else in the message's own storage; M2: the header's counts.
+        var modelled = new HashSet<CfbEntry>(recipients);
+        modelled.UnionWith(attachments);
+        Unreferenced(storage, _props.Referenced, modelled, headerSize == MsgProperties.TopLevelHeader);
+        _nonZeroReserved = reserved.Count;
+        if (_props.Header is MsgHeaderValues h)
+        {
+            if (h.RecipientCount != (uint)recipients.Count)
+                Warnings.Add(new MapiWarning(MapiWarningCode.CountMismatch, Path, null,
+                    $"The header gives {h.RecipientCount} recipient(s); {recipients.Count} recipient storage(s) were found."));
+            if (h.AttachmentCount != (uint)attachments.Count)
+                Warnings.Add(new MapiWarning(MapiWarningCode.CountMismatch, Path, null,
+                    $"The header gives {h.AttachmentCount} attachment(s); {attachments.Count} attachment storage(s) were found."));
+        }
+    }
+
+    /// <summary>D-505, M1: children of <paramref name="storage"/> that no entry names and the model doesn't use.</summary>
+    private void Unreferenced(CfbEntry storage, HashSet<string> referenced, HashSet<CfbEntry>? modelled, bool isTop = false)
+    {
+        foreach (var c in storage.Children)
+        {
+            if (referenced.Contains(c.Name) || (modelled is not null && modelled.Contains(c)))
+                continue;
+            if (isTop && c.IsStorage && string.Equals(c.Name, NameMapStorage, StringComparison.OrdinalIgnoreCase))
+                continue; // the named-property map ([MS-OXMSG] 2.2.3), read by MsgNameMap
+            Warnings.Add(new MapiWarning(MapiWarningCode.UnreferencedEntry, "/" + c.Path, null,
+                $"The {(c.IsStorage ? "storage" : "stream")} {c.Name} is named by no property entry and is not read; MapiMessage.GetStorageEntries lists it."));
         }
     }
 

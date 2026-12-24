@@ -1671,6 +1671,7 @@ The log is append-only: a changed rule gets a new entry, and the old one gets `-
 - Rule: A header row whose cells are all empty is no header ("|\n-:" is a paragraph; D-232, N7). Once a delimiter row was refused in a paragraph for its cell count, no later line of that paragraph starts a table (D-232, G4).
 - Experiment: E-0029
 - Rule5: R5-0033
+- Status: superseded by R-MD-0283
 
 ### R-MD-0264
 - Location: Markdown/Parsing/BlockTables.cs, BlockParser.TryTable
@@ -1771,6 +1772,7 @@ The log is append-only: a changed rule gets a new entry, and the old one gets `-
 - Source: general
 - Citation: D-303 wording of the renderer's class summary
 - Rule: The class summary states the measured conformance: CommonMark 0.31.2 examples 652 of 652, GFM 0.29 examples 651 of 672 (the differing examples are in the gate's baseline scores), GFM extension tests 26 of 26 with footnotes excluded.
+- Status: superseded by R-MD-0282
 
 ### R-MD-0279
 - Location: Markdown/Parsing/MarkdownEngine.cs, ChunkedList
@@ -1789,3 +1791,175 @@ The log is append-only: a changed rule gets a new entry, and the old one gets `-
 - Source: general
 - Citation: D-368 rule for small documents (no buffer whose size does not depend on the input), with the D-249 speed rule
 - Rule: Every buffer a parse allocates grows with what it holds: the first chunk of the inline work list starts at 4 entries and doubles up to 1,024 (later chunks stay 1,024, below the large-object size, R-MD-0279), and the emphasis pass allocates its per-kind table only when there is a delimiter run to match (InlineParser.ProcessEmphasis).
+
+### R-MD-0282
+- Location: Markdown/MarkdownHtmlRenderer.cs, MarkdownHtmlRenderer
+- Source: general
+- Citation: D-509 approved wording of the renderer class summary (the stub of patch 15)
+- Rule: The class summary is the approved wording: output matches the CommonMark and GFM spec examples byte for byte, and the GFM extension tests including footnotes.
+
+### R-MD-0283
+- Location: Markdown/Parsing/BlockTables.cs, BlockParser.TryTable
+- Source: spec
+- Citation: GFM 0.29 "Tables (extension)"
+- Rule: A header row is refused only when it has no cell, that is a line of one "|" with spaces and tabs around it ("|" over "-:" stays a paragraph, N7); a header whose cells are all empty ("| | |", "||", "| |") is a header when the delimiter row has as many cells (D-509, MK-03; aud-0001 to aud-0005).
+
+### R-MD-0284
+- Location: Markdown/Parsing/BlockTables.cs, BlockParser.AddRow
+- Source: general
+- Citation: D-509 parse warnings G10 and G16 (TableCellsDiscarded, TableLimitReached)
+- Rule: A body row with more cells than the header reports TableCellsDiscarded once, with the row's span; a table refused for MaxTableColumns or MaxTableCells reports TableLimitReached once, with the header and delimiter rows' span, and so does a table cut short when a body row would pass MaxTableCells (once per table).
+
+### R-MD-0285
+- Location: Markdown/Parsing/LinkReferenceReader.cs, LinkReferenceReader.Read
+- Source: general
+- Citation: D-509 parse warnings G8 and G16 (DuplicateLinkDefinition, LinkDefinitionLimitReached); footnote definitions share the budget
+- Rule: A link reference definition whose normalized label is already defined reports DuplicateLinkDefinition with its span; once the definition budget is spent, each definition that is kept as paragraph text reports LinkDefinitionLimitReached (the reader scans on without taking lines); footnote definitions count against the same MaxLinkReferenceDefinitions budget, and one past it stays paragraph text with the same warning.
+
+### R-MD-0286
+- Location: Markdown/Parsing/BlockParser.cs, BlockParser.ReportNestingLimit
+- Source: general
+- Citation: D-509 parse warning G16 (NestingLimitReached)
+- Rule: A line on which a block quote, list item or footnote definition could not be opened for MaxNestingDepth reports NestingLimitReached once, with the line's span (a list item is checked for room after its other refusals, so only an item that would have opened counts); each emphasis, strong emphasis or strikethrough node flattened for the depth limit reports it once, with the node's span.
+
+### R-MD-0287
+- Location: Markdown/Parsing/LinkReferenceReader.cs, LinkReferenceReader.Scan
+- Source: experiment
+- Rule: With footnotes on, a definition whose label text starts with "^" is never a link reference definition: where no footnote definition starts (a blank label "[^]:", the depth limit, the definition budget) the line stays paragraph text (D-509, MK-04).
+- Experiment: E-0035
+- Rule5: R5-0047
+
+### R-MD-0288
+- Location: Markdown/Parsing/MarkdownEngine.cs, MarkdownEngine.Parse
+- Source: spec
+- Citation: CommonMark 0.31.2 "Insecure characters"
+- Rule: Every U+0000 in the text the engine is given is replaced with U+FFFD wherever it lands, so each one reports NullCharacterReplaced once, with its one-char span, in every parse configuration; a text without U+0000 allocates nothing for it (D-513; aud-0024, aud-0025).
+
+### R-MD-0289
+- Location: Markdown/MarkdownHtmlRenderer.cs, HtmlWriter.Url
+- Source: general
+- Citation: D-509 renderer warnings G11, G12 and G13 (UnsafeUrlRemoved, RawHtmlStripped, CodeInfoTruncated)
+- Rule: RenderDetailed reports UnsafeUrlRemoved once per link, image or autolink whose URL UnsafeUrlPolicy.Remove removed, RawHtmlStripped once per HtmlBlock or HtmlInline left out by RawHtmlMode.Strip, and CodeInfoTruncated once per code block whose info string holds text the HTML does not show (any word after the first; the first word when CodeLanguageClassPrefix is null or empty; any info string on a code block that is not fenced), each with the node's span; Render reports nothing.
+
+### R-MD-0290
+- Location: Markdown/Parsing/BlockParser.cs, BlockParser.TryFootnoteDefinition
+- Source: spec
+- Citation: GFM extensions "Footnotes", example 23
+- Rule: With MarkdownOptions.Footnotes on, a line "[^label]:" with at most three spaces of indentation starts a FootnoteDefinition: the label is a link label whose text after "^" is not blank, Label is the text between "[^" and "]", the content starts after the colon and every space and tab after it, and later lines belong to it when indented at least 4 columns (those columns are removed) or blank; any other line ends it unless it is a lazy continuation line (D-509, MK-04).
+
+### R-MD-0291
+- Location: Markdown/MarkdownHtmlRenderer.cs, MarkdownHtmlRenderer.RenderDetailed
+- Source: general
+- Citation: D-509 RenderDetailed contract: one MarkupWarningCollector per call
+- Rule: RenderDetailed writes exactly what Render writes and collects the renderer warnings in one MarkupWarningCollector per call, returned as its list; Render passes no collector and reports nothing.
+
+### R-MD-0292
+- Location: Markdown/Parsing/BlockParser.cs, BlockParser.TryFootnoteDefinition
+- Source: experiment
+- Rule: A second definition of a footnote label stays in the tree where it was written but is not used: references match the first definition in document order, the later one reports DuplicateFootnoteDefinition (not UnusedFootnoteDefinition), is not rendered, and counts against the definition budget (D-509; aud-0013).
+- Experiment: E-0035
+- Rule5: R5-0046
+
+### R-MD-0293
+- Location: Markdown/Parsing/InlineParser.Links.cs, InlineParser.TryFootnoteReference
+- Source: experiment
+- Rule: "[^label]" whose label matches a footnote definition becomes a FootnoteReference before any link tail is tried: "[^a](/u)" and "[^a][b]" are a reference followed by text, and after "!" ("![^a]", spec example 23) the "!" stays text, also when an image tail follows ("![^a](/i.png)").
+- Experiment: E-0035
+- Rule5: R5-0045
+
+### R-MD-0294
+- Location: Markdown/MarkdownHtmlRenderer.cs, HtmlWriter.FootnoteSection
+- Source: spec
+- Citation: GFM extensions "Footnotes", example 23; GFM extensions "When a footnote is used multiple times, we insert multiple backrefs.", example 24; GFM extensions "Footnote reference labels are href escaped", example 25
+- Rule: A reference renders as <sup class="footnote-ref"><a href="#fn-L" id="fnref-L" data-footnote-ref>N</a></sup> (the k-th reference to a footnote gets id "fnref-L-k"); after a whole document a section <section class="footnotes" data-footnotes><ol> holds one <li id="fn-L"> per used footnote in number order, its blocks, and the back links (one per reference, "data-footnote-backref-idx" N or N-k, the k-th with <sup class="footnote-ref">k</sup>) at the end of the last paragraph after a space, or on a line of their own when the last block is not a paragraph; definitions are not rendered where they were written, unused ones not at all, and every id and fragment starts with MarkdownHtmlOptions.FootnoteIdPrefix.
+
+### R-MD-0295
+- Location: Markdown/MarkdownHtmlRenderer.cs, HtmlWriter.PlainText
+- Source: experiment
+- Rule: In plain text (image alt text, heading ids) a footnote reference reads as written, "[^label]"; a reference inside an image description is not a use of its footnote: it gets no number and no back link.
+- Experiment: E-0035
+- Rule5: R5-0048
+
+### R-MD-0296
+- Location: Markdown/Parsing/BlockTables.cs, BlockParser.TryTable
+- Source: experiment
+- Rule: Once a delimiter row was refused in a paragraph for its cell count, no later line of that paragraph starts a table (D-232, G4; the part of R-MD-0263 that stays).
+- Experiment: E-0035
+- Rule5: R5-0033
+
+### R-MD-0297
+- Location: Markdown/Parsing/BlockParser.cs, BlockParser.CanContain
+- Source: experiment
+- Rule: A footnote definition may stand in any container (document, block quote, list item, footnote definition) and holds what a block quote holds; wherever it stands it is left out of the main flow, so a block quote or list item that held only a definition renders empty.
+- Experiment: E-0035
+- Rule5: R5-0035
+
+### R-MD-0298
+- Location: Markdown/MarkdownHtmlRenderer.cs, HtmlWriter.EnsureFootnotes
+- Source: experiment
+- Rule: Footnotes are numbered by their first reference in the order the HTML is written, whatever the order of the definitions: a definition written before its first reference gets that reference's number.
+- Experiment: E-0035
+- Rule5: R5-0043
+
+### R-MD-0299
+- Location: Markdown/MarkdownHtmlRenderer.cs, HtmlWriter.EnsureFootnotes
+- Source: experiment
+- Rule: Only a whole document gets a footnotes section and reports UnusedFootnoteDefinition; a subtree renders its references numbered as in its whole document, with no section; a FootnoteDefinition rendered as the root is written as its blocks.
+- Experiment: E-0035
+- Rule5: R5-0038
+
+### R-MD-0300
+- Location: Markdown/MarkdownHtmlRenderer.cs, HtmlWriter.FootnoteSection
+- Source: experiment
+- Rule: With SourcePositions on, the <li> of a footnote carries its definition's data-sourcepos and the blocks inside carry theirs; the section, the list and the references carry none.
+- Experiment: E-0035
+- Rule5: R5-0039
+
+### R-MD-0301
+- Location: Markdown/MarkdownHtmlRenderer.cs, HtmlWriter.FootnoteIdText
+- Source: experiment
+- Rule: Footnote ids and fragments are made from the definition's Label as written, percent-encoded as a URL; labels match through LinkReferenceDefinition.NormalizeLabel, so "[^A]" and "[^a  b]" use the definition "[^a]" or "[^a b]" and its id.
+- Experiment: E-0035
+- Rule5: R5-0040
+
+### R-MD-0302
+- Location: Markdown/Parsing/BlockParser.cs, BlockParser.Continue
+- Source: experiment
+- Rule: A definition with nothing after the colon is still a definition: blank lines stay inside it and an indented line later becomes its content; with no content it renders as its back links alone.
+- Experiment: E-0035
+- Rule5: R5-0041
+
+### R-MD-0303
+- Location: Markdown/Parsing/BlockParser.cs, BlockParser.TryFootnoteDefinition
+- Source: experiment
+- Rule: A footnote definition interrupts a paragraph; a non-blank line right after a definition's paragraph that is not indented is a lazy continuation of that paragraph (so "[^a]: x" followed by "[b]: /b" puts "[b]: /b" in the footnote's text).
+- Experiment: E-0035
+- Rule5: R5-0042
+
+### R-MD-0304
+- Location: Markdown/MarkdownHtmlRenderer.cs, HtmlWriter.EnsureFootnotes
+- Source: experiment
+- Rule: References inside a used definition count after the document's, in number order: a footnote used only from another definition comes after it; a definition that refers to itself gets one more back link; definitions used only from unused definitions are unused.
+- Experiment: E-0035
+- Rule5: R5-0036
+
+### R-MD-0305
+- Location: Markdown/Parsing/MarkdownEngine.cs, MarkdownEngine.Parse
+- Source: experiment
+- Rule: Every inline block gets the footnote definitions, so references work in table cells, headings and paragraphs alike; a definition cannot stand in a table cell (a cell holds inlines only).
+- Experiment: E-0035
+- Rule5: R5-0044
+
+### R-MD-0306
+- Location: Markdown/Parsing/InlineParser.Links.cs, InlineParser.TryFootnoteReference
+- Source: experiment
+- Rule: Like a link, a footnote reference makes the "[" openers before it inactive, so "[see [^a]](/u)" forms no link (its brackets stay text); an image opener is not made inactive, so an image description may hold a reference.
+- Experiment: E-0035
+- Rule5: R5-0037
+
+### R-MD-0307
+- Location: Markdown/MarkdownHtmlRenderer.cs, HtmlWriter.FootnoteRef
+- Source: experiment
+- Rule: A FootnoteReference with no used definition (possible only in a tree built or changed in code) is written as its text, "[^label]".
+- Experiment: E-0035
+- Rule5: R5-0049

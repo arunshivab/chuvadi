@@ -82,12 +82,48 @@ namespace Chuvadi.Zip.SevenZip.Tests
             Assert.Equal(0, r!.Count);
         }
 
-        [Fact]
-        public void A_header_packed_with_LZMA2_is_reported_not_guessed()
+        public static IEnumerable<object[]> Originals() => Cases.Value
+            .Where(k => k.Key.EndsWith("/original") && k.Value.GetProperty("entries").ValueKind == JsonValueKind.Array && k.Value.GetProperty("entries").GetArrayLength() > 0)
+            .Select(k => new object[] { k.Key });
+
+        [Theory]
+        [MemberData(nameof(Originals))]
+        public void A_header_packed_with_LZMA2_is_read_and_lists_what_py7zr_reports(string key)
         {
-            Assert.Equal(ArchiveListStatus.UnsupportedCoder, SevenZipReader.TryOpen(Bytes("basic/original"), out var r));
+            // py7zr writes its headers with LZMA2; before 0.2.0 these reported UnsupportedCoder
+            Assert.Equal(ArchiveListStatus.Ok, SevenZipReader.TryOpen(Bytes(key), out var r));
+            var expected = Cases.Value[key].GetProperty("entries").EnumerateArray().ToList();
+            Assert.Equal(expected.Count, r!.Count);
+            for (int i = 0; i < expected.Count; i++)
+            {
+                Assert.Equal(expected[i].GetProperty("name").GetString(), r.Entries[i].Name);
+                Assert.Equal(expected[i].GetProperty("dir").GetBoolean(), r.Entries[i].IsDirectory);
+                if (!r.Entries[i].IsDirectory) Assert.Equal(expected[i].GetProperty("size").GetInt64(), r.Entries[i].Size);
+            }
+        }
+
+        [Fact]
+        public void A_header_packed_with_another_unread_coder_is_still_reported_not_guessed()
+        {
+            // an encoded header whose single coder is BZip2 (04 02 02): one packed byte, then the encoded-header description
+            var hdr = new byte[] { 0x17, 0x06, 0x00, 0x01, 0x09, 0x01, 0x00, 0x07, 0x0B, 0x01, 0x00, 0x01, 0x03, 0x04, 0x02, 0x02, 0x0C, 0x01, 0x00, 0x00 };
+            var d = WrapWithData(new byte[] { 0x00 }, hdr);
+            Assert.Equal(ArchiveListStatus.UnsupportedCoder, SevenZipReader.TryOpen(d, out var r));
             Assert.Null(r);
-            Assert.Throws<ZipUnsupportedException>(() => SevenZipReader.Open(Bytes("basic/original")));
+            Assert.Throws<ZipUnsupportedException>(() => SevenZipReader.Open(d));
+        }
+
+        private static byte[] WrapWithData(byte[] data, byte[] hdr)
+        {
+            var d = new byte[32 + data.Length + hdr.Length];
+            d[0] = (byte)'7'; d[1] = (byte)'z'; d[2] = 0xBC; d[3] = 0xAF; d[4] = 0x27; d[5] = 0x1C; d[6] = 0; d[7] = 4;
+            BinaryPrimitives.WriteUInt64LittleEndian(d.AsSpan(12), (ulong)data.Length);
+            BinaryPrimitives.WriteUInt64LittleEndian(d.AsSpan(20), (ulong)hdr.Length);
+            BinaryPrimitives.WriteUInt32LittleEndian(d.AsSpan(28), Crc(hdr));
+            FixStartCrc(d);
+            data.CopyTo(d, 32);
+            hdr.CopyTo(d, 32 + data.Length);
+            return d;
         }
 
         [Fact]
@@ -306,6 +342,86 @@ namespace Chuvadi.Zip.SevenZip.Tests
                 Assert.Equal("", e.Name);
                 Assert.Null(e.NormalizedName);
                 Assert.False(string.IsNullOrEmpty(e.UnsafeReason));
+            }
+        }
+
+        // ---- self-extracting archives (0.2.0) -------------------------------------------------------------------------------
+
+        private static byte[] Stub(int length, bool withDecoys = false)
+        {
+            var stub = new byte[length];
+            for (int i = 0; i < stub.Length; i++) stub[i] = (byte)(i * 31 + 7);
+            if (withDecoys && length > 60)
+            {
+                // the 7z signature with garbage after it: the start-header CRC will not match
+                new byte[] { (byte)'7', (byte)'z', 0xBC, 0xAF, 0x27, 0x1C, 0, 4, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26 }.CopyTo(stub, 10);
+            }
+            return stub;
+        }
+
+        public static IEnumerable<object[]> SfxCases()
+        {
+            foreach (var key in new[] { "basic/plain", "basic/lzma", "basic/original", "many/lzma", "copy/copy" })
+                foreach (var stub in new[] { 1, 700, 65520, 65529, 65530, 65531, 65532, 65533, 65534, 65535, 65536, 65537, 131100 })
+                    yield return new object[] { key, stub };
+        }
+
+        [Theory]
+        [MemberData(nameof(SfxCases))]
+        public void A_stub_before_the_archive_is_skipped_and_the_listing_is_the_same(string key, int stubLength)
+        {
+            var plain = Bytes(key);
+            var sfx = Stub(stubLength, withDecoys: true).Concat(plain).ToArray();
+            Assert.Equal(ArchiveListStatus.Ok, SevenZipReader.TryOpen(plain, out var expected));
+            Assert.Equal(ArchiveListStatus.Ok, SevenZipReader.TryOpen(sfx, out var r, new SevenZipReaderOptions { SfxScanBytes = stubLength + 10 }));
+            Assert.Equal(stubLength, r!.ArchiveOffset);
+            Assert.Equal(expected!.Count, r.Count);
+            for (int i = 0; i < expected.Count; i++)
+            {
+                Assert.Equal(expected.Entries[i].Name, r.Entries[i].Name);
+                Assert.Equal(expected.Entries[i].Size, r.Entries[i].Size);
+                Assert.Equal(expected.Entries[i].Crc32, r.Entries[i].Crc32);
+                Assert.Equal(expected.Entries[i].Method, r.Entries[i].Method);
+            }
+        }
+
+        [Fact]
+        public void Without_a_scan_a_stub_is_not_an_archive_and_a_short_scan_does_not_reach_it()
+        {
+            var sfx = Stub(5000).Concat(Bytes("basic/lzma")).ToArray();
+            Assert.Equal(ArchiveListStatus.Damaged, SevenZipReader.TryOpen(sfx, out var r));
+            Assert.Null(r);
+            Assert.Equal(ArchiveListStatus.Damaged, SevenZipReader.TryOpen(sfx, out _, new SevenZipReaderOptions { SfxScanBytes = 4999 }));
+            Assert.Equal(ArchiveListStatus.Ok, SevenZipReader.TryOpen(sfx, out var ok, new SevenZipReaderOptions { SfxScanBytes = 5000 }));
+            Assert.Equal(5000, ok!.ArchiveOffset);
+        }
+
+        [Fact]
+        public void A_plain_archive_has_offset_zero_with_or_without_a_scan()
+        {
+            Assert.Equal(0, SevenZipReader.Open(Bytes("basic/lzma")).ArchiveOffset);
+            Assert.Equal(0, SevenZipReader.Open(Bytes("basic/lzma"), new SevenZipReaderOptions { SfxScanBytes = 1 << 20 }).ArchiveOffset);
+        }
+
+        [Fact]
+        public void A_damaged_archive_at_byte_zero_is_reported_not_replaced_by_a_later_one()
+        {
+            var broken = Bytes("basic/lzma"); broken[10] ^= 0xFF;                       // the start-header CRC fails
+            var data = broken.Concat(Bytes("basic/lzma")).ToArray();
+            Assert.Equal(ArchiveListStatus.Damaged, SevenZipReader.TryOpen(data, out _, new SevenZipReaderOptions { SfxScanBytes = 1 << 20 }));
+        }
+
+        [Fact]
+        public void An_sfx_works_from_a_stream_a_negative_scan_is_an_argument_error_and_cut_short_input_is_not_a_crash()
+        {
+            var sfx = Stub(3000).Concat(Bytes("many/lzma")).ToArray();
+            using (var ms = new MemoryStream(sfx))
+                Assert.True(SevenZipReader.Open(ms, new SevenZipReaderOptions { SfxScanBytes = 4000 }).Count > 1);
+            Assert.Throws<ArgumentOutOfRangeException>(() => SevenZipReader.TryOpen(Bytes("basic/lzma"), out _, new SevenZipReaderOptions { SfxScanBytes = -1 }));
+            for (int cut = 3000; cut < sfx.Length; cut += 7)
+            {
+                var ex = Record.Exception(() => SevenZipReader.TryOpen(sfx.AsSpan(0, cut).ToArray(), out _, new SevenZipReaderOptions { SfxScanBytes = 4000 }));
+                Assert.Null(ex);
             }
         }
 

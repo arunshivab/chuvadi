@@ -40,6 +40,47 @@ public readonly struct CalendarDateTime : IEquatable<CalendarDateTime>
     /// <summary>True for an all-day value.</summary>
     public bool IsDate => Kind == CalendarDateTimeKind.Date;
 
+    // ---- 0.3.0: values for the writers (D-529). Whole seconds only: a finer value is refused, never rounded. ----
+
+    /// <summary>A UTC date-time ("…Z"). <paramref name="utc"/>'s Kind must be Utc or Unspecified (read as UTC).</summary>
+    public static CalendarDateTime Utc(DateTime utc)
+    {
+        if (utc.Kind == DateTimeKind.Local) throw new ArgumentException("A UTC value is needed; convert the local time first.", nameof(utc));
+        CheckWholeSeconds(utc, nameof(utc));
+        DateTime v = DateTime.SpecifyKind(utc, DateTimeKind.Unspecified);
+        return new CalendarDateTime(CalendarDateTimeKind.Utc, v, null, v.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>A wall-clock date-time in a named zone (TZID): an IANA or Windows id, written as given.</summary>
+    public static CalendarDateTime Zoned(DateTime local, string timeZoneId)
+    {
+        if (string.IsNullOrWhiteSpace(timeZoneId)) throw new ArgumentException("A time-zone id is needed.", nameof(timeZoneId));
+        CheckWholeSeconds(local, nameof(local));
+        DateTime v = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+        return new CalendarDateTime(CalendarDateTimeKind.Zoned, v, timeZoneId, v.ToString("yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>A floating date-time: the same wall clock in every zone.</summary>
+    public static CalendarDateTime Floating(DateTime local)
+    {
+        CheckWholeSeconds(local, nameof(local));
+        DateTime v = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+        return new CalendarDateTime(CalendarDateTimeKind.Floating, v, null, v.ToString("yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>A date (VALUE=DATE), for all-day items.</summary>
+    public static CalendarDateTime Date(DateOnly date)
+    {
+        DateTime v = date.ToDateTime(TimeOnly.MinValue);
+        return new CalendarDateTime(CalendarDateTimeKind.Date, v, null, v.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
+    }
+
+    private static void CheckWholeSeconds(DateTime value, string name)
+    {
+        if (value.Ticks % TimeSpan.TicksPerSecond != 0)
+            throw new ArgumentException("iCalendar carries whole seconds; this value has a fraction of a second. Round it first.", name);
+    }
+
     /// <summary>Parses "19970714", "19970714T133000", "19970714T173000Z" (RFC 5545 §3.3.4, §3.3.5).</summary>
     internal static bool TryParse(string text, string? tzid, bool dateOnly, out CalendarDateTime result)
     {
@@ -125,6 +166,34 @@ public sealed class CalendarDuration
     }
 
     /// <summary>Parses "P15DT5H0M20S", "P7W", "-PT15M", "PT1H".</summary>
+    /// <summary>
+    /// A duration from its parts (RFC 5545 §3.3.6), for the writers: days are nominal (a day is the wall-clock day,
+    /// 23 or 25 hours across a clock change), hours, minutes and seconds exact. Written as "P1DT2H30M" and so on.
+    /// </summary>
+    public static CalendarDuration Create(long days, long hours = 0, long minutes = 0, long seconds = 0, bool negative = false)
+    {
+        if (days < 0 || hours < 0 || minutes < 0 || seconds < 0) throw new ArgumentOutOfRangeException(nameof(days), "Give the parts as positive numbers, and negative: true for a negative duration.");
+        var sb = new System.Text.StringBuilder(negative ? "-P" : "P");
+        if (days > 0) sb.Append(days.ToString(CultureInfo.InvariantCulture)).Append('D');
+        if (hours > 0 || minutes > 0 || seconds > 0)
+        {
+            sb.Append('T');
+            if (hours > 0) sb.Append(hours.ToString(CultureInfo.InvariantCulture)).Append('H');
+            if (minutes > 0) sb.Append(minutes.ToString(CultureInfo.InvariantCulture)).Append('M');
+            if (seconds > 0) sb.Append(seconds.ToString(CultureInfo.InvariantCulture)).Append('S');
+        }
+        if (sb.Length == (negative ? 2 : 1)) sb.Append("T0S");
+        return Parse(sb.ToString())!;
+    }
+
+    /// <summary>An exact duration (no nominal days): hours, minutes and seconds. Whole seconds only.</summary>
+    public static CalendarDuration FromTimeSpan(TimeSpan span)
+    {
+        if (span.Ticks % TimeSpan.TicksPerSecond != 0) throw new ArgumentException("iCalendar carries whole seconds.", nameof(span));
+        TimeSpan a = span.Duration();
+        return Create(0, (long)a.TotalHours, a.Minutes, a.Seconds, span < TimeSpan.Zero);
+    }
+
     internal static CalendarDuration? Parse(string text)
     {
         string s = text.Trim();
@@ -155,6 +224,32 @@ public sealed class CalendarDuration
         }
         return any ? d : null;
     }
+
+    public override string ToString() => Raw;
+}
+
+/// <summary>
+/// A PERIOD value (RFC 5545 §3.3.9), as in <c>RDATE;VALUE=PERIOD</c>: a start and either an end ("start/end") or a
+/// length ("start/duration"). When the second half cannot be read, both <see cref="End"/> and <see cref="Duration"/> are
+/// null; the text is in <see cref="Raw"/>.
+/// </summary>
+public sealed class CalendarPeriod
+{
+    internal CalendarPeriod(CalendarDateTime start, CalendarDateTime? end, CalendarDuration? duration, string raw)
+    {
+        Start = start;
+        End = end;
+        Duration = duration;
+        Raw = raw;
+    }
+
+    public CalendarDateTime Start { get; }
+    /// <summary>The explicit end ("start/end"), or null.</summary>
+    public CalendarDateTime? End { get; }
+    /// <summary>The length ("start/duration"), or null.</summary>
+    public CalendarDuration? Duration { get; }
+    /// <summary>The text of the value as written.</summary>
+    public string Raw { get; }
 
     public override string ToString() => Raw;
 }

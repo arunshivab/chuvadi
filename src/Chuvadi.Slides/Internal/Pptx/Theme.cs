@@ -13,6 +13,7 @@ internal sealed class Theme
     public List<XElement> FillStyles { get; } = new();
     public List<XElement> LineStyles { get; } = new();
     public List<XElement> BackgroundFillStyles { get; } = new();
+    public List<XElement> EffectStyles { get; } = new();
 
     public static readonly Theme Empty = new();
 
@@ -38,6 +39,7 @@ internal sealed class Theme
         t.FillStyles.AddRange(X.Kids(X.Kid(fmt, "fillStyleLst")));
         t.LineStyles.AddRange(X.Kids(X.Kid(fmt, "lnStyleLst")));
         t.BackgroundFillStyles.AddRange(X.Kids(X.Kid(fmt, "bgFillStyleLst")));
+        t.EffectStyles.AddRange(X.Kids(X.Kid(fmt, "effectStyleLst")));
         return t;
     }
 

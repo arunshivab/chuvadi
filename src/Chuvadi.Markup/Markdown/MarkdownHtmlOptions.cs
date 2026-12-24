@@ -68,6 +68,12 @@ namespace Chuvadi.Markup.Markdown
         /// <summary>Class prefix for fenced code languages; null or empty emits no class. Default <c>language-</c>.</summary>
         public string? CodeLanguageClassPrefix { get; set; } = "language-";
 
+        /// <summary>
+        /// Text put before every footnote id and fragment link the renderer writes (<c>fn-1</c>, <c>fnref-1</c>, ...), so
+        /// several rendered documents can share one page (GitHub uses <c>user-content-</c>). Default empty.
+        /// </summary>
+        public string FootnoteIdPrefix { get; set; } = string.Empty;
+
         /// <summary>Task list marker rendering. Default <see cref="TaskListStyle.DisabledCheckbox"/>.</summary>
         public TaskListStyle TaskLists { get; set; } = TaskListStyle.DisabledCheckbox;
 
