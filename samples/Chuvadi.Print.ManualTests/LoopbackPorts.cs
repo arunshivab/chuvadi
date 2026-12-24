@@ -101,6 +101,7 @@ namespace Chuvadi.Print.ManualTests
                     probe.Connect(host, port);
                     return;
                 }
+                // wall-clock: a socket retry timeout
                 catch (SocketException) when (watch.Elapsed < timeout)
                 {
                     Thread.Sleep(20);

@@ -12,7 +12,7 @@ namespace Chuvadi.Structured.Reports;
 ///
 /// <para><b>Values are exactly as written</b> (no trimming, no case change). Where a value is a number or a time, a
 /// parsed form is offered next to it and is null when the text does not parse. Elements the model does not name are
-/// still in <see cref="Document"/>, the whole report as read.</para>
+/// still in <see cref="Document"/>, the whole report as read, and each is listed in <see cref="Warnings"/>.</para>
 /// </summary>
 public sealed class DmarcAggregateReport
 {
@@ -25,10 +25,25 @@ public sealed class DmarcAggregateReport
         XElement? pp = Child(root, "policy_published");
         PolicyPublished = pp is null ? null : new DmarcPolicyPublished(pp);
         Records = Children(root, "record").Select(r => new DmarcRecord(r)).ToArray();
+        var sink = new Internal.ReportAudit.Sink();
+        Internal.ReportAudit.AuditXml(root, Internal.ReportAudit.Dmarc, sink);
+        Warnings = sink.List;
+        WarningsNotRecorded = sink.NotRecorded;
     }
 
     /// <summary>The whole report as read, for anything the typed model does not name.</summary>
     public XDocument Document { get; }
+
+    /// <summary>
+    /// Everything in the report the typed model does not show as written (D-507), in document order: elements,
+    /// attributes and text it does not read (dmarc-2.0's <c>extensions</c> among them), elements given more than once
+    /// where it reads one (the first is used), and numbers and times that do not parse. Each has its path. Nothing is
+    /// lost: all of it is in <see cref="Document"/>. At most 1,000 are listed; see <see cref="WarningsNotRecorded"/>.
+    /// </summary>
+    public IReadOnlyList<StructuredWarning> Warnings { get; }
+
+    /// <summary>How many warnings were not listed because <see cref="Warnings"/> holds 1,000.</summary>
+    public long WarningsNotRecorded { get; }
 
     /// <summary><c>version</c>, or null when absent.</summary>
     public string? Version { get; }

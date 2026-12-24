@@ -296,7 +296,7 @@ public static class SecurityDefaultsTests
         Check("2b: 1,000 nested hyperlinks load with no limits in well under a second per thousand levels", () =>
         {
             var bytes = Package(Shapes[0].Body(1_000), out _);
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var text = OnThread(16 * 1024 * 1024, () => Document.Load(new MemoryStream(bytes), null, DocxReaderOptions.CreateUnrestricted()).GetText());
             AssertContains(text, "deep", "text");
             AssertTrue(sw.Elapsed.TotalSeconds < 10, $"took {sw.Elapsed.TotalSeconds:F1}s");

@@ -443,7 +443,10 @@ namespace Chuvadi.Markup.Html
         {
             HtmlNode target = overrideTarget ?? (HtmlNode?)CurrentNode ?? _doc;
             if (overrideTarget is null && _open.Count > _maxDepth)
+            {
                 target = _open[_maxDepth - 1]; // depth limit: attach to the deepest allowed ancestor (Chromium behaviour)
+                Error("chuvadi-depth-limit"); // D-509 (G16): the content is kept, flatter than written
+            }
             HtmlNode? before = null;
             if (_fosterParenting && target is HtmlElement te && te.Namespace == HtmlNamespace.Html && te.LocalName is "table" or "tbody" or "tfoot" or "thead" or "tr")
             {
@@ -630,7 +633,11 @@ namespace Chuvadi.Markup.Html
             if (_active.Count >= _maxDepth)
             {
                 int firstEl = _active.FindIndex(x => x is not null);
-                if (firstEl >= 0) _active.RemoveAt(firstEl);
+                if (firstEl >= 0)
+                {
+                    _active.RemoveAt(firstEl);
+                    Error("chuvadi-formatting-limit"); // D-509 (G16): that formatting is no longer reconstructed
+                }
             }
             _active.Add(new Formatting(el, t));
         }

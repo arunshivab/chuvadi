@@ -808,8 +808,8 @@ namespace Chuvadi.Zip.ManualTests
 
         public static void Unsupported_Method_Reported()
         {
-            var e = RawZip.Stored("bz.bin", new byte[] { 1, 2, 3 });
-            e.Method = 12;                                   // BZip2
+            var e = RawZip.Stored("ppmd.bin", new byte[] { 1, 2, 3 });
+            e.Method = 98;                                   // PPMd (BZip2 is read since 1.2.0)
             using var r = ZipReader.Open(RawZip.Build(new[] { e }));
             Check(!r.Entries[0].IsSupported, "reported as unsupported");
             Throws<ZipUnsupportedException>(() => r.OpenRead(r.Entries[0]));

@@ -8,8 +8,31 @@ namespace Chuvadi.Markup.Css
         /// <summary>Top-level rules.</summary>
         public List<CssRule> Rules { get; } = new List<CssRule>();
 
+        /// <summary>
+        /// What reading the CSS could not keep exactly: invalid declarations and rules that were dropped, malformed
+        /// <c>url()</c> values, invalid escapes, NUL characters, and blocks past the nesting limit, which are dropped (D-509, G15). Empty
+        /// for a sheet built in code.
+        /// </summary>
+        public IReadOnlyList<Chuvadi.Markup.MarkupWarning> Warnings { get; internal set; } = System.Array.Empty<Chuvadi.Markup.MarkupWarning>();
+
         /// <summary>Serializes back to CSS text.</summary>
         public override string ToString() => CssSerializer.Serialize(this);
+    }
+
+    /// <summary>The result of <see cref="CssParser.ParseDeclarationsDetailed"/>: the declarations and what reading them could not keep.</summary>
+    public sealed class CssDeclarationsResult
+    {
+        internal CssDeclarationsResult(List<CssDeclaration> declarations, IReadOnlyList<Chuvadi.Markup.MarkupWarning> warnings)
+        {
+            Declarations = declarations;
+            Warnings = warnings;
+        }
+
+        /// <summary>The declarations, as <see cref="CssParser.ParseDeclarations"/> returns them.</summary>
+        public List<CssDeclaration> Declarations { get; }
+
+        /// <summary>What reading could not keep (see <see cref="CssStyleSheet.Warnings"/>), including nested rules, which a declaration list can't hold.</summary>
+        public IReadOnlyList<Chuvadi.Markup.MarkupWarning> Warnings { get; }
     }
 
     /// <summary>Base class of rules.</summary>
@@ -33,6 +56,15 @@ namespace Chuvadi.Markup.Css
     {
         /// <summary>The selector list as text.</summary>
         public string SelectorText => PreludeText;
+
+        /// <summary>
+        /// The selector list parsed (G-CSS, 2.2.0): null when it is not valid, as a browser drops such a rule. Parsed from
+        /// <see cref="CssRule.Prelude"/> on each access, with no parent and no namespaces; for a rule nested in another
+        /// style rule, or a sheet with <c>@namespace</c> rules, use
+        /// <see cref="CssSelectorList.ParseDetailed(System.Collections.Generic.IReadOnlyList{CssComponentValue}, CssSelectorParseOptions?)"/>
+        /// with those options.
+        /// </summary>
+        public CssSelectorList? Selectors => CssSelectorList.ParseDetailed(Prelude).Selectors;
     }
 
     /// <summary>An at-rule (@media, @font-face, @import...).</summary>

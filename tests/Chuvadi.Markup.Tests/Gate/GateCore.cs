@@ -195,6 +195,9 @@ namespace Chuvadi.Markdown.Gate
                     case "writer": return MarkdownWriter.Write(ParseDocument(input, Parse(parts[1])), Writer(parts[2]));
                     case "limit": return DumpAst(ParseDocument(input, Parse(parts[1])), blocksOnly: false);
                     case "text": return PlainText.ToHtml(input, Text(parts[1]));
+                    // D-509 (patch 15): warnings, as "Code xCount" lines sorted by code name; spans are not compared
+                    case "warn": return DumpWarnings(ParseDocument(input, Parse(parts[1])).Warnings);
+                    case "warnh": return DumpWarnings(MarkdownHtmlRenderer.RenderDetailed(ParseDocument(input, Parse(parts[1])), Html(parts[2])).Warnings);
                     default: throw new GateConfigException("unknown check " + check);
                 }
             }
@@ -202,6 +205,15 @@ namespace Chuvadi.Markdown.Gate
             {
                 return DescribeException(ex);
             }
+        }
+
+        /// <summary>One line per warning code, "Code xCount", in ordinal order of the code name; empty when there are none.</summary>
+        public static string DumpWarnings(IReadOnlyList<MarkupWarning> warnings)
+        {
+            var sb = new StringBuilder();
+            foreach (var w in warnings.OrderBy(w => w.Code.ToString(), StringComparer.Ordinal))
+                sb.Append(w.Code.ToString()).Append(" x").Append(w.Count.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            return sb.ToString();
         }
 
         public static string DescribeException(Exception ex)
@@ -327,6 +339,8 @@ namespace Chuvadi.Markdown.Gate
         private static readonly HashSet<string> s_skip = new(StringComparer.Ordinal)
         {
             "Kind", "Span", "Parent", "Children", "CanHaveChildren", "IsBlock", "Source", "LinkDefinitions",
+            // D-509 (patch 15): checked by their own outputs ("warn/..."), not by the AST dump
+            "Warnings", "FrontMatter",
         };
 
         /// <summary>

@@ -112,6 +112,17 @@ public sealed class SlidesReadOptions
     /// <summary>.ppt only: maximum decompressed size of one picture. Default 64 MiB; trusted 512 MiB.</summary>
     public long? MaxBlipBytes { get; set; } = 64L << 20;
 
+    // 1.2.0 (design note D5; approved D-529): metadata lists keep the first N items and report the rest; they never throw.
+
+    /// <summary>Maximum user-defined document properties kept; the rest are reported. Default 1,000; trusted 100,000.</summary>
+    public int? MaxCustomProperties { get; set; } = 1_000;
+
+    /// <summary>Maximum custom shows kept; the rest are reported. Default 1,000; trusted 100,000.</summary>
+    public int? MaxCustomShows { get; set; } = 1_000;
+
+    /// <summary>Maximum sections kept; the rest are reported. Default 1,000; trusted 100,000.</summary>
+    public int? MaxSections { get; set; } = 1_000;
+
     /// <summary>
     /// Limits for very large decks from a source you trust (files you produced, an internal archive). Every limit is
     /// raised as documented on each property; the spin count stays at 500,000. Memory and time then grow with the file.
@@ -144,6 +155,9 @@ public sealed class SlidesReadOptions
         MaxPersistObjects = 2_000_000,
         MaxEditChain = 10_000,
         MaxBlipBytes = 512L << 20,
+        MaxCustomProperties = 100_000,
+        MaxCustomShows = 100_000,
+        MaxSections = 100_000,
     };
 
     /// <summary>Entries smaller than this (uncompressed) are exempt from <see cref="MaxCompressionRatio"/>.</summary>

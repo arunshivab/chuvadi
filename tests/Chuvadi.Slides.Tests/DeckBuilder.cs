@@ -23,6 +23,12 @@ internal sealed class DeckBuilder
     public string MasterXml { get; set; } = DefaultMaster;
     public string LayoutXml { get; set; } = DefaultLayout;
     public string? PresentationExtra { get; set; }
+    /// <summary>Extra elements inside docProps/core.xml (D-505 property tests).</summary>
+    public string? CoreExtra { get; set; }
+    /// <summary>1.2.0 tests: a docProps/app.xml part (whole XML), with its root relationship.</summary>
+    public string? AppXml { get; set; }
+    /// <summary>1.2.0 tests: a docProps/custom.xml part (whole XML), with its root relationship.</summary>
+    public string? CustomXml { get; set; }
     public string? TableStylesXml { get; set; }
     public string SlideSize { get; set; } = "<p:sldSz cx=\"12192000\" cy=\"6858000\"/>";
 
@@ -71,11 +77,25 @@ internal sealed class DeckBuilder
                 ct.Append($"<Override PartName=\"/ppt/slides/slide{i}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slide+xml\"/>");
             ct.Append("</Types>");
             Add(zip, "[Content_Types].xml", ct.ToString());
-            Add(zip, "_rels/.rels", Rels(("rId1", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument", "ppt/presentation.xml", false),
-                ("rId2", "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties", "docProps/core.xml", false)));
+            var rootRels = new List<(string, string, string, bool)>
+            {
+                ("rId1", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument", "ppt/presentation.xml", false),
+                ("rId2", "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties", "docProps/core.xml", false),
+            };
+            if (AppXml is not null)
+            {
+                rootRels.Add(("rId3", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties", "docProps/app.xml", false));
+                Add(zip, "docProps/app.xml", AppXml);
+            }
+            if (CustomXml is not null)
+            {
+                rootRels.Add(("rId4", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties", "docProps/custom.xml", false));
+                Add(zip, "docProps/custom.xml", CustomXml);
+            }
+            Add(zip, "_rels/.rels", Rels(rootRels.ToArray()));
             Add(zip, "docProps/core.xml", "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" "
                 + "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\"><dc:title>Quarterly  review </dc:title>"
-                + "<dc:creator>Example Author</dc:creator><dcterms:created>2026-01-02T03:04:05Z</dcterms:created></cp:coreProperties>");
+                + "<dc:creator>Example Author</dc:creator><dcterms:created>2026-01-02T03:04:05Z</dcterms:created>" + (CoreExtra ?? "") + "</cp:coreProperties>");
 
             var presRels = new List<(string, string, string, bool)>
             {

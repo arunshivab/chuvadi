@@ -469,7 +469,7 @@ public static class FieldsNotesTests
             sb.Append("</w:p>");
             for (int i = 0; i < 20_000; i++) sb.Append("<w:p>").Append(R("<w:t>t</w:t>")).Append("</w:p>");
             var p1 = Inject(outDir, "p8r-fields", sb.ToString());
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             Document.Load(p1);
             AssertTrue(sw.Elapsed.TotalSeconds < 5, $"fields {sw.Elapsed.TotalSeconds:F1}s");
             var sb2 = new StringBuilder("<w:p>");

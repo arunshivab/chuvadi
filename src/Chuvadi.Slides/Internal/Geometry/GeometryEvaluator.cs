@@ -134,7 +134,7 @@ internal sealed class GeometryEvaluator
 
     private static void Need(PathStep st, int n)
     {
-        if (st.Args.Length < n) throw new GeometryException($"A {st.Kind} step has {st.Args.Length} arguments; it needs {n}.");
+        if (st.Args.Length < n) throw new GeometryException($"A {st.Kind} step has {st.Args.Length} {Plural.Noun(st.Args.Length, "argument", "arguments")}; it needs {n}.");
     }
 
     /// <summary>

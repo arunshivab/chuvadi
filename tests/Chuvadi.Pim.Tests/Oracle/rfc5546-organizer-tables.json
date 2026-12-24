@@ -1,0 +1,122 @@
+{
+ "source": "Organiser-side writing (D-520). RFC 5546 \u00a73.2.1/3.2.2/3.2.5/3.2.8 (VEVENT) restriction tables, \u00a72.1.4 component revisions, RFC 7986 \u00a75.11 CONFERENCE. Hand-written from the RFC text, 14 Dec 2026, as the test oracle for the writer; not taken from any code.",
+ "VEVENT": {
+  "REQUEST": {
+   "required": [
+    "ATTENDEE",
+    "DTSTAMP",
+    "DTSTART",
+    "ORGANIZER",
+    "SUMMARY",
+    "UID"
+   ],
+   "forbidden": [
+    "REQUEST-STATUS"
+   ],
+   "rules": [
+    "SEQUENCE required when greater than 0",
+    "RECURRENCE-ID only for one instance",
+    "STATUS, when present, is TENTATIVE or CONFIRMED",
+    "DTEND and DURATION not both",
+    "a VTIMEZONE for every TZID used",
+    "all VEVENTs in the message have the same UID",
+    "ATTENDEE 1+"
+   ]
+  },
+  "CANCEL": {
+   "required": [
+    "DTSTAMP",
+    "ORGANIZER",
+    "SEQUENCE",
+    "UID"
+   ],
+   "forbidden": [
+    "REQUEST-STATUS",
+    "VALARM"
+   ],
+   "rules": [
+    "ATTENDEE lists the attendees removed, or all when the whole event is cancelled",
+    "STATUS:CANCELLED when the whole event is cancelled; no STATUS when only some attendees are removed",
+    "no RECURRENCE-ID for the whole series; RECURRENCE-ID for one instance; RANGE=THISANDFUTURE for that instance and the later ones",
+    "SEQUENCE incremented (\u00a72.1.4)"
+   ]
+  },
+  "DECLINECOUNTER": {
+   "required": [
+    "ATTENDEE",
+    "DTSTAMP",
+    "ORGANIZER",
+    "SEQUENCE",
+    "UID"
+   ],
+   "forbidden": [
+    "VALARM"
+   ],
+   "rules": [
+    "SEQUENCE echoes the original (not incremented)",
+    "UID echoes the COUNTER"
+   ]
+  },
+  "PUBLISH": {
+   "required": [
+    "DTSTAMP",
+    "DTSTART",
+    "ORGANIZER",
+    "SUMMARY",
+    "UID"
+   ],
+   "forbidden": [
+    "ATTENDEE",
+    "REQUEST-STATUS"
+   ]
+  }
+ },
+ "sequence": {
+  "incrementWhenChanged": [
+   "DTSTART",
+   "DTEND",
+   "DURATION",
+   "DUE",
+   "RRULE",
+   "RDATE",
+   "EXDATE",
+   "STATUS"
+  ],
+  "incrementFor": [
+   "ADD",
+   "CANCEL"
+  ],
+  "neverIncrementFor": [
+   "REPLY",
+   "REFRESH",
+   "COUNTER",
+   "DECLINECOUNTER",
+   "delegation REQUEST"
+  ],
+  "note": "other changes MAY need an increment when they could affect attendees' participation (\u00a72.1.4)"
+ },
+ "conference": {
+  "property": "CONFERENCE",
+  "valueParameter": "VALUE=URI (required, once)",
+  "parameters": [
+   "FEATURE",
+   "LABEL",
+   "LANGUAGE"
+  ],
+  "features": [
+   "AUDIO",
+   "CHAT",
+   "FEED",
+   "MODERATOR",
+   "PHONE",
+   "SCREEN",
+   "VIDEO"
+  ],
+  "components": [
+   "VEVENT",
+   "VTODO"
+  ],
+  "multiple": true,
+  "example": "CONFERENCE;VALUE=URI;FEATURE=CHAT;LABEL=Chat room:xmpp:chat-123@conference.example.com"
+ }
+}

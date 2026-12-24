@@ -37,6 +37,9 @@ public sealed class SevenZipReader
     /// <summary>The minor version byte of the format (the major version is always 0 here).</summary>
     public int VersionMinor { get; }
 
+    /// <summary>The offset in the input at which the 7z archive starts: 0 for a plain .7z, the stub length for a self-extracting archive found with <see cref="SevenZipReaderOptions.SfxScanBytes"/>. Since 0.2.0.</summary>
+    public long ArchiveOffset { get; private set; }
+
     // ---- opening ---------------------------------------------------------------------------------------------------
 
     /// <summary>Reads the file list of the archive in <paramref name="stream"/>, which must be seekable. Throws for anything <see cref="TryOpen(Stream, out SevenZipReader?, SevenZipReaderOptions?)"/> does not return as Ok.</summary>
@@ -96,18 +99,88 @@ public sealed class SevenZipReader
     {
         if (stream is null) throw new ArgumentNullException(nameof(stream));
         if (!stream.CanRead || !stream.CanSeek) throw new ArgumentException("The stream must be readable and seekable.", nameof(stream));
-        var limits = (options ?? new SevenZipReaderOptions()).Limits ?? ZipExtractionLimits.None;
+        var opts = options ?? new SevenZipReaderOptions();
+        if (opts.SfxScanBytes < 0) throw new ArgumentOutOfRangeException(nameof(options), "SfxScanBytes cannot be negative.");
+        var limits = opts.Limits ?? ZipExtractionLimits.None;
         reader = null;
         message = null;
         try
         {
-            reader = Parse(stream, limits);
+            long start = opts.SfxScanBytes > 0 ? FindArchiveStart(stream, opts.SfxScanBytes) : 0;
+            if (start == 0) reader = Parse(stream, limits);
+            else
+            {
+                using var view = new OffsetStream(stream, start);
+                reader = Parse(view, limits);
+                reader.ArchiveOffset = start;
+            }
             return ArchiveListStatus.Ok;
         }
         catch (Stop s) { message = s.Message; return s.Status; }
         catch (ZipLimitExceededException) { throw; }
         catch (ZipUnsupportedException z) { message = z.Message; return ArchiveListStatus.UnsupportedCoder; }
         catch (ZipFormatException z) { message = z.Message; return ArchiveListStatus.Damaged; }
+    }
+
+    // ---- self-extracting archives --------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Where the 7z archive starts. 0 when the input begins with the signature (or none is found: the parse then reports the
+    /// problem). Otherwise the first offset within <paramref name="scanBytes"/> where the signature is followed by a start header
+    /// whose CRC-32 is right.
+    /// </summary>
+    private static long FindArchiveStart(Stream stream, long scanBytes)
+    {
+        long length = stream.Length;
+        var head = new byte[Signature.Length];
+        stream.Position = 0;
+        if (ReadFully(stream, head, head.Length) == head.Length && head.AsSpan().SequenceEqual(Signature)) return 0;
+
+        const int Block = 65536;
+        var buf = new byte[Block + SignatureHeaderSize];
+        var hdr = new byte[SignatureHeaderSize];
+        long blockStart = 0;
+        long lastStart = Math.Min(scanBytes, length - SignatureHeaderSize);       // the highest offset an archive may start at
+        while (blockStart <= lastStart)
+        {
+            stream.Position = blockStart;
+            int n = ReadFully(stream, buf, (int)Math.Min(buf.Length, length - blockStart));
+            if (n < SignatureHeaderSize) break;
+            int from = 0;
+            while (from <= n - SignatureHeaderSize)
+            {
+                int i = buf.AsSpan(from, n - SignatureHeaderSize - from + Signature.Length).IndexOf(Signature);
+                if (i < 0) break;
+                int at = from + i;
+                long cand = blockStart + at;
+                if (cand > lastStart) return 0;
+                if (cand > 0 && Crc32.Of(buf.AsSpan(at + 12, 20)) == BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(at + 8, 4)))
+                    return cand;
+                from = at + 1;
+            }
+            blockStart += Block;
+        }
+        return 0;
+    }
+
+    /// <summary>A read-only view of a seekable stream that starts at an offset, so every position the 7z format gives is relative to the archive.</summary>
+    private sealed class OffsetStream : Stream
+    {
+        private readonly Stream _s; private readonly long _off;
+        public OffsetStream(Stream s, long offset) { _s = s; _off = offset; }
+        public override bool CanRead => true; public override bool CanSeek => true; public override bool CanWrite => false;
+        public override long Length => _s.Length - _off;
+        public override long Position { get => _s.Position - _off; set => _s.Position = _off + value; }
+        public override int Read(byte[] b, int o, int c) => _s.Read(b, o, c);
+        public override long Seek(long offset, SeekOrigin origin) => origin switch
+        {
+            SeekOrigin.Begin => Position = offset,
+            SeekOrigin.Current => Position += offset,
+            _ => Position = Length + offset,
+        };
+        public override void Flush() { }
+        public override void SetLength(long v) => throw new NotSupportedException();
+        public override void Write(byte[] b, int o, int c) => throw new NotSupportedException();
     }
 
     // ---- structures ------------------------------------------------------------------------------------------------
@@ -266,7 +339,7 @@ public sealed class SevenZipReader
         IdCodersUnpackSize = 0x0C, IdNumUnpackStream = 0x0D, IdEmptyStream = 0x0E, IdEmptyFile = 0x0F, IdAnti = 0x10, IdNames = 0x11,
         IdMTime = 0x14, IdWinAttributes = 0x15, IdEncodedHeader = 0x17;
 
-    private const ulong CoderCopy = 0x00, CoderLzma = 0x030101, CoderAes = 0x06F10701;
+    private const ulong CoderCopy = 0x00, CoderLzma = 0x030101, CoderLzma2 = 0x21, CoderAes = 0x06F10701;
 
     // ---- parsing -----------------------------------------------------------------------------------------------------
 
@@ -373,8 +446,25 @@ public sealed class SevenZipReader
                 }
                 catch (ZipIntegrityException z) { throw Damaged(z.Message); }
                 break;
+            case CoderLzma2:
+                if (coder.Props.Length != Lzma2DecoderStream.PropertiesLength) throw Damaged("The LZMA2 properties of the 7z header are not 1 byte.");
+                try
+                {
+                    using var lz = new Lzma2DecoderStream(new MemoryStream(packed, false), coder.Props, (long)unpackSize,
+                        new LzmaDecoderOptions { MaxDictionaryBytes = limits.MaxDictionaryBytes, MaxOutputBytes = (long)unpackSize });
+                    result = new byte[(int)unpackSize];
+                    int got = 0;
+                    while (got < result.Length)
+                    {
+                        int n = lz.Read(result, got, result.Length - got);
+                        if (n <= 0) throw Damaged("The LZMA2 data of the 7z header ends early.");
+                        got += n;
+                    }
+                }
+                catch (ZipIntegrityException z) { throw Damaged(z.Message); }
+                break;
             default:
-                throw new Stop(ArchiveListStatus.UnsupportedCoder, $"The 7z header is packed with method {MethodName(coder.Id)}, which this package does not read (7-Zip itself packs the header with LZMA).");
+                throw new Stop(ArchiveListStatus.UnsupportedCoder, $"The 7z header is packed with method {MethodName(coder.Id)}, which this package does not read (7-Zip packs the header with LZMA; LZMA2 is read too).");
         }
         if (f.Crc is uint crc && Crc32.Of(result) != crc) throw Damaged("The unpacked 7z header fails its CRC-32.");
         return result;

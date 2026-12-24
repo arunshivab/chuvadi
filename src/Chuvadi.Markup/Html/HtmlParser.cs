@@ -48,10 +48,12 @@ namespace Chuvadi.Markup.Html
             if (bytes.Length > options.Limits.MaxInputChars)
                 throw new MarkupLimitExceededException(nameof(MarkupLimits.MaxInputChars), options.Limits.MaxInputChars, bytes.Length);
             var (encoding, source, skip) = HtmlEncoding.Determine(bytes, options);
-            string text = encoding.GetString(bytes.Slice(skip));
+            // D-509 (G18): count the bytes the decoder replaced with U+FFFD, so the loss is visible
+            string text = Chuvadi.Internal.Text.TextEncodingDetector.Decode(bytes, encoding, skip, out int replaced);
             var doc = Parse(text, options, cancellationToken);
             doc.Encoding = encoding;
             doc.EncodingSource = source;
+            doc.ReplacementCount = replaced;
             return doc;
         }
 

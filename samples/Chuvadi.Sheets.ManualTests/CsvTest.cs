@@ -272,7 +272,7 @@ public static class CsvTest
         {
             var sb = new StringBuilder();
             for (int i = 0; i < 200_000; i++) sb.Append("a,\"b,c\",d,e,f,g,h,i,j,k\r\n");
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             TestGroup.Eq(200_000, Read(sb.ToString()).Count, "records");
             var t1 = sw.Elapsed;
             sw.Restart();

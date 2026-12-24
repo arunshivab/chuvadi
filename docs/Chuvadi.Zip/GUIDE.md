@@ -8,7 +8,7 @@ Namespace `Chuvadi.Zip`. Everything below is public API.
 |---|---|
 | Open | `ZipReader.Open(string path / byte[] / ReadOnlyMemory<byte> / Stream, ZipReaderOptions?)`, `OpenAsync(Stream, ...)` |
 | List | `reader.Entries`, `Count`, `Comment`, `IsZip64`, `PrefixLength`, `FindEntry(name)` |
-| Entry metadata | `ZipEntryInfo`: `Name`, `FileName`, `NormalizedName`, `IsSafePath`, `UnsafeReason`, `Size`, `CompressedSize`, `Crc32`, `CompressionMethod`/`RawMethod`, `Encryption`, `AesVersion`, `IsZip64`, `IsSupported`, `IsDirectory`, `LastModified`, `Comment`, `HostSystem`, `ExternalAttributes`, `UnixMode`, `DosAttributes`, `IsSymlink`, `IsUtf8Name`, `GeneralPurposeFlags` |
+| Entry metadata | `ZipEntryInfo`: `Name`, `FileName`, `NormalizedName`, `IsSafePath`, `UnsafeReason`, `Size`, `CompressedSize`, `Crc32`, `CompressionMethod`/`RawMethod`, `Encryption`, `AesVersion`, `IsZip64`, `IsSupported`, `IsDirectory`, `LastModified`, `Comment`, `HostSystem`, `ExternalAttributes`, `UnixMode`, `DosAttributes`, `IsSymlink`, `IsSpecial`, `IsUtf8Name`, `HasInvalidName`, `GetRawNameBytes()`, `HasInvalidTimestamp`, `GeneralPurposeFlags` |
 | Read content | `OpenRead(entry, password?)` (verifying stream), `ReadAllBytes`, `ReadAllText`, `CopyTo`, `CopyToAsync` |
 | Verify everything | `Verify(password?, ct)` - reads every entry, checks CRC-32 / AES MAC / limits |
 | Extract | `ExtractTo(dir, ZipExtractOptions?)`, `ExtractToAsync`, `ExtractEntries(...)` |
@@ -55,7 +55,7 @@ What to catch:
 |---|---|
 | `ZipPasswordRequiredException` | No password (`WrongPassword` false) or a wrong password (`WrongPassword` true). For a ZipCrypto entry it is also thrown, with `ZipIntegrityException` as `InnerException`, when a wrong password passes the format's one-byte check (about 1 time in 256) and the data then fails its CRC-32 or decompression. AES wrong passwords are detected reliably. |
 | `ZipLimitExceededException` | A limit was reached while reading. |
-| `ZipUnsupportedException` | The entry uses BZip2, LZMA, Deflate64, PPMd or strong encryption: it lists fine but cannot be read. |
+| `ZipUnsupportedException` | The entry uses PPMd, another method this library does not read, or strong encryption: it lists fine but cannot be read. (Stored, Deflate, Deflate64, BZip2 and LZMA are read.) |
 | `ZipIntegrityException` | The data is damaged (CRC-32 or AES authentication failed). |
 | `ZipFormatException` | The bytes are not a zip. All of the above derive from it. |
 
@@ -120,7 +120,7 @@ Exception
  |   |- ZipLimitExceededException a configured limit tripped (Limit, Maximum, EntryName)
  |   |- ZipUnsafePathException    zip-slip / symlink / link escape (EntryName)
  |   |- ZipIntegrityException     bad CRC, bad AES MAC, truncated, lying header, overlap, name mismatch
- |   `- ZipUnsupportedException   BZip2/Deflate64/..., split archives, strong encryption, ZipCrypto write
+ |   `- ZipUnsupportedException   PPMd/..., split archives, strong encryption, ZipCrypto write
  `- InvalidOperationException
      `- ZipPasswordRequiredException  missing or wrong password (WrongPassword)
 ```
@@ -132,7 +132,7 @@ All async methods and `Verify`, `AddDirectoryTree`, `ZipDirectory*`, `ToZip*`, `
 
 ## Known limits
 
-Zip: Stored, Deflate and (since 1.1.0, read only) LZMA; no BZip2/Deflate64/PPMd; no split archives; strong (PKWARE) encryption unsupported; no forward-only zip reader; no in-place update of an existing archive. Tar is read-only and forward-only. RAR and 7z are listed, not extracted, by separate packages.
+Zip: Stored and Deflate (read and write); LZMA (1.1.0), Deflate64 and BZip2 (1.2.0), read only; no PPMd; no split archives; strong (PKWARE) encryption unsupported; no forward-only zip reader; no in-place update of an existing archive. Tar is read-only and forward-only. RAR and 7z are listed, not extracted, by separate packages.
 
 
 ## Gzip and .tar.gz (1.1.0)
@@ -147,4 +147,22 @@ using var tar = TarArchiveReader.Open("backup.tar.gz");
 tar.ExtractTo(@"C:\restore");
 ```
 
-What is checked: every member's CRC-32 and size, truncation anywhere (`ZipIntegrityException`), header fields (capped, `MaxHeaderFieldBytes`), the number of members (`MaxMembers`, 1000), the output against `Limits` (entry, total, ratio and total ratio; the ratio is checked once the output passes 1 MiB). Zero padding at the end is allowed (`MaxPaddingBytes`); other bytes after the last member are an error unless `GzipReaderOptions.AllowTrailingData` is true. For `.tar.gz` the gzip trailer is verified at the end of the tar, so a damaged file is reported even if every entry read well. `TarReaderOptions.Compression` can force `Gzip` or `None`; the default `Auto` decides from the magic bytes. The decoder is our own managed inflater (about 100 MiB/s); `ReadAsync` completes synchronously. Writing gzip is not offered. BZip2 (`.tar.bz2`) is not in 1.1.0.
+What is checked: every member's CRC-32 and size, truncation anywhere (`ZipIntegrityException`), header fields (capped, `MaxHeaderFieldBytes`), the number of members (`MaxMembers`, 1000), the output against `Limits` (entry, total, ratio and total ratio; the ratio is checked once the output passes 1 MiB). Zero padding at the end is allowed (`MaxPaddingBytes`); other bytes after the last member are an error unless `GzipReaderOptions.AllowTrailingData` is true. For `.tar.gz` the gzip trailer is verified at the end of the tar, so a damaged file is reported even if every entry read well. `TarReaderOptions.Compression` can force `Gzip` or `None`; the default `Auto` decides from the magic bytes. The decoder is our own managed inflater (about 100 MiB/s); `ReadAsync` completes synchronously. Writing gzip is not offered. `.tar.bz2` is not read in 1.2.0 (bzip2 files themselves are; see below).
+
+## LZMA2, Deflate64 and bzip2 (since 1.2.0)
+
+Read only, our own managed decoders, same limits and integrity rules as above.
+
+```csharp
+// bzip2 file (concatenated streams read as one; limits default to Untrusted)
+using var bz = BZip2Reader.OpenRead("log.bz2");
+bz.CopyTo(output);
+
+// LZMA2 data with its one property byte (from a 7z coder or an .xz-less raw stream)
+using var lz = new Lzma2DecoderStream(input, new byte[] { 0x18 }, uncompressedSize);
+```
+
+Zip entries with method 9 (Deflate64) and 12 (bzip2) read through `ZipReader.OpenRead` like any other; `IsSupported` is true for them. What is checked for bzip2: every block CRC and the combined CRC, all table and count ranges, truncation (`ZipIntegrityException`), the number of concatenated streams (`MaxStreams`, 1,000) and the output against `Limits`. bzip2 can expand a few dozen bytes into gigabytes, so keep the default limits for untrusted input. A "randomised" block (bzip2 0.9.0 only) is `ZipUnsupportedException`. `Lzma2DecoderStream` checks the chunk rules (dictionary reset first, properties before LZMA chunks, exact chunk ends, no match before the last dictionary reset) and `LzmaDecoderOptions.MaxDictionaryBytes` / `MaxOutputBytes`. Not offered: writing any of these, `.tar.bz2`, `.xz`.
+
+## What extraction says it did not do (1.2.0)
+`ZipExtractionResult` lists, by entry name, everything that was not written as the archive described it: `SkippedUnsafe`, `SkippedExisting`, `SkippedSymlinks`, `SkippedFiltered`, `SkippedSpecial` (FIFOs, devices and sockets, now for zip as well as tar), `InvalidNames` (written under a name with U+FFFD because the stored UTF-8 was invalid; use `ZipEntryInfo.GetRawNameBytes()` for the real bytes) and `InvalidTimestamps` (the archive recorded only an invalid DOS date, so no time was stamped). `AttributeConflicts` (a Unix or macOS entry with a file type that is also marked as a directory by the DOS directory bit or a trailing slash; for the bit the Unix type decided). A directory entry that carries data is refused (`ZipFormatException`) before anything is written. `ZipWriter.Warnings` says when the DOS directory attribute was put on a file entry (written as given, not refused).

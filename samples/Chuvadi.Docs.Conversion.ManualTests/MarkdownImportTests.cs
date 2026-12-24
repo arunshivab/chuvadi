@@ -117,7 +117,7 @@ public static class MarkdownImportTests
             MarkdownConversion.Import("# added", d);
             AssertEqual(2, d.Blocks.Count, "appended");
             var deep = new string('>', 5000) + " deep\n\n" + string.Concat(Enumerable.Repeat("- ", 3000)) + "x\n\n" + new string('*', 20000);
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var doc = MarkdownConversion.Import(deep);
             AssertTrue(sw.ElapsedMilliseconds < 10000 && doc.Blocks.Count > 0, sw.ElapsedMilliseconds + " ms");
             doc.SaveTo(Path.Combine(outDir, "md-import-hostile.docx"));

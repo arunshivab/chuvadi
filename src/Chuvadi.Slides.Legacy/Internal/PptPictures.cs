@@ -167,6 +167,18 @@ internal sealed class PptImageStore : ImageStore
 
     protected override byte[] ReadCore(string key, CancellationToken cancellationToken)
     {
+        // 1.2.0 (N4): an embedded font's bytes, "font:<offset>:<length>" in the document stream, exactly as stored.
+        if (key.StartsWith("font:", StringComparison.Ordinal))
+        {
+            string[] at = key.Split(':');
+            int offset = int.Parse(at[1], System.Globalization.CultureInfo.InvariantCulture);
+            int length = int.Parse(at[2], System.Globalization.CultureInfo.InvariantCulture);
+            if (Options.MaxImageBytes is long fmax && length > fmax)
+                throw new ReadContext(Options, cancellationToken, SlidesFormat.Ppt).Limit(SlidesLimit.ImageBytes, length, fmax, "PowerPoint Document");
+            if (offset < 0 || length < 0 || offset > _document.Length - length)
+                throw new SlidesFormatException("The font is not in this presentation.", SlidesFormat.Ppt, key);
+            return _document.Slice(offset, length).ToArray();
+        }
         if (!_blips.TryGetValue(key, out OfficeArtBlip? blip))
             throw new SlidesFormatException("The picture is not in this presentation.", SlidesFormat.Ppt, key);
         var ctx = new ReadContext(Options, cancellationToken, SlidesFormat.Ppt);

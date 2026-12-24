@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -21,6 +22,7 @@ namespace Chuvadi.Mail.Mapi.ManualTests
             CancellationIsHonoured,
             DisposedMessageRefusesReads,
             SpecRtfExampleGivesItsHtml,
+            WarningsChannelEndToEnd,
         };
 
         private static byte[] Fixture(string name) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", name));
@@ -141,6 +143,25 @@ namespace Chuvadi.Mail.Mapi.ManualTests
             var html = m.GetHtmlFromRtf();
             Check(html is not null && html.CodePage == 65001, "html from rtf");
             Check(html!.Bytes.Span.SequenceEqual(Fixture("spec-oxrtfex-3.1.expected.html")), "matches the expected HTML");
+        }
+
+        private static void WarningsChannelEndToEnd()
+        {
+            // D-505: clean files report nothing; the header counts and the message's storage are exposed.
+            foreach (string name in new[] { "smoke.msg", "spec-oxrtfex-3.1.msg" })
+            {
+                using var m = MapiMessage.Open(Fixture(name));
+                Check(m.Warnings.Count == 0, name + ": no warnings");
+                Check(m.StoredRecipientCount == (uint)m.Recipients.Count && m.StoredAttachmentCount == (uint)m.Attachments.Count, name + ": header counts");
+                Check(m.NonZeroReservedCount == 0, name + ": reserved bytes all zero (D-518 count)");
+                Check(m.GetStorageEntries()!.Any(e => e.Name == "__properties_version1.0"), name + ": storage listed");
+                m.GetHtmlFromRtf(out var w);
+                Check(w.Count == 0, name + ": RTF conversion reports nothing");
+            }
+            // The spec's TNEF sample: a stream with legacy attributes, read without loss.
+            using var t = MapiMessage.Open(Fixture("spec-sample-legacy.tnef"));
+            Check(t.GetStorageEntries() is null && t.StoredRecipientCount is null && t.NonZeroReservedCount is null, "TNEF has no storage, header counts or reserved count");
+            Check(t.Warnings.All(x => x.Code != MapiWarningCode.LegacyValueUnreadable), "TNEF legacy values read");
         }
 }
 }

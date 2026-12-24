@@ -50,6 +50,7 @@ namespace Chuvadi.Markup.Tests
             int run = int.TryParse(Environment.GetEnvironmentVariable("CHUVADI_FUZZ_RUN"), out int r) ? r : 0;
             var master = new Random(stream * 7919 + run * 104729);
             var sw = Stopwatch.StartNew();
+            // wall-clock: fuzz time budget
             while (sw.Elapsed.TotalSeconds < Budget()) yield return master.Next();
         }
 

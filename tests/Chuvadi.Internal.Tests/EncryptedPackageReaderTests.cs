@@ -87,7 +87,7 @@ public class EncryptedPackageReaderTests
     {
         var (info, package) = Parts();
         var file = SelfPointingDifat(Container(info, package), entry, fatSectors: 0, padSectors: 0);
-        var sw = Stopwatch.StartNew();
+        var sw = CpuWatch.StartNew();
         long before = GC.GetAllocatedBytesForCurrentThread();
         Assert.Equal(Plaintext, Decrypt(file)); // the FAT itself is intact
         Assert.True(sw.ElapsedMilliseconds < 5000, sw.ElapsedMilliseconds + " ms");
@@ -102,7 +102,7 @@ public class EncryptedPackageReaderTests
     {
         var (info, package) = Parts();
         var file = SelfPointingDifat(Container(info, package), entry, fatSectors: 240, padSectors: 300);
-        var sw = Stopwatch.StartNew();
+        var sw = CpuWatch.StartNew();
         foreach (var pw in new[] { Password, "any" })
         {
             var ex = Assert.Throws<PackagePasswordException>(() => Decrypt(file, pw));

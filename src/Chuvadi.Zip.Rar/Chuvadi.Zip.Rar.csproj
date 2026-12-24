@@ -18,7 +18,7 @@
     <Description>Listing-only reader for RAR 5 archives, on Chuvadi.Zip: names, sizes, CRC-32 or BLAKE2sp hashes, timestamps, attributes, links and compression settings of every entry, from the unencrypted headers, for untrusted input with Zip limits. It never extracts or decompresses data. RAR 4 and older and archives with encrypted headers are reported, not guessed. Written from the public RAR 5.0 archive format note only. Pure BCL.</Description>
     <Authors>Arun</Authors>
     <Company>Chuvadi</Company>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

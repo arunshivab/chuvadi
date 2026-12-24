@@ -97,7 +97,7 @@ public static class VCardReader
                     throw new PimLimitExceededException(nameof(VCardReaderOptions.MaxCards), mc, totalCards, line.LineNumber);
                 if (o.MaxNestingDepth is int md && stack.Count + 1 > md)
                     throw new PimLimitExceededException(nameof(VCardReaderOptions.MaxNestingDepth), md, stack.Count + 1, line.LineNumber);
-                stack.Add(new Frame(line.LineNumber));
+                stack.Add(new Frame(line.LineNumber, lineLimits));
                 continue;
             }
             if (!line.Malformed && line.NameIs("END") && IsVCard(line, fileEncoding))
@@ -121,6 +121,7 @@ public static class VCardReader
             if (o.MaxPropertiesPerCard is int mp && top.Lines.Count + 1 > mp)
                 throw new PimLimitExceededException(nameof(VCardReaderOptions.MaxPropertiesPerCard), mp, top.Lines.Count + 1, line.LineNumber);
             top.Lines.Add(line);
+            top.Folds.Add(logical.Folds);
         }
 
         while (stack.Count > 0)
@@ -144,9 +145,12 @@ public static class VCardReader
 
     private sealed class Frame
     {
-        public Frame(int beginLine) { BeginLine = beginLine; }
+        public Frame(int beginLine, LineLimits limits) { BeginLine = beginLine; Limits = limits; }
+        public LineLimits Limits { get; }
         public int BeginLine { get; }
         public List<ContentLine> Lines { get; } = new();
+        /// <summary>The folds removed from each line's value, by index (null when none).</summary>
+        public List<List<FoldPoint>?> Folds { get; } = new();
         /// <summary>Nested cards, with the number of this card's lines read before each one began, and its BEGIN line.</summary>
         public List<(int AfterLines, VCard Card, int BeginLine)> Nested { get; } = new();
     }
@@ -169,8 +173,14 @@ public static class VCardReader
     {
         string? version = null;
         foreach (ContentLine l in frame.Lines)
-            if (!l.Malformed && l.NameIs("VERSION")) { version = ctx.FileEncoding.GetString(l.ValueBytes).Trim(); break; }
+            if (!l.Malformed && l.NameIs("VERSION"))
+            {
+                if (version is null) version = ctx.FileEncoding.GetString(l.ValueBytes).Trim();
+                else ctx.Warn(PimWarningCode.DuplicateProperty, l.LineNumber,
+                    $"VERSION is given more than once in the card that begins on line {frame.BeginLine}; the first ({version}) is used. Both are kept.");
+            }
         Dialect dialect = VCard.DialectOf(version);
+        Refold(frame, dialect, ctx);
         var card = new VCard();
         foreach (ContentLine l in frame.Lines) card.Properties.Add(BuildProperty(l, dialect, ctx));
 
@@ -190,6 +200,46 @@ public static class VCardReader
             }
         }
         return card;
+    }
+
+    /// <summary>
+    /// D-507 (PV-01, PV-02). vCard 2.1 folds long lines "using the RFC 822 folding technique" (vCard 2.1 §2.1.3), and
+    /// RFC 822 §3.1.1 unfolds by treating CRLF plus the whitespace as that whitespace: the space stays in the value.
+    /// For 2.1 cards the folds the line reader removed from values are put back. A fold right after a quoted-printable
+    /// "=" is put back as the soft break it is (RFC 2045), so the decoder removes "=" and the break and keeps the space:
+    /// "Ward=" / " 41" reads "Ward 41", not "WardA". In 3.0 and 4.0, RFC 2425 / RFC 6350 unfolding (removing the
+    /// space) is right; a fold right after a quoted-printable "=" there is warned, because RFC 2045 would read it
+    /// differently.
+    /// </summary>
+    private static void Refold(Frame frame, Dialect dialect, ReadContext ctx)
+    {
+        for (int i = 0; i < frame.Lines.Count; i++)
+        {
+            if (frame.Folds[i] is not List<FoldPoint> folds) continue;
+            ContentLine line = frame.Lines[i];
+            if (line.Malformed) continue;
+            if (dialect != Dialect.VCard21)
+            {
+                foreach (FoldPoint f in folds)
+                    if (f.AfterQuotedPrintableEquals)
+                    {
+                        ctx.Warn(PimWarningCode.QuotedPrintableFolded, f.LineNumber,
+                            "A quoted-printable soft break (\"=\") is followed by a folded line. It is unfolded as this card's version says (RFC 2425 / RFC 6350: the space is removed and \"=\" joins the next characters); quoted-printable (RFC 2045) alone would keep the space as text.");
+                        break;
+                    }
+                continue;
+            }
+            byte[] old = line.Line;
+            // D-514: the space is kept (never altered); it is warned when it looks added by the producer rather than
+            // part of the text: next to other whitespace (a double space), or at the very start of the value.
+            if (Rfc822Fold.Unusual(old, line.ValueStart, folds) is FoldPoint u)
+                ctx.Warn(PimWarningCode.FoldWhitespaceKept, u.LineNumber, Rfc822Fold.UnusualMessage(old, line.ValueStart, u, "vCard 2.1"));
+            long size = Rfc822Fold.RestoredLength(old, folds);
+            if (ctx.Options?.MaxUnfoldedLineBytes is long max && size > max)
+                throw new PimLimitExceededException(nameof(VCardReaderOptions.MaxUnfoldedLineBytes), max, size, line.LineNumber);
+            byte[] bytes = Rfc822Fold.Restore(old, folds);
+            frame.Lines[i] = ContentLineParser.Parse(new LogicalLine(bytes, line.LineNumber), ctx.FileEncoding, frame.Limits);
+        }
     }
 
     internal static VCardProperty BuildProperty(ContentLine line, Dialect dialect, ReadContext ctx)

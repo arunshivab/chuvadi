@@ -318,17 +318,19 @@ public class MsgTests
         Assert.Throws<MapiFormatException>(() => MapiMessage.Open(Note().Stream(0x0E1D, 0x001F, stored, declaredSize: (uint)stored.Length).ToArray()));
     }
 
-    // ---- D-437, R2: typed DisplayTo and DisplayCc drop exactly one trailing NUL -----------------------------------
+    // ---- D-518 (Q3, replacing D-437 R2): typed DisplayTo, DisplayCc and DisplayBcc are exactly as stored -----------
 
     [Fact]
-    public void Typed_display_to_and_cc_drop_one_trailing_nul_and_the_property_keeps_it()
+    public void Typed_display_lines_keep_a_stored_trailing_nul_and_warn()
     {
         var b = new MsgBuilder().Unicode(0x001A, "IPM.Note").Unicode(0x0E04, "Ravi Example\0").Unicode(0x0E03, "Mei Example\0\0")
                                 .Unicode(0x0E02, "Bcc Example\0");
         using var m = MapiMessage.Open(b.ToArray());
-        Assert.Equal("Ravi Example", m.DisplayTo);
-        Assert.Equal("Mei Example\0", m.DisplayCc);  // exactly one
-        Assert.Equal("Bcc Example\0", m.DisplayBcc); // not part of D-437
+        Assert.Equal("Ravi Example\0", m.DisplayTo);
+        Assert.Equal("Mei Example\0\0", m.DisplayCc);
+        Assert.Equal("Bcc Example\0", m.DisplayBcc);
+        Assert.Equal(new[] { "DisplayTo", "DisplayCc", "DisplayBcc" },
+            m.Warnings.Where(x => x.Code == MapiWarningCode.TypedValueTrailingNul).Select(x => x.Detail.Split(' ')[0]));
         Assert.Equal("Ravi Example\0", m.Properties.Find(0x0E04)!.GetValue(out MapiValueWarnings w));
         Assert.True(w.HasFlag(MapiValueWarnings.TrailingNull));
         Assert.Equal(Encoding.Unicode.GetBytes("Ravi Example\0"), m.Properties.Find(0x0E04)!.GetRawBytes().ToArray());

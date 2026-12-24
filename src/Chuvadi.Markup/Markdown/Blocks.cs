@@ -23,6 +23,27 @@ namespace Chuvadi.Markup.Markdown
 
         internal Dictionary<string, LinkReferenceDefinition> MutableDefinitions => _definitions;
 
+        private MarkupWarningCollector? _warnings;
+
+        /// <summary>
+        /// What the parser could not carry into the tree exactly (for example table cells past the header, a duplicate
+        /// definition, or structure past a limit). Empty for documents built in code and for input that parsed exactly.
+        /// </summary>
+        public IReadOnlyList<MarkupWarning> Warnings => _warnings is null ? Array.Empty<MarkupWarning>() : _warnings.ToList();
+
+        /// <summary>Records a parse warning; the first span of each code is kept (spans index into the parsed text).</summary>
+        internal void ReportWarning(MarkupWarningCode code, SourceSpan span) => (_warnings ??= new MarkupWarningCollector()).Report(code, span);
+
+        /// <summary>The warning collector, for the parser's span shift; null when nothing was reported.</summary>
+        internal MarkupWarningCollector? WarningCollector => _warnings;
+
+        /// <summary>
+        /// The front matter block's text, exactly as written between its opening <c>---</c> line and its closing <c>---</c>
+        /// or <c>...</c> line (line endings included), when <see cref="MarkdownOptions.FrontMatter"/> was on and the source
+        /// starts with one; otherwise null. The front matter is not Markdown: it is not parsed and not rendered.
+        /// </summary>
+        public string? FrontMatter { get; internal set; }
+
         /// <summary>Adds or replaces a definition (the first definition of a label wins when parsing). Internal since 2.0.0 (Audit B M-06, D-431).</summary>
         internal void SetLinkDefinition(LinkReferenceDefinition definition)
         {
@@ -110,6 +131,25 @@ namespace Chuvadi.Markup.Markdown
         public override bool CanHaveChildren => true;
         /// <inheritdoc />
         public override void Accept(MarkdownVisitor visitor) => visitor.VisitBlockQuote(this);
+    }
+
+    /// <summary>
+    /// A GFM footnote definition (<c>[^label]: text</c>), with <see cref="MarkdownOptions.Footnotes"/> on. It holds blocks,
+    /// like a list item, and stays in the tree where it was written; the renderer collects the referenced ones into a
+    /// footnotes section at the end of the document.
+    /// </summary>
+    public sealed class FootnoteDefinition : MarkdownBlock
+    {
+        /// <summary>Creates the node.</summary>
+        public FootnoteDefinition(string label) => Label = label ?? throw new ArgumentNullException(nameof(label));
+        /// <inheritdoc />
+        public override MarkdownNodeKind Kind => MarkdownNodeKind.FootnoteDefinition;
+        /// <inheritdoc />
+        public override bool CanHaveChildren => true;
+        /// <summary>The label as written between <c>[^</c> and <c>]</c>; references match it as link labels match (case-folded, whitespace collapsed).</summary>
+        public string Label { get; set; }
+        /// <inheritdoc />
+        public override void Accept(MarkdownVisitor visitor) => visitor.VisitFootnoteDefinition(this);
     }
 
     /// <summary>Bullet or ordered list.</summary>

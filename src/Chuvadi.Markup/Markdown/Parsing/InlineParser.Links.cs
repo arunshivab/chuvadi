@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Chuvadi.Markup.Internal;
 
 namespace Chuvadi.Markup.Markdown.Parsing
@@ -44,6 +45,7 @@ namespace Chuvadi.Markup.Markdown.Parsing
             }
 
             int labelStart = opener.TextIndex + (opener.Image ? 2 : 1);
+            if (_footnotes is not null && TryFootnoteReference(opener, labelStart, i)) return i + 1;
             if (!TryLinkTail(i, labelStart, out int end, out string destination, out string? title, out LinkStyle style, out string? label))
             {
                 // TRACE R-MD-0133
@@ -80,6 +82,47 @@ namespace Chuvadi.Markup.Markdown.Parsing
             // TRACE R-MD-0135
             if (!opener.Image) _linkBarrier = _order;
             return end;
+        }
+
+        // TRACE R-MD-0293
+        /// <summary>
+        /// "[^label]" whose label matches a footnote definition is a footnote reference: it is tried before any link
+        /// tail, so "[^a](u)" is a reference followed by text. After "!" it is still a reference and the "!" stays text
+        /// ("text![^1]", extensions "Footnotes"). Like a link, it makes the "[" openers before it inactive, so a link
+        /// around it is not formed; an image description may hold one (D-509, MK-04).
+        /// </summary>
+        private bool TryFootnoteReference(BracketOpener opener, int labelStart, int close)
+        {
+            if (close - labelStart < 2 || _t[labelStart] != '^' || !TextIsLabel(labelStart, close)) return false;
+            string label = _t.Substring(labelStart + 1, close - labelStart - 1);
+            _work.Step();
+            if (!_footnotes!.ContainsKey(LinkReferenceDefinition.NormalizeLabel(label))) return false;
+            FlushText();
+            int refStart = opener.Image ? opener.TextIndex + 1 : opener.TextIndex;
+            var node = new FootnoteReference(CharacterReferences.Safe(label)) { Span = SpanOf(refStart, close + 1) };
+            // the label's text is not content: its delimiter runs are settled and its nodes dropped
+            ProcessEmphasis(opener.RunsBelow);
+            var inner = opener.Slot.Next;
+            while (inner is not null)
+            {
+                var nextInner = inner.Next;
+                RemoveSlot(inner);
+                inner = nextInner;
+            }
+            if (opener.Image)
+            {
+                // the "!" of "![" stays as text
+                var bang = (TextInline)opener.Slot.Node;
+                bang.Text = "!";
+                bang.Span = SpanOf(opener.TextIndex, opener.TextIndex + 1);
+            }
+            else RemoveSlot(opener.Slot);
+            Append(node);
+            _brackets = opener.Prev;
+            // TRACE R-MD-0306
+            // like a link, a reference makes the "[" openers before it inactive: "[see [^a]](/u)" forms no link
+            _linkBarrier = _order;
+            return true;
         }
 
         /// <summary>

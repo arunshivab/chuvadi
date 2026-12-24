@@ -549,6 +549,7 @@ public static class RtfImportTests
             var sw = Stopwatch.StartNew();
             int start = Environment.TickCount;
             long cases = 0;
+            // wall-clock: fuzz time budget
             while (sw.Elapsed.TotalSeconds < seconds)
             {
                 int caseSeed = start + (int)cases++;
@@ -568,7 +569,7 @@ public static class RtfImportTests
                 }
                 var input = b.ToArray();
                 long before = GC.GetAllocatedBytesForCurrentThread();
-                var t = Stopwatch.StartNew();
+                var t = CpuWatch.StartNew();
                 try
                 {
                     var doc = RtfConversion.Import(input);

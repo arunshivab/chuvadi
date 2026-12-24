@@ -18,7 +18,7 @@
     <Description>Pure-BCL, read-only reader for stored mail messages in .NET: Outlook item files (.msg, .oft) and TNEF (winmail.dat). Properties, recipients, plain, HTML and compressed-RTF bodies (with the HTML or text an RTF body encapsulates), attachments and nested messages, with safe limits for untrusted input on by default, cancellation everywhere and in-memory operation. No NuGet dependencies.</Description>
     <Authors>Arun</Authors>
     <Company>Chuvadi</Company>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

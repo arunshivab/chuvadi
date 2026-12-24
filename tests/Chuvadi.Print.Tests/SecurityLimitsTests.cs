@@ -330,6 +330,7 @@ public class SecurityLimitsTests
         var watch = Stopwatch.StartNew();
         var ex = Assert.Throws<IppException>(() => client.SendRaw(IppMessage.CreateRequest(IppOperation.GetPrinterAttributes, 1, "ipp://printer.test/ipp/print")));
         Assert.StartsWith("Timed out waiting for ", ex.Message);
+        // wall-clock: a network timeout is a wait
         Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(20));
     }
 
@@ -509,7 +510,7 @@ public class SecurityLimitsTests
     {
         // p03b-spool-range.cvpr: a valid spool whose page selection is range:1-2147483647.
         byte[] envelope = Envelope(1, V1Body("range:1-2147483647", 3, new byte[] { 1, 2, 3 }));
-        var watch = Stopwatch.StartNew();
+        var watch = CpuWatch.StartNew();
         long allocated = Allocated(() =>
         {
             PrintJob job = PrintJob.LoadSpool(envelope);
@@ -533,7 +534,7 @@ public class SecurityLimitsTests
 
         // Resolving is cut to the document before it loops: ten full-size intervals take no time.
         PageSelection many = PageSelection.Range(string.Join(",", Enumerable.Repeat("1-2147483647", 10)));
-        var watch = Stopwatch.StartNew();
+        var watch = CpuWatch.StartNew();
         Assert.Equal(new[] { 1, 2, 3 }, many.Resolve(3));
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), "took " + watch.Elapsed);
     }

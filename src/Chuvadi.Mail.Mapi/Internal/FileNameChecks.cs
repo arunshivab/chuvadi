@@ -37,6 +37,14 @@ internal static class FileNameChecks
         ["video/mp4"] = new[] { "mp4", "m4v" },
     };
 
+    // D-518 (Q2): extensions Windows runs, or hands to a script host or installer, when the file is opened. Deliberately
+    // small and Windows-only; an extension not listed is never treated as executable.
+    internal static readonly HashSet<string> ExecutableExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "exe", "com", "scr", "pif", "cpl", "msi", "msp", "mst", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse",
+        "wsf", "wsh", "wsc", "hta", "jar", "lnk", "url", "scf", "reg", "inf", "msc", "application", "appref-ms", "gadget",
+    };
+
     private static readonly HashSet<string> DeviceNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
@@ -44,7 +52,7 @@ internal static class FileNameChecks
         "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³",
     };
 
-    public static MapiFileNameWarnings Check(string? longName, string? shortName, string? mimeType)
+    public static MapiFileNameWarnings Check(string? longName, string? shortName, string? mimeType, string? displayName = null)
     {
         string? name = !string.IsNullOrEmpty(longName) ? longName : shortName;
         if (string.IsNullOrEmpty(name))
@@ -74,6 +82,16 @@ internal static class FileNameChecks
         char last = name[^1];
         if (last == '.' || last == ' ') w |= MapiFileNameWarnings.TrailingDotOrSpace;
 
+        if (HasPadding(name)) w |= MapiFileNameWarnings.PaddedName;
+
+        if (!string.IsNullOrEmpty(displayName))
+        {
+            string? shown = PlausibleExtension(displayName);
+            if (shown is not null ? !string.Equals(shown, Extension(name), StringComparison.OrdinalIgnoreCase)
+                                  : ExecutableExtensions.Contains(Extension(name))) // D-518, Q2: "invoice" over "invoice.exe"
+                w |= MapiFileNameWarnings.DisplayNameDiffers;
+        }
+
         if (!string.IsNullOrEmpty(longName) && !string.IsNullOrEmpty(shortName)
             && !string.Equals(Extension(longName), Extension(shortName), StringComparison.OrdinalIgnoreCase))
             w |= MapiFileNameWarnings.LongAndShortNameDiffer;
@@ -88,6 +106,46 @@ internal static class FileNameChecks
                 w |= MapiFileNameWarnings.ExtensionDiffersFromMimeType;
         }
         return w;
+    }
+
+    /// <summary>MP-01: a run of 8 or more blanks just before the last dot of the last path segment.</summary>
+    private static bool HasPadding(string name)
+    {
+        int sep = name.LastIndexOfAny(new[] { '/', '\\' });
+        string segment = sep >= 0 ? name[(sep + 1)..] : name;
+        int dot = segment.LastIndexOf('.');
+        if (dot <= 0) return false;
+        // A run of 8 or more blanks right before the last dot ("invoice.pdf" + 60 spaces + ".exe"), or, from D-523 (R-1),
+        // anywhere before it when the text before the run already looks like a whole name ("invoice.pdf" + 60 spaces +
+        // "a.exe"). A gap inside an ordinary name ("long        gap in the middle of a name.txt") is not flagged.
+        int i = 0;
+        while (i < dot)
+        {
+            if (!IsBlank(segment[i])) { i++; continue; }
+            int start = i;
+            while (i < dot && IsBlank(segment[i])) i++;
+            if (i - start >= 8 && (i == dot || PlausibleExtension(segment[..start]) is not null))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Spaces and the characters that show as nothing: Unicode spaces, zero-width and other invisible format
+    /// characters, fillers, the Braille blank and the soft hyphen (D-523, R-1).</summary>
+    private static bool IsBlank(char c) =>
+        char.IsWhiteSpace(c) || c is '\u200B' or '\u200C' or '\u200D' or '\u200E' or '\u200F' or '\u2060' or '\u2061'
+            or '\u2062' or '\u2063' or '\u2064' or '\uFEFF' or '\u115F' or '\u1160' or '\u3164' or '\uFFA0' or '\u2800'
+            or '\u00AD' or '\u034F' or '\u180E' or '\u17B4' or '\u17B5';
+
+    /// <summary>MP-02: the display name's extension when it looks like one (1 to 16 letters or digits after the last dot,
+    /// so "Mr. Narayana Murthy's speech" has none); otherwise null.</summary>
+    private static string? PlausibleExtension(string displayName)
+    {
+        string ext = Extension(displayName);
+        if (ext.Length is < 1 or > 16) return null;
+        foreach (char c in ext)
+            if (!char.IsLetterOrDigit(c)) return null;
+        return ext;
     }
 
     /// <summary>The text after the last '.' of the last path segment ("" if none).</summary>

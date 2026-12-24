@@ -221,7 +221,7 @@ public static class Fixes230Test
             var rule = new ConditionalRule(ConditionalRuleType.Expression) { Style = new DifferentialStyle { Bold = true } };
             rule.Formulas.Add(formula);
             var src = new DictSource(new Dictionary<(int, int), object?> { [(1, 1)] = new string('a', 30_000) });
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             long before = GC.GetAllocatedBytesForCurrentThread();
             var res = new ConditionalFormatEvaluator(new[] { new ConditionalFormatting(new[] { "A1" }, new[] { rule }) }, null, src).Evaluate(1, 1);
             long used = GC.GetAllocatedBytesForCurrentThread() - before;
@@ -398,7 +398,7 @@ public static class Fixes230Test
             BitConverter.GetBytes((uint)k).CopyTo(b, so + 508);
             foreach (var pw in new[] { "pw", "anything" })
             {
-                var sw = Stopwatch.StartNew();
+                var sw = CpuWatch.StartNew();
                 long before = GC.GetAllocatedBytesForCurrentThread();
                 TestGroup.Throws<XlsxFormatException>(() => Workbook.Load(new MemoryStream(b), pw, null), "password " + pw);
                 long used = GC.GetAllocatedBytesForCurrentThread() - before;
@@ -534,7 +534,7 @@ public static class Fixes230Test
         g.Check("D-437/D-449: a crafted file can't stall the check (a spin count over maxSpinCount, 500,000 by default, throws before hashing); damaged base64, a negative spin count or an unknown algorithm is 'no match'; Create checks its arguments", () =>
         {
             var huge = Workbook.Load(new MemoryStream(ZipWorkbook("", workbookInner: "<fileSharing algorithmName=\"SHA-512\" hashValue=\"AAAA\" saltValue=\"AAAA\" spinCount=\"2000000000\"/>")));
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var limit = TestGroup.Throws<SpreadsheetLimitExceededException>(() => huge.CheckWriteProtection("x"), "huge spin count");
             TestGroup.True(sw.ElapsedMilliseconds < 1000, "refused before hashing: " + sw.ElapsedMilliseconds + " ms");
             TestGroup.True(limit.LimitName == "MaxSpinCount" && limit.Limit == 500_000 && limit.Actual == 2_000_000_000 && limit.OptionsTypeName is null, "limit values");

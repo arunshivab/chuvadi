@@ -35,6 +35,15 @@ internal sealed class OdfStyles
     public Dictionary<string, XElement> PageLayouts { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, XElement> TableTemplates { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>D-540 (S-5): each layer's draw:display ([ODF 1.3] §10.2.2, §10.2.3, §19.132; default "always"), by
+    /// draw:name, from every draw:layer-set in office:master-styles. The first layer of a name wins.</summary>
+    private readonly Dictionary<string, string> _layerDisplay = new(StringComparer.Ordinal);
+
+    /// <summary>True when shapes on the layer <paramref name="name"/> are not shown on screen: the layer's draw:display
+    /// is "none" or "printer" (§19.132), as a shape's own display is read.</summary>
+    public bool LayerHidden(string? name)
+        => name is not null && _layerDisplay.TryGetValue(name, out string? d) && d is "none" or "printer";
+
     public OdfStyles(ReadContext ctx) => _ctx = ctx;
 
     public void AddStylesDocument(XElement? root)
@@ -58,6 +67,10 @@ internal sealed class OdfStyles
         Automatic(root.Element(Odf.Office + "automatic-styles"), _autoStyles, _listStyles);
         foreach (XElement mp in root.Element(Odf.Office + "master-styles")?.Elements(Odf.Style + "master-page") ?? Array.Empty<XElement>())
             if (Odf.A(mp, Odf.Style, "name") is string n) MasterPages.TryAdd(n, mp);
+        foreach (XElement set in root.Element(Odf.Office + "master-styles")?.Elements(Odf.Draw + "layer-set") ?? Array.Empty<XElement>())
+            foreach (XElement layer in set.Elements(Odf.Draw + "layer"))
+                if (Odf.A(layer, Odf.Draw, "name") is string ln)
+                    _layerDisplay.TryAdd(ln, Odf.A(layer, Odf.Draw, "display") ?? "always");
     }
 
     public void AddContentDocument(XElement? root)

@@ -185,6 +185,7 @@ public class PptPhase2Tests
         var rng = new Random(0x51DE);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         int cases = 0;
+        // wall-clock: fuzz time budget
         while (sw.Elapsed.TotalSeconds < 15)
         {
             byte[] b = (byte[])file.Clone();

@@ -56,6 +56,36 @@ public sealed record PresentationProperties(string? Title, string? Subject, stri
     string? Description, string? LastModifiedBy, DateTimeOffset? Created, DateTimeOffset? Modified)
 {
     internal static readonly PresentationProperties Empty = new(null, null, null, null, null, null, null, null);
+
+    // ---- 1.2.0 (Rule 5 approved, D-529). All additive init properties; "not stated"
+    // is null (an empty list for Custom). Values are exactly as stored. ----
+
+    /// <summary>The category (.pptx core <c>cp:category</c>; .ppt DocumentSummaryInformation PIDDSI_CATEGORY), as stored.</summary>
+    public string? Category { get; init; }
+    /// <summary>The content status (.pptx core <c>cp:contentStatus</c>), as stored.</summary>
+    public string? ContentStatus { get; init; }
+    /// <summary>The identifier (.pptx core <c>dc:identifier</c>), as stored.</summary>
+    public string? Identifier { get; init; }
+    /// <summary>The version (.pptx core <c>cp:version</c>), as stored.</summary>
+    public string? Version { get; init; }
+    /// <summary>The language (.pptx core and .odp meta <c>dc:language</c>), as stored.</summary>
+    public string? Language { get; init; }
+    /// <summary>When the file was last printed (.pptx core <c>cp:lastPrinted</c>; .odp <c>meta:print-date</c>), or null.</summary>
+    public DateTimeOffset? LastPrinted { get; init; }
+    /// <summary>The revision as stored: .pptx core <c>cp:revision</c>; .odp <c>meta:editing-cycles</c>.</summary>
+    public string? Revision { get; init; }
+    /// <summary>The company (.pptx app.xml <c>Company</c>; .ppt PIDDSI_COMPANY), as stored.</summary>
+    public string? Company { get; init; }
+    /// <summary>The manager (.pptx app.xml <c>Manager</c>; .ppt PIDDSI_MANAGER), as stored.</summary>
+    public string? Manager { get; init; }
+    /// <summary>The base for relative hyperlinks (.pptx app.xml <c>HyperlinkBase</c>), as stored. Nothing opens it.</summary>
+    public string? HyperlinkBase { get; init; }
+    /// <summary>The application that wrote the file (.pptx app.xml <c>Application</c>; .odp <c>meta:generator</c>), as stored.</summary>
+    public string? Application { get; init; }
+    /// <summary>The template (.pptx app.xml <c>Template</c>; .odp <c>meta:template</c>'s <c>xlink:href</c>), as stored. Nothing opens it.</summary>
+    public string? Template { get; init; }
+    /// <summary>User-defined properties in file order (.pptx custom.xml; .odp <c>meta:user-defined</c>); duplicates are kept.</summary>
+    public IReadOnlyList<CustomProperty> Custom { get; init; } = Array.Empty<CustomProperty>();
 }
 
 /// <summary>What an <see cref="ExternalReference"/> points at.</summary>

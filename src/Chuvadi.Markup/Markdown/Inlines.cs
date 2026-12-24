@@ -137,6 +137,22 @@ namespace Chuvadi.Markup.Markdown
         public override void Accept(MarkdownVisitor visitor) => visitor.VisitHtmlInline(this);
     }
 
+    /// <summary>
+    /// A GFM footnote reference (<c>[^label]</c>), with <see cref="MarkdownOptions.Footnotes"/> on. The parser makes one
+    /// only when a <see cref="FootnoteDefinition"/> with a matching label exists; otherwise the text stays as written.
+    /// </summary>
+    public sealed class FootnoteReference : MarkdownInline
+    {
+        /// <summary>Creates the node.</summary>
+        public FootnoteReference(string label) => Label = label ?? throw new ArgumentNullException(nameof(label));
+        /// <inheritdoc />
+        public override MarkdownNodeKind Kind => MarkdownNodeKind.FootnoteReference;
+        /// <summary>The label as written between <c>[^</c> and <c>]</c>.</summary>
+        public string Label { get; set; }
+        /// <inheritdoc />
+        public override void Accept(MarkdownVisitor visitor) => visitor.VisitFootnoteReference(this);
+    }
+
     /// <summary>A hard line break (two trailing spaces or a backslash before a newline).</summary>
     public sealed class HardBreak : MarkdownInline
     {

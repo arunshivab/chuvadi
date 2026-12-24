@@ -13,6 +13,8 @@ internal sealed class TnefStream
     public List<MapiTnefAttribute> Message { get; } = new();
     public List<List<MapiTnefAttribute>> Attachments { get; } = new();
     public bool HasTrailingData { get; private set; }
+    /// <summary>The offset of the first byte after the last complete attribute, when <see cref="HasTrailingData"/>.</summary>
+    public long? TrailingDataOffset { get; private set; }
 
     private const int HeaderSize = 6;          // signature + key
     private const int AttributeOverhead = 11;  // level 1 + id 4 + length 4 + checksum 2
@@ -41,6 +43,7 @@ internal sealed class TnefStream
             if (remaining < AttributeOverhead)
             {
                 result.HasTrailingData = true; // too short to be an attribute (approved T8)
+                result.TrailingDataOffset = pos;
                 break;
             }
 
@@ -57,6 +60,7 @@ internal sealed class TnefStream
                     throw new MapiFormatException(
                         $"The TNEF attribute 0x{id:X8} at offset {pos} declares {length} bytes but only {remaining - AttributeOverhead} follow.", path);
                 result.HasTrailingData = true;
+                result.TrailingDataOffset = pos;
                 break;
             }
 

@@ -84,6 +84,10 @@ public sealed partial class ZipWriter : IDisposable, IAsyncDisposable
         return new ZipWriter(output, !options.LeaveOpen, options);
     }
 
+    private readonly List<string> _warnings = new();
+    /// <summary>Things the writer did as asked but that readers may not agree on (for example the directory attribute on a file entry). Since 1.2.0.</summary>
+    public IReadOnlyList<string> Warnings => _warnings;
+
     /// <summary>Builds an archive entirely in memory.</summary>
     public static byte[] ToBytes(Action<ZipWriter> build, ZipWriterOptions? options = null)
     {
@@ -186,6 +190,8 @@ public sealed partial class ZipWriter : IDisposable, IAsyncDisposable
             rec.ExtAttr = ((uint)mode << 16) | (eo.DosAttributes ?? (directory ? (byte)0x10 : (byte)0));
         }
         else rec.ExtAttr = eo.DosAttributes ?? (directory ? (byte)0x10 : (byte)0x20);
+        if (!directory && (rec.ExtAttr & 0x10) != 0)
+            _warnings.Add($"Entry '{name}': the DOS directory attribute (0x10) is set on a file entry. Written as given; readers that follow the Unix type extract it as a file, readers that follow the DOS bit treat it as a directory.");
         rec.VersionMade = (ushort)(((byte)host << 8) | 63);
         rec.VersionNeeded = (ushort)(enc != ZipEncryption.None ? 51 : rec.Zip64 ? 45 : rec.ActualMethod == 8 || directory ? 20 : 10);
 

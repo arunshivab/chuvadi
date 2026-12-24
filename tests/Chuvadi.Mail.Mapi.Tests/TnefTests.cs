@@ -460,12 +460,15 @@ public class TnefTests
     }
 
     [Fact]
-    public void Trailing_bytes_are_ignored_and_flagged()
+    public void Trailing_bytes_are_flagged_reachable_and_warned()
     {
+        byte[] head = new TnefBuilder().MessageString(Subject, "ok").ToArray();
         byte[] tnef = new TnefBuilder().MessageString(Subject, "ok").Raw(new byte[] { 0, 0, 0, 0, 0 }).ToArray();
         using var m = MapiMessage.Open(tnef);
         Assert.True(m.HasTrailingData);
         Assert.Equal("ok", m.Subject);
+        Assert.Equal(head.Length, m.TrailingDataOffset); // D-505: where the unread bytes start
+        Assert.Equal(MapiWarningCode.TnefTrailingData, Assert.Single(m.Warnings).Code);
     }
 
     [Fact]
@@ -665,14 +668,15 @@ public class TnefTests
     }
 
     [Fact]
-    public void Typed_display_to_drops_one_nul_stored_inside_a_tnef_string()
+    public void Typed_display_to_keeps_a_nul_stored_inside_a_tnef_string()
     {
         // TNEF strings carry their terminator, which the reader drops ([MS-OXTNEF] 2.1.3.4); a NUL stored inside the value
-        // is data, and the typed DisplayTo then drops exactly one (D-437, R2), as for .msg.
+        // is data, and the typed DisplayTo keeps it, with a warning (D-518, Q3), as for .msg.
         byte[] tnef = new TnefBuilder().MessageProps(Prop.Unicode(0x0E04, "Ravi Example\0"), Prop.Unicode(0x0E03, "Mei Example")).ToArray();
         using var m = MapiMessage.Open(tnef);
-        Assert.Equal("Ravi Example", m.DisplayTo);
+        Assert.Equal("Ravi Example\0", m.DisplayTo);
         Assert.Equal("Mei Example", m.DisplayCc);
+        Assert.Equal("DisplayTo", Assert.Single(m.Warnings, x => x.Code == MapiWarningCode.TypedValueTrailingNul).Detail.Split(' ')[0]);
         Assert.Equal("Ravi Example\0", m.Properties.Find(0x0E04)!.GetValue());
     }
 }

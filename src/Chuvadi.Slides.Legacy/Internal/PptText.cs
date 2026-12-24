@@ -72,6 +72,8 @@ internal sealed class Pf
     public int? LeftMargin, Indent;
     public List<(int Position, int Type)>? Tabs;
     public int? TextDirection;
+    /// <summary>1.2.0: TextPFException.fontAlign ([MS-PPT] §2.9.20), as stored; carried as stored (the number) in TextParagraph.FontAlignment.</summary>
+    public int? FontAlign;
 
     /// <summary>This level over <paramref name="basis"/>: each field from here when set, else from the basis.</summary>
     public Pf Over(Pf? basis)
@@ -95,6 +97,7 @@ internal sealed class Pf
             Indent = Indent ?? basis.Indent,
             Tabs = Tabs ?? basis.Tabs,
             TextDirection = TextDirection ?? basis.TextDirection,
+            FontAlign = FontAlign ?? basis.FontAlign,
         };
     }
 }
@@ -223,7 +226,7 @@ internal static class PptFormat
             }
             pf.Tabs = tabs;
         }
-        if (Bit(16)) c.U16();                         // fontAlign
+        if (Bit(16)) pf.FontAlign = c.U16();          // fontAlign (1.2.0: kept, then reported)
         if (Bit(17) || Bit(18) || Bit(19)) c.U16();   // wrapFlags
         if (Bit(21)) pf.TextDirection = c.U16();
         p = c.P;

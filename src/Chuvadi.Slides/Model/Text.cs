@@ -68,6 +68,18 @@ public sealed record TextBodyProperties(
     /// or null when there is none. This library does not bend the text: it is laid out flat, and a
     /// <see cref="SlidesWarningCode.ContentNotDrawn"/> warning says so for any warp other than "textNoShape".</summary>
     public TextWarp? Warp { get; init; }
+
+    // ---- 1.2.0 (N5): as stored; null means "not stated" (the format's default applies). ----
+
+    /// <summary>Text stays upright when the shape is rotated (.pptx <c>upright</c>; ECMA-376 default false), or null.</summary>
+    public bool? Upright { get; init; }
+    /// <summary>Vertical overflow as stored (.pptx <c>vertOverflow</c>: "overflow", "ellipsis", "clip"), or null.</summary>
+    public string? VerticalOverflow { get; init; }
+    /// <summary>Horizontal overflow as stored (.pptx <c>horzOverflow</c>: "overflow", "clip"), or null.</summary>
+    public string? HorizontalOverflow { get; init; }
+    /// <summary>Paragraph spacing applies before the first and after the last paragraph (.pptx <c>spcFirstLastPara</c>),
+    /// or null.</summary>
+    public bool? SpaceFirstLastParagraph { get; init; }
 }
 
 /// <summary>
@@ -177,6 +189,32 @@ public sealed record TextFont(
 {
     /// <summary>True when the run is underlined (any style but "none").</summary>
     public bool IsUnderlined => Underline != "none";
+
+    /// <summary>
+    /// The outline drawn around each letter, as stored (.pptx a:ln in the run's properties), or null when the text has
+    /// none. Outline-only ("hollow") text has a <see cref="NoFill"/> <see cref="Fill"/> and an outline here: draw the
+    /// outline, or nothing shows. An outline whose own fill is <see cref="NoFill"/> draws nothing.
+    /// </summary>
+    public LineStyle? Outline { get; init; }
+
+    /// <summary>The text has a shadow (.ppt character style, .odp fo:text-shadow, .pptx an outer or preset shadow in
+    /// the run's effects). Its colour and distance are not in the model; a warning says so where the file gives them.</summary>
+    public bool Shadow { get; init; }
+
+    /// <summary>The text is embossed (.ppt character style, .odp style:font-relief="embossed").</summary>
+    public bool Emboss { get; init; }
+
+    // ---- 1.2.0 (N5; Rule 5 approved, D-529). Null means "not stated". ----
+
+    /// <summary>The underline's own line (.pptx <c>a:uLn</c>), or null when the underline follows the text
+    /// (<c>a:uLnTx</c>, or nothing stated): then draw it with the text's colour and a width from the font.</summary>
+    public LineStyle? UnderlineLine { get; init; }
+    /// <summary>The underline's own fill (.pptx <c>a:uFill</c>), or null when it follows the text (<c>a:uFillTx</c>, or
+    /// nothing stated).</summary>
+    public SlideFill? UnderlineFill { get; init; }
+    /// <summary>A right-to-left override for the run (.pptx <c>a:rtl</c>, ECMA-376 §21.1.2.2.8: a bare element is true),
+    /// or null when no level of the style hierarchy states it.</summary>
+    public bool? RightToLeft { get; init; }
 }
 
 /// <summary>What a hyperlink does.</summary>
@@ -207,7 +245,12 @@ public enum TextRunKind
 }
 
 /// <summary>A piece of a paragraph with one formatting. <see cref="Text"/> is exactly what the file stores.</summary>
-public sealed record TextRun(TextRunKind Kind, string Text, TextFont Font, SlideHyperlink? Hyperlink, string? FieldType);
+public sealed record TextRun(TextRunKind Kind, string Text, TextFont Font, SlideHyperlink? Hyperlink, string? FieldType)
+{
+    /// <summary>1.2.0 (N5): the link followed when the pointer is over the run (.pptx <c>a:hlinkMouseOver</c>), as
+    /// stored, or null. It is never opened here; an external target is listed in ExternalReferences.</summary>
+    public SlideHyperlink? HoverHyperlink { get; init; }
+}
 
 /// <summary>A tab stop: position in EMU from the paragraph's left margin and the alignment as stored ("l", "ctr", "r", "dec").</summary>
 public readonly record struct TabStop(long Position, string Alignment);
@@ -228,6 +271,12 @@ public sealed record TextParagraph(
     IReadOnlyList<TextRun> Runs,
     TextFont EndFont)
 {
+    /// <summary>1.2.0 (N5): how letters of different sizes line up on a line, as stored in each format's own
+    /// vocabulary, or null: .pptx <c>fontAlgn</c> ("auto", "t", "ctr", "base", "b"); .odp paragraph
+    /// <c>style:vertical-align</c> ("top", "middle", "bottom", "auto", "baseline"); .ppt TextPFException.fontAlign, the
+    /// TextFontAlignmentEnum value as a decimal number. </summary>
+    public string? FontAlignment { get; init; }
+
     /// <summary>The paragraph's text: the runs joined, line breaks as "\v".</summary>
     public string Text => string.Concat(System.Linq.Enumerable.Select(Runs, r => r.Text));
 }

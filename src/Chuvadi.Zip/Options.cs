@@ -70,8 +70,14 @@ public sealed class ZipExtractionResult
     public List<string> SkippedExisting { get; } = new();
     public List<string> SkippedSymlinks { get; } = new();
     public List<string> SkippedFiltered { get; } = new();
-    /// <summary>Tar entries that are neither files, directories nor links (devices, FIFOs) and were not created. Since 1.1.0.</summary>
+    /// <summary>Entries that are neither files, directories nor links (devices, FIFOs, sockets) and were not created: tar since 1.1.0, zip since 1.2.0.</summary>
     public List<string> SkippedSpecial { get; } = new();
+    /// <summary>Entries extracted under a name that holds U+FFFD because the stored UTF-8 was invalid (<see cref="ZipEntryInfo.HasInvalidName"/>). Two of them can collide; the overwrite policy decides. Since 1.2.0.</summary>
+    public List<string> InvalidNames { get; } = new();
+    /// <summary>Entries with a file type (regular or link) that are also marked as a directory by the DOS directory bit or a trailing slash (<see cref="ZipEntryInfo.AttributesDisagree"/>). Since 1.2.0.</summary>
+    public List<string> AttributeConflicts { get; } = new();
+    /// <summary>Entries whose time was NOT restored because the archive recorded only an invalid DOS date (<see cref="ZipEntryInfo.HasInvalidTimestamp"/>); each file has the time it was written. Only filled when <c>RestoreTimestamps</c> is on. Since 1.2.0.</summary>
+    public List<string> InvalidTimestamps { get; } = new();
 
     // Names seen in this extraction, folded to one case: used to catch "A.txt" and "a.txt" on a case-insensitive target.
     internal Dictionary<string, (string Name, bool IsDirectory)>? FoldedNames;

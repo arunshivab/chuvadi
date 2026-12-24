@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Xml.Linq;
 
 namespace Chuvadi.Slides.Internal.Pptx;
@@ -204,7 +205,7 @@ internal static class Paint
         {
             SlideColor? c = ColorIn(gs, s);
             if (c is null) continue;
-            stops.Add(new GradientStop(Math.Clamp((X.Pct(gs, "pos") ?? 0) / 100000.0, 0, 1), c));
+            stops.Add(new GradientStop(s.Ctx.InRange((X.Pct(gs, "pos") ?? 0) / 100000.0, 0, 1, "A gradient stop position (pos)", s.SlideIndex, s.Part), c));
         }
         stops.Sort((a, b) => a.Position.CompareTo(b.Position));
         bool rotate = X.Bool(e, "rotWithShape") ?? true;
@@ -226,10 +227,61 @@ internal static class Paint
     {
         XElement? blip = X.Kid(e, "blip");
         SlideImage? img = BlipImage(blip, s);
+        // r3 (Checker P-1): a fill that names a picture the package does not have is kept without its image, and
+        // reported, as a picture shape already is.
+        string? rid = X.R(blip, "embed") ?? X.R(blip, "link");
+        if (img is null && rid is not null)
+            s.Ctx.WarnOnce(SlidesWarningFeatures.UnknownContent, SlidesWarningCode.MissingPart,
+                "A picture fill's image part is missing; the fill is kept without its image.", s.SlideIndex, s.Part, "blip:" + rid);
+        // r4 (D-616, N-2): a picture fill that names no picture at all is reported too, as the .ppt reader does.
+        else if (rid is null)
+            s.Ctx.WarnOnce(SlidesWarningFeatures.UnknownContent, SlidesWarningCode.MissingPart,
+                "A picture fill names no picture; the fill is kept without an image.", s.SlideIndex, s.Part, "blip:none");
         XElement? tile = X.Kid(e, "tile");
         PictureTile? info = tile is null ? null : new PictureTile(X.Emu(tile, "tx") ?? 0, X.Emu(tile, "ty") ?? 0,
             (X.Pct(tile, "sx") ?? 100000) / 100000.0, (X.Pct(tile, "sy") ?? 100000) / 100000.0, X.A(tile, "algn"), X.A(tile, "flip"));
-        return new PictureFill(img, tile is not null, Crop(X.Kid(e, "srcRect")), info, Alpha(blip));
+        return new PictureFill(img, tile is not null, Crop(X.Kid(e, "srcRect")), info, Alpha(blip)) { Adjustments = Adjustments(blip, s) };
+    }
+
+    /// <summary>
+    /// The adjustments of an a:blip (ECMA-376 Part 1 §20.1.8), as stored (D-505). a:alphaModFix is the picture's opacity
+    /// and is carried there; extension lists hold save hints and Office's artistic effects, which are reported. An effect
+    /// whose content is itself an effect tree or a fill (alphaMod, fillOverlay) is listed by name, its content reported.
+    /// </summary>
+    public static IReadOnlyList<PictureAdjustment> Adjustments(XElement? blip, PaintScope s)
+    {
+        if (blip is null || !blip.HasElements) return Array.Empty<PictureAdjustment>();
+        var list = new List<PictureAdjustment>();
+        foreach (XElement c in X.Kids(blip))
+        {
+            string name = c.Name.LocalName;
+            if (name == "alphaModFix") continue;
+            if (name == "extLst")
+            {
+                foreach (XElement ext in X.Kids(c))
+                    if (X.Kids(ext).Any(k => k.Name.LocalName == "imgProps"))
+                        s.Ctx.WarnOnce(SlidesWarningFeatures.PictureAdjustment, SlidesWarningCode.ContentNotDrawn,
+                            "A picture's artistic effects or corrections (imgProps) are not in the model; the stored picture is shown.", s.SlideIndex, s.Part);
+                continue;
+            }
+            var values = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (XAttribute a in c.Attributes())
+                if (!a.IsNamespaceDeclaration) values[a.Name.LocalName] = a.Value;
+            var colors = new List<SlideColor>();
+            foreach (XElement k in X.Kids(c))
+            {
+                if (ColorNames.Contains(k.Name.LocalName))
+                {
+                    if (Color(k, s, 0) is SlideColor col) colors.Add(col);
+                }
+                else if (ColorIn(k, s) is SlideColor wrapped) colors.Add(wrapped);   // clrFrom, clrTo
+            }
+            if (name is "alphaMod" or "fillOverlay")
+                s.Ctx.WarnOnce(SlidesWarningFeatures.PictureAdjustment, SlidesWarningCode.ContentNotDrawn,
+                    "A picture's " + name + " effect is listed by name only; its content is not in the model.", s.SlideIndex, s.Part, name);
+            list.Add(new PictureAdjustment(name, values, colors));
+        }
+        return list;
     }
 
     /// <summary>The picture a blip refers to (embedded or linked); null when missing.</summary>
@@ -249,7 +301,7 @@ internal static class Paint
     public static int Alpha(XElement? blip)
     {
         XElement? a = X.Kid(blip, "alphaModFix");
-        return a is null ? 100 : (int)Math.Clamp((X.Pct(a, "amt") ?? 100000) / 1000, 0, 100);
+        return a is null ? 100 : (int)ReadContext.StoredInRange((X.Pct(a, "amt") ?? 100000) / 1000, 0, 100, "A picture opacity (alphaModFix amt)");
     }
 
     /// <summary>

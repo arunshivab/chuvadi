@@ -51,6 +51,8 @@ public sealed class RarLister
     public bool IsLocked { get; }
     /// <summary>The volume number, when the archive says so (the first volume does not).</summary>
     public long? VolumeNumber { get; }
+    /// <summary>The offset in the input at which the RAR archive starts: 0 for a plain .rar, the stub length for a self-extracting archive found with <see cref="RarListerOptions.SfxScanBytes"/>. Since 0.2.0.</summary>
+    public long ArchiveOffset { get; private set; }
 
     // ---- opening ---------------------------------------------------------------------------------------------------
 
@@ -111,15 +113,109 @@ public sealed class RarLister
     {
         if (stream is null) throw new ArgumentNullException(nameof(stream));
         if (!stream.CanRead || !stream.CanSeek) throw new ArgumentException("The stream must be readable and seekable.", nameof(stream));
-        var limits = (options ?? new RarListerOptions()).Limits ?? ZipExtractionLimits.None;
+        var opts = options ?? new RarListerOptions();
+        if (opts.SfxScanBytes < 0) throw new ArgumentOutOfRangeException(nameof(options), "SfxScanBytes cannot be negative.");
+        var limits = opts.Limits ?? ZipExtractionLimits.None;
         lister = null;
         message = null;
         try
         {
-            lister = Parse(stream, limits);
+            long start = opts.SfxScanBytes > 0 ? FindArchiveStart(stream, opts.SfxScanBytes) : 0;
+            if (start == 0) lister = Parse(stream, limits);
+            else
+            {
+                using var view = new OffsetStream(stream, start);
+                lister = Parse(view, limits);
+                lister.ArchiveOffset = start;
+            }
             return ArchiveListStatus.Ok;
         }
         catch (Stop s) { message = s.Message; return s.Status; }
+    }
+
+    // ---- self-extracting archives --------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Where the RAR archive starts. 0 when the input begins with a RAR signature (RAR 4 or 5) or none is found: the parse then
+    /// reports the problem. Otherwise the first offset within <paramref name="scanBytes"/> where the RAR 5 signature is followed
+    /// by a block header with a correct CRC-32.
+    /// </summary>
+    private static long FindArchiveStart(Stream stream, long scanBytes)
+    {
+        long length = stream.Length;
+        var head = new byte[8];
+        stream.Position = 0;
+        int hn = ReadFully(stream, head, 8);
+        if (hn >= 7 && (head.AsSpan(0, 7).SequenceEqual(Signature4) || (hn == 8 && head.AsSpan().SequenceEqual(Signature5)))) return 0;
+
+        const int Block = 65536;
+        var buf = new byte[Block + 8];
+        long blockStart = 0;
+        long lastStart = Math.Min(scanBytes, length - 8 - 5);                    // the signature plus the smallest block header
+        while (blockStart <= lastStart)
+        {
+            stream.Position = blockStart;
+            int n = ReadFully(stream, buf, (int)Math.Min(buf.Length, length - blockStart));
+            if (n < 8) break;
+            int from = 0;
+            while (from <= n - 8)
+            {
+                int i = buf.AsSpan(from, n - from).IndexOf(Signature5);
+                if (i < 0) break;
+                long cand = blockStart + from + i;
+                if (cand > lastStart) return 0;
+                if (cand > 0 && FirstBlockChecks(stream, cand + 8, length)) return cand;
+                from += i + 1;
+            }
+            blockStart += Block;
+        }
+        return 0;
+    }
+
+    /// <summary>Does a block header (CRC-32, size vint, header bytes) start at <paramref name="position"/> and pass its CRC-32?</summary>
+    private static bool FirstBlockChecks(Stream stream, long position, long length)
+    {
+        var fixedPart = new byte[7];
+        stream.Position = position;
+        int n = ReadFully(stream, fixedPart, (int)Math.Min(fixedPart.Length, length - position));
+        if (n < 5) return false;
+        uint stored = BinaryPrimitives.ReadUInt32LittleEndian(fixedPart);
+        int sizeLen = 0; ulong size = 0;
+        while (true)
+        {
+            if (sizeLen >= 3 || 4 + sizeLen >= n) return false;
+            byte b = fixedPart[4 + sizeLen];
+            size |= (ulong)(b & 0x7F) << (7 * sizeLen);
+            sizeLen++;
+            if ((b & 0x80) == 0) break;
+        }
+        // a block header is small; do not read a large claimed size from random bytes
+        if (size == 0 || size > 65536 || size > (ulong)(length - position - 4 - sizeLen)) return false;
+        var body = new byte[(int)size];
+        stream.Position = position + 4 + sizeLen;
+        if (ReadFully(stream, body, body.Length) < body.Length) return false;
+        uint crc = Crc32.Update(Crc32.Update(0, fixedPart.AsSpan(4, sizeLen)), body);
+        return crc == stored;
+    }
+
+    /// <summary>A read-only view of a seekable stream that starts at an offset, so every position the RAR format gives is relative to the archive.</summary>
+    private sealed class OffsetStream : Stream
+    {
+        private readonly Stream _s; private readonly long _off;
+        public OffsetStream(Stream s, long offset) { _s = s; _off = offset; }
+        public override bool CanRead => true; public override bool CanSeek => true; public override bool CanWrite => false;
+        public override long Length => _s.Length - _off;
+        public override long Position { get => _s.Position - _off; set => _s.Position = _off + value; }
+        public override int Read(byte[] b, int o, int c) => _s.Read(b, o, c);
+        public override long Seek(long offset, SeekOrigin origin) => origin switch
+        {
+            SeekOrigin.Begin => Position = offset,
+            SeekOrigin.Current => Position += offset,
+            _ => Position = Length + offset,
+        };
+        public override void Flush() { }
+        public override void SetLength(long v) => throw new NotSupportedException();
+        public override void Write(byte[] b, int o, int c) => throw new NotSupportedException();
     }
 
     // ---- byte cursor -------------------------------------------------------------------------------------------------
@@ -317,6 +413,8 @@ public sealed class RarLister
             throw new ZipLimitExceededException(ZipLimit.NameLength, maxN, $"A RAR entry name is longer than {maxN} characters.");
         var nameBytes = f.Bytes(nameLen);
         e.Name = Encoding.UTF8.GetString(nameBytes);
+        e.RawName = nameBytes;
+        try { _ = new UTF8Encoding(false, true).GetCharCount(nameBytes); } catch (ArgumentException) { e.HasInvalidName = true; }
         if (limits.MaxNameLength is int maxN2 && e.Name.Length > maxN2)
             throw new ZipLimitExceededException(ZipLimit.NameLength, maxN2, $"A RAR entry name is longer than {maxN2} characters.", Shorten(e.Name));
 

@@ -167,10 +167,17 @@ public class CompressedRtfTests
     }
 
     [Fact]
-    public void Bytes_after_compsize_are_ignored()
+    public void Bytes_after_compsize_are_not_part_of_the_rtf_and_are_warned()
     {
         byte[] padded = SpecExample.Concat(new byte[] { 1, 2, 3, 4 }).ToArray();
-        Assert.Equal(43, Decompress(padded).Length);
+        var w = new List<MapiWarning>();
+        Assert.Equal(43, CompressedRtf.Decompress(padded, new MapiReaderOptions(), null, default, w).Length);
+        var one = Assert.Single(w);
+        Assert.Equal(MapiWarningCode.CompressedRtfTrailingBytes, one.Code);
+        Assert.Equal(SpecExample.Length, one.Offset);
+        var none = new List<MapiWarning>();
+        CompressedRtf.Decompress(SpecExample, new MapiReaderOptions(), null, default, none);
+        Assert.Empty(none);
     }
 
     [Fact]

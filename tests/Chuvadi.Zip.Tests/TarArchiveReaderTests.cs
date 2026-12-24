@@ -295,7 +295,7 @@ namespace Chuvadi.Zip.Tests
             var parts = new List<byte[]>();
             for (int i = 0; i < 100_000; i++) parts.Add(Header("f" + i, 0));
             parts.Add(End());
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             Assert.Equal(100_000, ReadAll(Cat(parts.ToArray()), new TarReaderOptions { Limits = ZipExtractionLimits.None }).Count);
             Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10));
         }

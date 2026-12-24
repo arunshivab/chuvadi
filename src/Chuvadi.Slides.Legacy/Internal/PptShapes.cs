@@ -42,6 +42,15 @@ internal sealed class PptShapes
 
     // ---- Tree ---------------------------------------------------------------------------------------------
 
+    /// <summary>[MS-ODRAW] §2.2.16: a group holds only shape and group containers. Anything else is reported (D-505).</summary>
+    private SlideShape? UnknownMember(Rec k)
+    {
+        _ctx.WarnOnce(SlidesWarningFeatures.UnknownContent, SlidesWarningCode.DamagedContent,
+            "A record a shape group cannot hold (type 0x" + k.Type.ToString("X4", CultureInfo.InvariantCulture) + ") was skipped.",
+            _slide, Stream, k.Type.ToString(CultureInfo.InvariantCulture));
+        return null;
+    }
+
     /// <summary>The members of an OfficeArtSpgrContainer; its first SpContainer is the group itself.</summary>
     public List<SlideShape> Group(Rec spgr, Placement placement, int depth)
     {
@@ -56,7 +65,7 @@ internal sealed class PptShapes
             {
                 RT.SpContainer => Shape(k, placement, depth + 1),
                 RT.SpgrContainer => Nested(k, placement, depth + 1),
-                _ => null,
+                _ => UnknownMember(k),
             };
             if (s is not null) list.Add(s);
         }
@@ -95,6 +104,12 @@ internal sealed class PptShapes
         public Dictionary<int, uint> Props = new();
         public readonly Dictionary<int, byte[]> Complex = new();
         public int Placeholder;
+        /// <summary>The bounds came from a slide-level OfficeArtClientAnchor (not a group's child anchor).</summary>
+        public bool ClientAnchored;
+        /// <summary>The box as stored, when the swap rule changed <see cref="Box"/> (r3, Checker F-3).</summary>
+        public Placed? StoredBox;
+        /// <summary><see cref="StoredBox"/> placed on the slide like <see cref="Box"/>.</summary>
+        public Placed? StoredSlideBox;
         public TextBlock? Text;
         public Rec? Style9;
         public Rec? ClickInfo;
@@ -131,6 +146,7 @@ internal sealed class PptShapes
                     else { t = _r.I16(k, 0); l = _r.I16(k, 2); rr = _r.I16(k, 4); b = _r.I16(k, 6); }
                     double f = PptReader.EmuPerMasterUnit;
                     info.Box = new Placed(l * f, t * f, Math.Max(0, (rr - l) * f), Math.Max(0, (b - t) * f), 0, false, false);
+                    info.ClientAnchored = true;
                     break;
                 }
                 case RT.ChildAnchor:
@@ -150,6 +166,9 @@ internal sealed class PptShapes
                         else if (c.Type == RT.Interactive && c.Instance == 0) info.ClickInfo = c;
                         else if (c.Type == RT.ProgTags && PptDeck.TagBlob(_r, c, "___PPT9", depth + 2) is Rec blob)
                             info.Style9 = _r.Child(blob, RT.StyleTextProp9Atom, depth + 4);
+                        else if (c.Type == RT.AnimationInfo)
+                            _ctx.WarnOnce(SlidesWarningFeatures.Animation, SlidesWarningCode.ContentNotDrawn,
+                                "Animations are not part of the model; each slide is shown as it is before any animation runs.", null, null);
                     }
                     break;
                 case RT.ClientTextbox:
@@ -163,6 +182,18 @@ internal sealed class PptShapes
         double rot = info.Props.TryGetValue(0x0004, out uint rv) ? (int)rv / 65536.0 : 0;
         rot = ((rot % 360) + 360) % 360;
         info.Box = info.Box with { Rot = rot, FlipH = info.FlipH, FlipV = info.FlipV };
+        // D-540 (S-1): a slide-level shape turned by [45, 135) or [225, 315) degrees stores the bounds it has once turned,
+        // so its own frame is that box with width and height swapped about the same centre. Neither [MS-PPT] §2.7.1 nor
+        // [MS-ODRAW] §2.3.18.5 states this; it is what real files show (a 270-degree title stored as a wide strip at the
+        // top of the slide, which unswapped would stand mostly above the slide). Group shapes and shapes inside groups
+        // keep their bounds as stored: no file seen shows the rule there (FORMAT-NOTES).
+        if (info.ClientAnchored && (info.Flags & 0x1) == 0 && (rot >= 45 && rot < 135 || rot >= 225 && rot < 315))
+        {
+            Placed b = info.Box;
+            info.StoredBox = b;
+            double cx = b.X + b.W / 2, cy = b.Y + b.H / 2;
+            info.Box = b with { X = cx - b.H / 2, Y = cy - b.W / 2, W = b.H, H = b.W };
+        }
         return info;
     }
 
@@ -246,11 +277,17 @@ internal sealed class PptShapes
             info.Props = merged;
         }
         Placed box = placement.ToSlide(info.Box);
+        info.StoredSlideBox = info.StoredBox is Placed stored ? placement.ToSlide(stored) : null;
         TextBody? text = info.Text is null ? null : Body(info.Text, info.Props, info.Placeholder);
-        if (info.Placeholder != 0 && (text is null || text.IsEmpty)) return null;   // an empty placeholder is not drawn
+        // An empty placeholder is not drawn. D-540 (S-4): a placeholder holding an embedded object (fOleShape) or a
+        // picture (pib) is not empty, even with no text: before 1.2.0 such charts were dropped with no warning.
+        bool holdsObject = (info.Flags & 0x10) != 0 || info.Props.ContainsKey(0x0104);
+        if (info.Placeholder != 0 && !holdsObject && (text is null || text.IsEmpty)) return null;
 
         long w = (long)Math.Round(box.W), h = (long)Math.Round(box.H);
-        if (info.Props.ContainsKey(0x0104) || info.Type == 75)
+        // A picture frame (type 75) is a picture unless it is an embedded object with no stored picture: that one is
+        // reported as an embedded object below (D-540).
+        if (info.Props.ContainsKey(0x0104) || info.Type == 75 && (info.Flags & 0x10) == 0)
         {
             // pib ([MS-ODRAW] §2.3.23.1): the 1-based BStore entry; pictureTransparency is not alpha, so alpha stays 100.
             // pibName with pibFlags File or URL ([MS-ODRAW] §2.3.23.7 to §2.3.23.9, §2.4.8): a linked picture. The target is
@@ -263,15 +300,38 @@ internal sealed class PptShapes
                 _pc.External.Add(new ExternalReference(ExternalReferenceKind.LinkedImage, target, Stream));
             }
             SlideImage? image = info.Props.TryGetValue(0x0104, out uint pib) ? Picture((int)pib, linked) : null;
+            if ((info.Flags & 0x10) != 0)
+                _ctx.Warn(SlidesWarningCode.ContentNotDrawn, "An embedded object is shown by its stored picture; the object itself (a chart, for example) is not opened.",
+                    _slide, Stream, SlidesWarningFeatures.UnsupportedShape);
             if (image is null && linked is not null) image = new SlideImage(null, null, ImageType.Unknown, 0, linked);
             if (image is null && !info.Props.ContainsKey(0x0104))
                 _ctx.Warn(SlidesWarningCode.MissingPart, "A picture shape names no picture; it is kept without an image.", _slide, Stream);
-            return new PictureShape(Common(info, box), image, Crop(info), Geometry("rect", info, w, h), NoFill.Instance, Line(info), 100);
+            return new PictureShape(Common(info, box), image, Crop(info), Geometry("rect", info, w, h), NoFill.Instance, Line(info), 100)
+            {
+                Adjustments = PictureAdjustments(info.Props),
+            };
         }
         if ((info.Flags & 0x10) != 0)
         {
-            _ctx.Warn(SlidesWarningCode.ContentNotDrawn, "An embedded object is not opened.", _slide, Stream);
+            _ctx.Warn(SlidesWarningCode.ContentNotDrawn, "An embedded object is not opened.", _slide, Stream, SlidesWarningFeatures.UnsupportedShape);
             return new UnsupportedShape(Common(info, box), UnsupportedKind.EmbeddedObject, null, null);
+        }
+        if (GeometryText(info) is TextBody art)
+        {
+            // r3 (Checker F-1): the shape's own text box, when it has one, is kept after the WordArt lines. Before r3 it
+            // was dropped with no warning.
+            if (text is not null && !text.IsEmpty)
+            {
+                var all = new List<TextParagraph>(art.Paragraphs);
+                all.AddRange(text.Paragraphs);
+                art = new TextBody(art.Properties, all);
+                _ctx.Warn(SlidesWarningCode.ContentNotDrawn,
+                    "A WordArt shape also has its own text box; both texts are kept in the shape's text (the WordArt lines first), laid out with the WordArt's settings.",
+                    _slide, Stream, SlidesWarningFeatures.TextEffect);
+            }
+            // D-540 (S-2): WordArt. The shape's fill and line paint the letters, so the box itself has neither.
+            ShapeGeometry frame = GeometryBuilder.FromPreset("rect", new List<GuideDef>(), w, h, _ctx, Stream, _slide);
+            return new AutoShape(Common(info, box), frame, NoFill.Instance, LineStyle.None, art, false);
         }
         string preset = Preset(info.Type, out bool line);
         ShapeGeometry geo = Geometry(preset, info, w, h);
@@ -301,6 +361,17 @@ internal sealed class PptShapes
     private ShapeGeometry Geometry(string preset, ShapeInfo info, long w, long h)
     {
         var adjust = new List<GuideDef>();
+        if (preset is "wedgeRectCallout" or "wedgeRoundRectCallout" or "wedgeEllipseCallout")
+        {
+            // D-540 (S-3): adjustValue and adjust2Value are the pointer's tip, x and y, in the shape's 21,600-unit space
+            // (seen in real files, checked against where the tip is drawn); the ECMA-376 presets take the tip as an offset
+            // from the centre in 1/100,000 of the width and height. Neither stored: the preset's default (FORMAT-NOTES).
+            if (info.Props.TryGetValue(0x0147, out uint ax))
+                adjust.Add(new GuideDef("adj1", "val " + ((long)Math.Round(((int)ax - 10800) / 21600.0 * 100000)).ToString(CultureInfo.InvariantCulture)));
+            if (info.Props.TryGetValue(0x0148, out uint ay))
+                adjust.Add(new GuideDef("adj2", "val " + ((long)Math.Round(((int)ay - 10800) / 21600.0 * 100000)).ToString(CultureInfo.InvariantCulture)));
+            return GeometryBuilder.FromPreset(preset, adjust, w, h, _ctx, Stream, _slide);
+        }
         if (SingleAdjust.Contains(preset) && info.Props.TryGetValue(0x0147, out uint adj))
         {
             long v = (long)Math.Round((int)adj / 21600.0 * 100000);
@@ -327,6 +398,11 @@ internal sealed class PptShapes
         string? name = info.Complex.TryGetValue(0x0380, out byte[]? nb) ? WString(nb) : null;
         string? descr = info.Complex.TryGetValue(0x0381, out byte[]? db) ? WString(db) : null;
         bool hidden = info.Props.TryGetValue(0x03BF, out uint g) && (g & 0x00020000) != 0 && (g & 0x2) != 0;
+        // D-505: Shadow Style Boolean Properties ([MS-ODRAW] §2.3.13.23, 0x023F): fShadow (bit 1) when fUsefShadow (bit 17)
+        // is set. Shadows are not in the model, so they are reported once per slide.
+        if (info.Props.TryGetValue(0x023F, out uint sh) && (sh & 0x00020000) != 0 && (sh & 0x2) != 0)
+            _ctx.WarnOnce(SlidesWarningFeatures.ShapeEffect, SlidesWarningCode.ContentNotDrawn,
+                "Shape shadows are not in the model; the shapes are drawn without them.", _slide, Stream);
         return new ShapeCommon
         {
             Id = info.Id.ToString(CultureInfo.InvariantCulture),
@@ -334,6 +410,7 @@ internal sealed class PptShapes
             AltText = descr,
             Hidden = hidden,
             Bounds = box.Rect,
+            StoredBounds = info.StoredSlideBox?.Rect,
             Rotation = box.Rot,
             FlipH = box.FlipH,
             FlipV = box.FlipV,
@@ -374,6 +451,60 @@ internal sealed class PptShapes
     };
 
     /// <summary>MSOSPT shape types ([MS-ODRAW] §2.4.24) to ECMA-376 preset names. Unlisted types draw as a rectangle with a warning.</summary>
+    /// <summary>
+    /// D-540 (S-2): a shape's geometry text (WordArt), [MS-ODRAW] §2.3.22, as a text body, or null when it has none.
+    /// Geometry text is on when the Geometry Text Boolean Properties (§2.3.22.10, 0x00FF; the first-listed field is the
+    /// most significant bit, as in every boolean property set) have fUsefGtext (bit 30) and fGtext (bit 14) set and
+    /// gtextUNICODE (§2.3.22.1/.2, 0x00C0) is stored. The text is kept exactly; each CR LF, CR or LF starts a
+    /// paragraph. gtextFont (§2.3.22.6/.7, 0x00C5) is the typeface, gtextSize (§2.3.22.4, 0x00C3; default 36 pt) the
+    /// size, gtextAlign (§2.3.22.3, 0x00C2; default centre) the alignment, and the bold, italic, underline, small-caps,
+    /// shadow and strikethrough bits apply when their fUse bit is set. The shape's fill and line paint the letters. A
+    /// plain text shape (type 136, msosptTextPlainText, §2.4.24) carries the "textPlain" warp, as a .pptx WordArt
+    /// does; the shaping, stretching and letter spacing of WordArt are not applied, and a warning says so.
+    /// </summary>
+    private TextBody? GeometryText(ShapeInfo info)
+    {
+        if (!info.Props.TryGetValue(0x00FF, out uint gb) || (gb & (1u << 30)) == 0 || (gb & (1u << 14)) == 0) return null;
+        if (!info.Complex.TryGetValue(0x00C0, out byte[]? tb)) return null;
+        string all = WString(tb);
+        _ctx.CountText(all.Length, Stream);
+        bool Flag(int use, int value) => (gb & (1u << use)) != 0 && (gb & (1u << value)) != 0;
+        string? face = info.Complex.TryGetValue(0x00C5, out byte[]? fb) && WString(fb) is { Length: > 0 } fn ? fn : null;
+        double size = info.Props.TryGetValue(0x00C3, out uint gs) ? (int)gs / 65536.0 : 36;
+        size = _ctx.InRange(size, 1, 4000, "A WordArt font size", _slide, Stream);
+        TextAlignment align = (info.Props.TryGetValue(0x00C2, out uint ga) ? ga : 1) switch
+        {
+            0 or 4 or 5 => TextAlignment.Justify,
+            2 => TextAlignment.Left,
+            3 => TextAlignment.Right,
+            _ => TextAlignment.Center,
+        };
+        LineStyle line = Line(info);
+        var font = new TextFont(face, null, null, null, size, Flag(21, 5), Flag(20, 4), Flag(19, 3) ? "sng" : "none",
+            Flag(16, 0) ? TextStrike.Single : TextStrike.None, 0, Flag(17, 1) ? TextCaps.Small : TextCaps.None, 0, Fill(info.Props), null, null)
+        {
+            Outline = line.Fill is NoFill ? null : line,
+            Shadow = Flag(18, 2),
+        };
+        var paragraphs = new List<TextParagraph>();
+        foreach (string lineText in all.Replace("\r\n", "\n").Split('\r', '\n'))
+        {
+            var runs = new List<TextRun>();
+            if (lineText.Length > 0) runs.Add(new TextRun(TextRunKind.Text, lineText, font, null, null));
+            paragraphs.Add(new TextParagraph(0, align, false, 0, 0, 0, TextSpacing.Pct(100), TextSpacing.Pt(0), TextSpacing.Pt(0),
+                TextBullet.None, Array.Empty<TabStop>(), runs, font));
+        }
+        bool vertical = Flag(2, 18);
+        var props = new TextBodyProperties(new EmuInsets(0, 0, 0, 0), TextAnchor.Middle, false, false,
+            vertical ? TextDirection.Vertical : TextDirection.Horizontal, 0, 1, 0, TextAutoFit.None, 1, 0, false)
+        {
+            Warp = info.Type == 136 ? new TextWarp("textPlain", new Dictionary<string, long>()) : null,
+        };
+        _ctx.WarnOnce(SlidesWarningFeatures.TextEffect, SlidesWarningCode.ContentNotDrawn,
+            "WordArt is laid out as plain text: its shape, stretching and letter spacing are not applied.", _slide, Stream);
+        return new TextBody(props, paragraphs);
+    }
+
     private string Preset(int type, out bool line)
     {
         line = type is 20 or 32 or 33 or 34 or 35 or 36 or 37 or 38 or 39 or 40;
@@ -421,6 +552,9 @@ internal sealed class PptShapes
             40 => "curvedConnector5",
             55 => "chevron",
             56 => "pentagon",
+            61 => "wedgeRectCallout",
+            62 => "wedgeRoundRectCallout",
+            63 => "wedgeEllipseCallout",
             66 => "leftArrow",
             67 => "downArrow",
             68 => "upArrow",
@@ -552,14 +686,15 @@ internal sealed class PptShapes
         if (!filled) return NoFill.Instance;
         uint type = props.TryGetValue(0x0180, out uint ft) ? ft : 0;
         SlideColor c = ColorRef(props.TryGetValue(0x0181, out uint fc) ? fc : 0x00FFFFFF, props);
-        if (props.TryGetValue(0x0182, out uint op)) c = c with { A = (byte)Math.Clamp(Math.Round(op / 65536.0 * 255), 0, 255) };
+        if (props.TryGetValue(0x0182, out uint op)) c = c with { A = (byte)Math.Round(_ctx.InRange(op, 0, 65536, "A fill opacity (fillOpacity)", _slide, "PowerPoint Document") / 65536.0 * 255) };
         SlideColor back = ColorRef(props.TryGetValue(0x0183, out uint bc) ? bc : 0x00FFFFFF, props);
         switch (type)
         {
             case 0:
                 return new SolidFill(c);
             case 1:
-                return new PatternFill("ppt-pattern", c, back);
+                // The pattern bitmap is the fill's BLIP (fillBlip), as for texture and picture fills (D-505: kept).
+                return new PatternFill("ppt-pattern", c, back) { Image = props.TryGetValue(0x0186, out uint pbl) ? Picture((int)pbl) : null };
             case 2:
             case 3:
             {
@@ -567,6 +702,11 @@ internal sealed class PptShapes
                 SlideImage? image = props.TryGetValue(0x0186, out uint fbl) ? Picture((int)fbl) : null;
                 return new PictureFill(image, type == 2, CropRect.None, null, c.A * 100 / 255);
             }
+            case 9:
+                // msofillBackground ([MS-ODRAW] §2.4.11): "a fill that matches the background fill". D-505: it was drawn as
+                // a gradient. The slide's own background for slide shapes, the master's for master shapes; none when
+                // there is none (the background then shows through, which is the same picture).
+                return ShapeBackground ?? NoFill.Instance;
             default:
             {
                 double angle = props.TryGetValue(0x018B, out uint fa) ? (int)fa / 65536.0 : 0;
@@ -581,6 +721,34 @@ internal sealed class PptShapes
                 return new GradientFill(stops, kind, ((90 - angle) % 360 + 360) % 360, false, 0.5, 0.5, 0.5, 0.5, true);
             }
         }
+    }
+
+    /// <summary>The background a shape with a background fill (fill type 9) shows: set before the shapes are built.</summary>
+    public SlideFill? ShapeBackground { get; set; }
+
+    /// <summary>
+    /// A picture shape's adjustments from the Blip property set, as stored (D-505; [MS-ODRAW] §2.3.23):
+    /// pictureTransparent (0x0107, an OfficeArtCOLORREF), pictureContrast (0x0108, default 0x10000 = no change),
+    /// pictureBrightness (0x0109, default 0 = no change), and the greyscale and black-and-white bits of the Blip Boolean
+    /// Properties (0x013F; value bits 2 and 1, each used only when its fUse bit, 18 and 17, is set).
+    /// </summary>
+    private IReadOnlyList<PictureAdjustment> PictureAdjustments(Dictionary<int, uint> props)
+    {
+        var list = new List<PictureAdjustment>();
+        static Dictionary<string, string> One(string v) => new(StringComparer.Ordinal) { ["value"] = v };
+        if (props.TryGetValue(0x0107, out uint tr))
+            list.Add(new PictureAdjustment("ppt:pictureTransparent", One(tr.ToString("X8", CultureInfo.InvariantCulture)), new[] { ColorRef(tr, props) }));
+        if (props.TryGetValue(0x0108, out uint ct))
+            list.Add(new PictureAdjustment("ppt:pictureContrast", One(((int)ct).ToString(CultureInfo.InvariantCulture)), Array.Empty<SlideColor>()));
+        if (props.TryGetValue(0x0109, out uint br))
+            list.Add(new PictureAdjustment("ppt:pictureBrightness", One(((int)br).ToString(CultureInfo.InvariantCulture)), Array.Empty<SlideColor>()));
+        if (props.TryGetValue(0x013F, out uint bb))
+        {
+            var none = new Dictionary<string, string>(StringComparer.Ordinal);
+            if ((bb & (1u << 18)) != 0 && (bb & (1u << 2)) != 0) list.Add(new PictureAdjustment("ppt:pictureGray", none, Array.Empty<SlideColor>()));
+            if ((bb & (1u << 17)) != 0 && (bb & (1u << 1)) != 0) list.Add(new PictureAdjustment("ppt:pictureBiLevel", none, Array.Empty<SlideColor>()));
+        }
+        return list.Count == 0 ? Array.Empty<PictureAdjustment>() : list;
     }
 
     public SlideFill? BackgroundFill(Rec sp)
@@ -681,8 +849,13 @@ internal sealed class PptShapes
         SlideColor color = cf.Color is PptColor c ? TextColor(c) : _scheme.Length > 1 ? _scheme[1] : SlideColor.FromRgb(0, 0, 0, null);
         // With no font set at any level, the first font of the collection is the default (font reference 0).
         return new TextFont(Face(cf.Font ?? 0), Face(cf.EastAsianFont), Face(cf.ComplexFont), Face(cf.SymbolFont),
-            Math.Clamp(cf.Size ?? 18, 1, 4000), cf.Bold ?? false, cf.Italic ?? false, cf.Underline == true ? "sng" : "none",
-            TextStrike.None, cf.Position ?? 0, TextCaps.None, 0, new SolidFill(color), null, null);
+            _ctx.InRange(cf.Size ?? 18, 1, 4000, "A font size", _slide, "PowerPoint Document"), cf.Bold ?? false, cf.Italic ?? false, cf.Underline == true ? "sng" : "none",
+            TextStrike.None, cf.Position ?? 0, TextCaps.None, 0, new SolidFill(color), null, null)
+            {
+                // D-505: read from the character style ([MS-PPT] §2.9.16) and, before, thrown away.
+                Shadow = cf.Shadow ?? false,
+                Emboss = cf.Emboss ?? false,
+            };
     }
 
     private TextBody Body(TextBlock block, Dictionary<int, uint> props, int placeholder)
@@ -848,7 +1021,7 @@ internal sealed class PptShapes
             if (pf9?.HasAutoNumber == true)
             {
                 string scheme = (pf9.Scheme is int sc ? Pf9.SchemeName(sc) : null) ?? "arabicPeriod";
-                bullet = new TextBullet(BulletKind.AutoNumber, "", face, color, pct, pts, null, scheme, Math.Clamp(pf9.StartAt ?? 1, 1, 32767));
+                bullet = new TextBullet(BulletKind.AutoNumber, "", face, color, pct, pts, null, scheme, (int)_ctx.InRange(pf9.StartAt ?? 1, 1, 32767, "A numbering start", _slide, "PowerPoint Document"));
             }
             else if (pf9?.BulletBlip is int bb && bb != 0xFFFF)
             {
@@ -866,7 +1039,7 @@ internal sealed class PptShapes
         foreach ((int pos, int type) in pf.Tabs ?? new List<(int, int)>())
             tabs.Add(new TabStop((long)Math.Round(pos * F), type switch { 1 => "ctr", 2 => "r", 3 => "dec", _ => "l" }));
         return new TextParagraph(level, align, pf.TextDirection == 1, margin, 0, indent, Sp(pf.LineSpacing, TextSpacing.Pct(100)),
-            Sp(pf.SpaceBefore, TextSpacing.Pt(0)), Sp(pf.SpaceAfter, TextSpacing.Pt(0)), bullet, tabs, runs, end);
+            Sp(pf.SpaceBefore, TextSpacing.Pt(0)), Sp(pf.SpaceAfter, TextSpacing.Pt(0)), bullet, tabs, runs, end) { FontAlignment = pf.FontAlign?.ToString(System.Globalization.CultureInfo.InvariantCulture) };
     }
 
     /// <summary>The notes body's text (the placeholder of kind NotesBody), or null.</summary>

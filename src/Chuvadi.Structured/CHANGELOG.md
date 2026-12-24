@@ -1,5 +1,17 @@
 # Changelog: Chuvadi.Structured
 
+## 0.2.0 (2026-12-24)
+
+The report models say what they do not show (D-505 self-inventory, D-507). New public members only.
+
+- `DmarcAggregateReport.Warnings` and `TlsReport.Warnings`: `StructuredWarning` (`Code`, `Path`, `Message`) for every
+  element, attribute, text or member the model does not read, every duplicate it reads once, and every number or time
+  that does not parse; at most 1,000, then counted in `WarningsNotRecorded`. New: `StructuredWarning`,
+  `StructuredWarningCode` (`NotModelled`, `Duplicate`, `ValueNotParsed`).
+- `TlsReport.Json`: the whole report as read (a cloned `JsonElement`); 0.1.0 kept only the members it modelled.
+- **Changed output:** a TLS-RPT member given more than once is now read from its first occurrence, as DMARC elements
+  are; 0.1.0's TLS model took the last (System.Text.Json's lookup). The later one is warned and is in `Json`.
+
 ## 0.1.0 (2026-12-08)
 
 First release (D-427, D-428).

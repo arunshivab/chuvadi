@@ -49,8 +49,8 @@ public static class MailReports
         JsonElement root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Object)
             throw new StructuredFormatException("Not an SMTP TLS report: the JSON is not an object.");
-        if (!root.TryGetProperty("policies", out JsonElement p) || p.ValueKind != JsonValueKind.Array)
+        if (!TlsReport.First(root, "policies", out JsonElement p) || p.ValueKind != JsonValueKind.Array)
             throw new StructuredFormatException("Not an SMTP TLS report: there is no \"policies\" array.");
-        return new TlsReport(root);
+        return new TlsReport(root.Clone()); // D-507: the report keeps everything as read, after the document is disposed
     }
 }

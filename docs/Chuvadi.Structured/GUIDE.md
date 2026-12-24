@@ -1,4 +1,4 @@
-# Chuvadi.Structured guide (0.1.0)
+# Chuvadi.Structured guide (0.2.0)
 
 Safe one-call readers for untrusted XML and JSON, and typed readers for the two machine reports mail domains receive.
 Pure BCL. It uses Chuvadi.Zip for zip input.
@@ -34,6 +34,22 @@ TlsReport tls = MailReports.ReadTlsReport(attachment);
 - **Data:** the `XDocument` keeps everything as written (whitespace, comments, CDATA, processing instructions,
   namespace declarations). The report models give values exactly as written, with parsed numbers and times next to
   them.
+
+## What the report models do not show (0.2.0, D-507)
+- `DmarcAggregateReport.Warnings` and `TlsReport.Warnings` list, in document order, everything the typed model does not
+  show as written, each with a path:
+  - `NotModelled`: an element, attribute, text or member the model does not read (DMARC 2.0's `extensions` among them);
+  - `Duplicate`: an element or member the model reads once, given again. The first is used, for both reports;
+  - `ValueNotParsed`: a number or time that does not parse, or a JSON value of the wrong kind. The typed value is null.
+- Paths: DMARC uses local names from the root, with `[n]` where a name occurs more than once among siblings
+  (`/feedback/record[3]/row/count`), `/@name` for an attribute and `/text()` for text. TLS-RPT uses RFC 6901 JSON
+  Pointers (`/policies/0/summary`), with `#n` for the n-th occurrence of a duplicate member.
+- At most 1,000 warnings are listed; `WarningsNotRecorded` counts the rest.
+- Nothing is lost: `DmarcAggregateReport.Document` and `TlsReport.Json` (new in 0.2.0; a cloned element that needs no
+  disposing) hold the whole report as read.
+- `StructuredReader.ReadXml` returns an `XDocument`, which keeps the XML's content but not its byte form: the order of
+  attributes and the content of comments, CDATA and processing instructions are kept, but quote characters, the
+  spacing inside tags and the choice of `&lt;` or a character reference are not (that is how XDocument works).
 
 ## Limits (`StructuredReadLimits`, on by default)
 

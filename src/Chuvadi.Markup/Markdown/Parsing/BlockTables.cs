@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Chuvadi.Markup;
 using System.Text;
 using Chuvadi.Markup.Internal;
 
@@ -58,6 +59,14 @@ namespace Chuvadi.Markup.Markdown.Parsing
             return true;
         }
 
+        /// <summary>Whether [start, end) is one "|" with only spaces and tabs around it: a row with no cell.</summary>
+        private bool IsLonePipe(int start, int end)
+        {
+            while (start < end && IsSpaceOrTab(_src[start])) start++;
+            while (end > start && IsSpaceOrTab(_src[end - 1])) end--;
+            return end - start == 1 && _src[start] == '|';
+        }
+
         /// <summary>A GFM 0.29 whitespace char inside a line: space, tab, U+000B or U+000C.</summary>
         private static bool IsGfmSpace(char c) => c == ' ' || c == '\t' || c == '\v' || c == '\f';
 
@@ -115,10 +124,13 @@ namespace Chuvadi.Markup.Markdown.Parsing
             var lines = paragraph.Lines!;
             if (lines.Count == 0) return false;
             var header = lines[lines.Count - 1];
-            // TRACE R-MD-0263
-            // once a delimiter row was refused in a paragraph, no later line of it starts a table; a row of only
-            // pipes is no header (D-232, G4 and N7)
-            if (paragraph.RefusedDelimiterLine >= 0 || OnlyPipes(header.Start, header.End)) return false;
+            // TRACE R-MD-0296
+            // once a delimiter row was refused in a paragraph, no later line of it starts a table (D-232, G4)
+            if (paragraph.RefusedDelimiterLine >= 0) return false;
+            // TRACE R-MD-0283
+            // a header row is refused only when it has no cell: one "|" with spaces and tabs around it (N7); a header
+            // of empty cells ("| | |", "||", "| |") is a header (D-509, MK-03)
+            if (IsLonePipe(header.Start, header.End)) return false;
             var headerCells = SplitRow(header.Start, header.End);
             // TRACE R-MD-0186
             if (headerCells.Count != alignments.Count)
@@ -127,8 +139,12 @@ namespace Chuvadi.Markup.Markdown.Parsing
                 return false;
             }
             // TRACE R-MD-0187
-            if (alignments.Count > _options.Limits.MaxTableColumns) return false;
-            if ((long)_tableCells + alignments.Count > _options.Limits.MaxTableCells) return false;
+            if (alignments.Count > _options.Limits.MaxTableColumns || (long)_tableCells + alignments.Count > _options.Limits.MaxTableCells)
+            {
+                // TRACE R-MD-0284
+                _document.ReportWarning(MarkupWarningCode.TableLimitReached, new SourceSpan(header.Start, _line.LineEnd - header.Start));
+                return false;
+            }
 
             var parent = paragraph.Parent!;
             lines.RemoveAt(lines.Count - 1);
@@ -170,7 +186,17 @@ namespace Chuvadi.Markup.Markdown.Parsing
         private bool TryAddBodyRow(OpenBlock table)
         {
             // TRACE R-MD-0189
-            if ((long)_tableCells + table.TableColumns > _options.Limits.MaxTableCells) return false;
+            if ((long)_tableCells + table.TableColumns > _options.Limits.MaxTableCells)
+            {
+                // TRACE R-MD-0284
+                // a table cut short by the cell limit keeps the rest as paragraph text: reported once per table
+                if (!table.CellLimitReported)
+                {
+                    table.CellLimitReported = true;
+                    _document.ReportWarning(MarkupWarningCode.TableLimitReached, new SourceSpan(_line.FirstNonSpace, _line.LineEnd - _line.FirstNonSpace));
+                }
+                return false;
+            }
             AddRow(table, _line.FirstNonSpace, _line.LineEnd, isHeader: false);
             return true;
         }
@@ -184,6 +210,10 @@ namespace Chuvadi.Markup.Markdown.Parsing
         {
             var node = (Table)table.Node;
             var cells = SplitRow(start, end);
+            // TRACE R-MD-0284
+            // a body row with more cells than the header loses the extra cells (D-509, G10)
+            if (!isHeader && cells.Count > table.TableColumns)
+                _document.ReportWarning(MarkupWarningCode.TableCellsDiscarded, new SourceSpan(start, end - start));
             var row = new TableRow { IsHeader = isHeader, Span = new SourceSpan(start, end - start) };
             node.AppendChildUnchecked(row);
             _nodes.Take();

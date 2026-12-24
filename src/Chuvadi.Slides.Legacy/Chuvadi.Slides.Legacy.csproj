@@ -15,7 +15,7 @@
     <Description>Opt-in reader for PowerPoint 97-2003 binary presentations (.ppt, .pps, .pot) into the Chuvadi.Slides model, hardened for untrusted input (record, nesting, persist-directory and edit-chain limits on by default; compound-file limits; cancellation). LegacySlides.Load also reads .pptx and .odp, so one call opens all three. No NuGet dependencies.</Description>
     <Authors>Arun</Authors>
     <Company>Chuvadi</Company>
-    <Version>1.0.0</Version>
+    <Version>1.2.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -37,7 +37,7 @@
   </ItemGroup>
 
   <!-- Build-notes point 9: Legacy reaches internals of Chuvadi.Slides, so the package must depend on exactly the same
-       version ([1.0.0]), not ">= 1.0.0". NuGet has no ProjectReference attribute for this, so the version NuGet pack
+       version (for 1.2.0, [1.2.0]), not ">= 1.2.0". NuGet has no ProjectReference attribute for this, so the version NuGet pack
        computed for the reference is rewritten to an exact range just before the nuspec is written. -->
   <Target Name="PinSlidesExactVersion" AfterTargets="_GetProjectReferenceVersions">
     <ItemGroup>

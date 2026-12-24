@@ -163,7 +163,7 @@ public static class CalendarReplyWriter
         }
 
         OccurrenceResult found;
-        try { found = recurrence.Expand(from, from.AddTicks(1), resolver, cancellationToken); }
+        try { found = recurrence.ExpandCore(from, from.AddTicks(1), resolver, renderRange: false, cancellationToken); }
         catch (ArgumentOutOfRangeException) { throw Refuse(PimWriteProblem.NotAnOccurrence, $"{targetText} is outside the dates the calendar can represent.", "DTSTART", series); }
         CalendarOccurrence? match = null;
         foreach (CalendarOccurrence occ in found.Occurrences)
@@ -188,8 +188,19 @@ public static class CalendarReplyWriter
                 rid.Append(';').Append(Decode(calendar, startLine, span.Start, span.End - span.Start, series));
         rid.Append(':').Append(targetText);
 
+        // D-518 Q-C2: an occurrence a THISANDFUTURE override has moved is answered at its moved times; RECURRENCE-ID
+        // stays the rule's start, which names it (RFC 5545 §3.8.4.4).
+        DateTime written = target;
+        if (recurrence.MovedByRange(target, resolver) is CalendarOccurrence moved)
+        {
+            written = moved.Start.Value.Value;
+            match = moved;
+            notes.Add(Note(PimWarningCode.OverrideUsed, $"The occurrence {targetText} follows the change made from line {moved.Range!.LineNumber} for this and later occurrences (RANGE=THISANDFUTURE); the reply gives its moved times."));
+        }
+        string writtenText = CalendarRecurrence.Format(written, start);
+
         // DTSTART and DTEND of that occurrence (D-438): the invite's lines, parameters as written, only the value changed.
-        var times = new List<string> { Decode(calendar, startLine, 0, startLine.ValueStart, series) + targetText };
+        var times = new List<string> { Decode(calendar, startLine, 0, startLine.ValueStart, series) + writtenText };
         var zones = new List<string>();
         if (start.TimeZoneId is string startZone) zones.Add(startZone);
         if (series.FindProperty("DTEND") is CalendarProperty endLine)
@@ -197,14 +208,29 @@ public static class CalendarReplyWriter
             CheckEchoable(endLine, series);
             if (series.EndValue is not CalendarDateTime seriesEnd)
                 throw Refuse(PimWriteProblem.MalformedProperty, $"DTEND (line {endLine.LineNumber}) cannot be read, so the occurrence's end cannot be written.", "DTEND", series, endLine.LineNumber);
-            string endText = match.End is ResolvedTime occurrenceEnd ? EndInForm(occurrenceEnd, seriesEnd, start, target, resolver) ?? ""
+            string endText = match.End is ResolvedTime occurrenceEnd ? EndInForm(occurrenceEnd, seriesEnd, start, written, resolver) ?? ""
                 : "";
             if (endText.Length == 0)
                 throw Refuse(PimWriteProblem.NotAnOccurrence, $"The end of the occurrence {targetText} cannot be written exactly in DTEND's time zone.", "DTEND", series, endLine.LineNumber);
             times.Add(Decode(calendar, endLine, 0, endLine.ValueStart, series) + endText);
             if (seriesEnd.TimeZoneId is string endZone) zones.Add(endZone);
         }
-        if (series.FindProperty("DURATION") is CalendarProperty durationLine) times.Add(EchoLine(calendar, durationLine, series));
+        if (series.FindProperty("DURATION") is CalendarProperty durationLine)
+        {
+            // A moved occurrence takes the range override's length: its DURATION line when it has one.
+            CalendarItem? rangeItem = match.Range;
+            if (rangeItem?.FindProperty("DURATION") is CalendarProperty rangeDuration)
+            {
+                CheckEchoable(rangeDuration, rangeItem);
+                times.Add(EchoLine(calendar, rangeDuration, rangeItem));
+            }
+            else
+            {
+                times.Add(EchoLine(calendar, durationLine, series));
+                if (rangeItem is not null && rangeItem.FindProperty("DTEND") is not null)
+                    notes.Add(Note(PimWarningCode.OverrideUsed, $"The change from line {rangeItem.LineNumber} gives this occurrence a DTEND, but the invite uses DURATION; the invite's DURATION is echoed, so the reply's length may differ from the moved occurrence's."));
+            }
+        }
         var constructed = new Occurrence(rid.ToString(), times, zones);
         return Build(calendar, series, attendee, status, replyTime, options, constructed, notes, cancellationToken);
     }
@@ -231,7 +257,7 @@ public static class CalendarReplyWriter
     /// back to the same instant), or, for floating and all-day values, the wall-clock end. Null only when DTEND names
     /// another zone than DTSTART and the end cannot be written there exactly.
     /// </summary>
-    private static string? EndInForm(ResolvedTime end, CalendarDateTime seriesEnd, CalendarDateTime start, DateTime target, CalendarTimeResolver resolver)
+    internal static string? EndInForm(ResolvedTime end, CalendarDateTime seriesEnd, CalendarDateTime start, DateTime target, CalendarTimeResolver resolver)
     {
         if (end.Instant is DateTimeOffset e)
         {
@@ -429,7 +455,7 @@ public static class CalendarReplyWriter
         }
     }
 
-    private static string EchoLine(CalendarObject calendar, CalendarProperty p, CalendarItem item)
+    internal static string EchoLine(CalendarObject calendar, CalendarProperty p, CalendarItem item)
     {
         CheckEchoable(p, item);
         return Decode(calendar, p, 0, p.Line.Length, item);

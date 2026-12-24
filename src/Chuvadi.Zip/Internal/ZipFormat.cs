@@ -6,6 +6,8 @@ namespace Chuvadi.Zip.Internal;
 /// <summary>Zip file-format constants and small encoding helpers (APPNOTE 6.3.x).</summary>
 internal static class ZipFormat
 {
+    public const ushort MethodDeflate64 = 9;
+    public const ushort MethodBZip2 = 12;
     public const ushort MethodLzma = 14;
     public const uint LocalHeaderSig = 0x04034b50;
     public const uint CentralHeaderSig = 0x02014b50;
@@ -59,6 +61,15 @@ internal static class ZipFormat
         if (minute > 59) minute = 59;
         if (second > 59) second = 59;
         return new DateTime(year, month, day, hour, minute, second, DateTimeKind.Local);
+    }
+
+    /// <summary>True when every field of the DOS date and time is in range and the date is not zero ("no date").</summary>
+    public static bool IsValidDos(ushort date, ushort time)
+    {
+        if (date == 0) return false;
+        int year = 1980 + (date >> 9), month = (date >> 5) & 0xF, day = date & 0x1F;
+        if (month < 1 || month > 12 || day < 1 || day > DateTime.DaysInMonth(year, month)) return false;
+        return (time >> 11) <= 23 && ((time >> 5) & 0x3F) <= 59 && (time & 0x1F) <= 29;
     }
 
     public static (ushort Date, ushort Time) LocalToDos(DateTime local)

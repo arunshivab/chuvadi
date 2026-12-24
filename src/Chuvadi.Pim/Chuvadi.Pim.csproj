@@ -18,7 +18,7 @@
     <Description>Pure-BCL vCard (2.1, 3.0, 4.0) reader and writer, iCalendar reader and iTIP reply writer for .NET: contacts from Outlook, Google, Apple and phones, invites with time zones and recurrence (bounded expansion, plain-text summary), REQUEST/CANCEL/REPLY described and Accept/Tentative/Decline replies written with an exact echo of the invite. Every property kept as written; untrusted-input limits on by default; cancellation; no network, no disk. No NuGet dependencies.</Description>
     <Authors>Arun</Authors>
     <Company>Chuvadi</Company>
-    <Version>0.1.0</Version>
+    <Version>0.3.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

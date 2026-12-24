@@ -66,7 +66,7 @@ public class SecurityTests
         // the budget here is generous for slow CI machines.
         LayoutOptions o = Flow.Options();
         o.Limits = LayoutLimits.ForTrustedInput();
-        Stopwatch sw = Stopwatch.StartNew();
+        CpuWatch sw = CpuWatch.StartNew();
         using LaidOutDocument doc = DocumentLayout.OpenText(new string(' ', 900_000), null, o);
         Assert.Equal(1, doc.ResolvePageCount());
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(20), $"took {sw.Elapsed}");
@@ -137,7 +137,7 @@ public class SecurityTests
         foreach (int copies in new[] { 12, 30 })
         {
             (byte[] font, int gid) = CompositeFont(self: true, copies);
-            Stopwatch sw = Stopwatch.StartNew();
+            CpuWatch sw = CpuWatch.StartNew();
             using LaidOutDocument doc = DocumentLayout.OpenText("AAAA", new TextImportOptions { FontFamily = "Gelasio" }, Options(font));
             string svg = LayoutSvg.ToSvg(doc.GetPage(0));
             Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"{copies} copies took {sw.Elapsed}");
@@ -180,7 +180,7 @@ public class SecurityTests
         (byte[] font, _) = CompositeFont(self: true, 12);
         FlowDocument d = Flow.Doc(Flow.P("x"));
         d.Sections[0].Watermark = new FlowWatermark("AAAA") { FontFamily = "Gelasio" };
-        Stopwatch sw = Stopwatch.StartNew();
+        CpuWatch sw = CpuWatch.StartNew();
         using LaidOutDocument doc = DocumentLayout.Open(d, Options(font));
         doc.GetPage(0);
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"took {sw.Elapsed}");

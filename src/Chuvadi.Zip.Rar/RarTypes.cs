@@ -11,6 +11,16 @@ public sealed class RarListerOptions
     /// reads no entry data, so size and ratio limits belong to whoever extracts.
     /// </summary>
     public ZipExtractionLimits Limits { get; init; } = ZipExtractionLimits.Untrusted;
+
+    /// <summary>
+    /// For a self-extracting archive (an executable stub, then the RAR data): how many bytes from the start of the input to
+    /// search for the RAR 5 signature. A candidate counts only when the block header after it also passes its CRC-32. Default 0:
+    /// the archive must start at byte 0, so an ordinary file that merely contains a RAR archive somewhere is not mistaken for
+    /// one. The stub is never run or parsed; <see cref="RarLister.ArchiveOffset"/> says where the archive began. If the input
+    /// already starts with a RAR signature that offset is used whatever this is set to. Only RAR 5 is searched for: a RAR 4
+    /// self-extractor is not recognised.
+    /// </summary>
+    public long SfxScanBytes { get; init; }
 }
 
 /// <summary>The operating system that wrote a RAR entry (the "Host OS" field).</summary>
@@ -45,6 +55,11 @@ public sealed class RarEntryInfo
     public string Name { get; internal set; } = "";
     /// <summary>The name normalised to forward slashes, or null if it is unsafe (see <see cref="UnsafeReason"/>).</summary>
     public string? NormalizedName { get; internal set; }
+    internal byte[] RawName = System.Array.Empty<byte>();
+    /// <summary>True when the stored name bytes are not valid UTF-8, so <see cref="Name"/> holds U+FFFD where bytes could not be decoded; two different invalid names can then look the same. Since 0.2.0.</summary>
+    public bool HasInvalidName { get; internal set; }
+    /// <summary>A copy of the name bytes exactly as stored. Since 0.2.0.</summary>
+    public byte[] GetRawNameBytes() => (byte[])RawName.Clone();
     /// <summary>Why the name is unsafe to extract (absolute, "..", drive colon, NUL), or null.</summary>
     public string? UnsafeReason { get; internal set; }
     public bool IsDirectory { get; internal set; }

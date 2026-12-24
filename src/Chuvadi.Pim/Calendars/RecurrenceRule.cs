@@ -8,13 +8,18 @@ namespace Chuvadi.Pim.Calendars;
 /// <summary>FREQ of a recurrence rule.</summary>
 public enum RecurrenceFrequency { Secondly, Minutely, Hourly, Daily, Weekly, Monthly, Yearly }
 
+/// <summary>How a rule treats a date that does not exist (RFC 7529 SKIP).</summary>
+internal enum RecurrenceSkip { Omit, Backward, Forward }
+
 /// <summary>A BYDAY entry: a weekday with an optional ordinal ("2TU", "-1FR", "MO").</summary>
 public readonly record struct RecurrenceWeekday(DayOfWeek Day, int? Ordinal);
 
 /// <summary>
 /// An RRULE (or EXRULE) value (RFC 5545 §3.3.10), parsed. <see cref="Raw"/> keeps the text as written. A rule that
 /// breaks the RFC (no FREQ, a value out of range, both COUNT and UNTIL) has <see cref="IsValid"/> false and
-/// <see cref="Problem"/> says why; it is not expanded. RSCALE (RFC 7529) is kept but not expanded (D-427 Q14).
+/// <see cref="Problem"/> says why; it is not expanded. RSCALE (RFC 7529) other than GREGORIAN is kept but not expanded
+/// (D-427 Q14). With RSCALE=GREGORIAN, SKIP=BACKWARD or FORWARD moves a date that does not exist (31 February) to the
+/// day before or the next day (RFC 7529 §4.1, D-507); OMIT, the default, leaves it out.
 /// </summary>
 public sealed class RecurrenceRule
 {
@@ -40,10 +45,38 @@ public sealed class RecurrenceRule
     public DayOfWeek WeekStart { get; private set; } = DayOfWeek.Monday;
     /// <summary>RSCALE (RFC 7529), or null. A non-Gregorian rule is not expanded (<see cref="IsSupported"/> false).</summary>
     public string? Scale { get; private set; }
-    /// <summary>SKIP (RFC 7529), or null.</summary>
+    /// <summary>SKIP (RFC 7529), or null. It takes effect only with RSCALE=GREGORIAN (otherwise the reader warns).</summary>
     public string? Skip { get; private set; }
+    /// <summary>
+    /// Parts of the rule that are kept in <see cref="Raw"/> but do not take part in working out the dates, each with why:
+    /// an x-name or a part this library does not know, SKIP without RSCALE, a SKIP value that is not OMIT, BACKWARD or
+    /// FORWARD. The reader reports each as a <see cref="PimWarningCode.RecurrencePartIgnored"/> warning.
+    /// </summary>
+    internal List<string> IgnoredList { get; } = new();
+    /// <summary>The SKIP that applies when dates are worked out.</summary>
+    internal RecurrenceSkip SkipMode { get; private set; }
+    private bool WeekStartGiven { get; set; }
+    private List<string> IgnoredNames { get; } = new();
     /// <summary>False when the rule uses RSCALE with a calendar other than GREGORIAN, or leap months ("5L").</summary>
     public bool IsSupported { get; private set; } = true;
+
+    /// <summary>
+    /// A rule from its RFC 5545 text (for example "FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10"), for the writers (0.3.0). The text
+    /// is kept exactly and written as given. Text that cannot be read, or that uses a calendar scale this library does
+    /// not expand, is refused (ArgumentException naming the problem), so a written invite is always one this library
+    /// can read back. See <see cref="RecurrenceRuleBuilder"/> to build one part by part.
+    /// </summary>
+    public static RecurrenceRule FromText(string text)
+    {
+        if (text is null) throw new ArgumentNullException(nameof(text));
+        foreach (char c in text)
+            if (c < 0x20 || c == 0x7F) throw new ArgumentException("A rule cannot hold a control character or a line break.", nameof(text));
+        RecurrenceRule r = Parse(text, null);
+        if (!r.IsValid) throw new ArgumentException("The rule cannot be read: " + r.Problem, nameof(text));
+        if (!r.IsSupported) throw new ArgumentException("The rule uses a calendar scale that is not expanded (" + r.Scale + ").", nameof(text));
+        if (r.IgnoredList.Count > 0) throw new ArgumentException("The rule has parts that do not change the dates: " + r.IgnoredList[0], nameof(text));
+        return r;
+    }
 
     internal static RecurrenceRule Parse(string text, int? maxListValues)
     {
@@ -98,6 +131,7 @@ public sealed class RecurrenceRule
                     break;
                 case "BYDAY": r.ByDay = r.Days(value, maxListValues); break;
                 case "WKST":
+                    r.WeekStartGiven = true;
                     if (Weekday(value) is DayOfWeek w) r.WeekStart = w;
                     else r.Fail($"WKST={value} is not a weekday");
                     break;
@@ -107,9 +141,21 @@ public sealed class RecurrenceRule
                     break;
                 case "SKIP": r.Skip = value; break;
                 default:
-                    // An x-name or a later extension: kept in Raw, ignored for expansion.
+                    // An x-name or a later extension: kept in Raw, not used for expansion, and reported (D-507).
+                    r.IgnoredNames.Add(name);
+                    r.IgnoredList.Add($"{name}={value} is not a rule part this library uses; it is kept in the rule text but does not change the dates.");
                     break;
             }
+        }
+        if (r.Skip is string skip)
+        {
+            string sk = skip.ToUpperInvariant();
+            if (r.Scale is null)
+                r.IgnoredList.Add($"SKIP={skip} is given without RSCALE, which RFC 7529 does not allow; dates that do not exist are left out (OMIT).");
+            else if (sk is not ("OMIT" or "BACKWARD" or "FORWARD"))
+                r.IgnoredList.Add($"SKIP={skip} is not OMIT, BACKWARD or FORWARD; dates that do not exist are left out (OMIT).");
+            else if (r.IsSupported)
+                r.SkipMode = sk == "BACKWARD" ? RecurrenceSkip.Backward : sk == "FORWARD" ? RecurrenceSkip.Forward : RecurrenceSkip.Omit;
         }
         if (!freq) r.Fail("FREQ is missing");
         if (r.Count is not null && r.Until is not null) r.Fail("COUNT and UNTIL cannot both be given");
@@ -213,6 +259,8 @@ public sealed class RecurrenceRule
         }
         if (ByMonth.Count > 0 && !monthsDone)
             sb.Append(ByDay.Count > 0 && ByDay[0].Ordinal is not null && ByMonth.Count == 1 ? " of " : " in ").Append(List(ByMonth, m => MonthNames[m]));
+        if (SkipMode == RecurrenceSkip.Backward) sb.Append(", a date that doesn't exist moves to the day before");
+        else if (SkipMode == RecurrenceSkip.Forward) sb.Append(", a date that doesn't exist moves to the next day");
         if (BySetPos.Count > 0) sb.Append(", only the ").Append(List(BySetPos, n => Ordinal(n))).Append(" of those in each ").Append(unit);
         if (ByHour.Count > 0 || ByMinute.Count > 0 || BySecond.Count > 0) sb.Append(TimesText());
         if (Count is int c) sb.Append(", ").Append(c == 1 ? "once" : c.ToString(CultureInfo.InvariantCulture) + " times");
@@ -223,6 +271,8 @@ public sealed class RecurrenceRule
               .Append(v.Year.ToString(CultureInfo.InvariantCulture));
             if (!u.IsDate) sb.Append(' ').Append(v.ToString("HH:mm", CultureInfo.InvariantCulture)).Append(u.Kind == CalendarDateTimeKind.Utc ? " UTC" : "");
         }
+        if (WeekStartGiven) sb.Append(", weeks start on ").Append(WeekStart);
+        if (IgnoredNames.Count > 0) sb.Append(", other rule parts not described: ").Append(List(IgnoredNames, n => n));
         return sb.ToString();
     }
 

@@ -427,7 +427,7 @@ public static class CommentsRevisionsTests
                 var p = d.AddParagraph("p" + i + " ");
                 if (i < 29999) p.MarkRevision = RevisionMark.Delete("R", When);
             }
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             d.AcceptAllRevisions();
             AssertTrue(d.Blocks.Count == 1 && d.Blocks.OfType<Paragraph>().Single().Runs.Count == 30000 && sw.ElapsedMilliseconds < 5000, sw.ElapsedMilliseconds + " ms");
 

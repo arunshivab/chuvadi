@@ -41,14 +41,35 @@ namespace Chuvadi.Markup.Tests.Text
         [Fact]
         public void ParagraphLayout()
         {
+            // D-509 (G17): the second blank line is kept as a <br> between the paragraphs, not dropped
             string html = PlainText.ToHtml("one\ntwo   three\n\n\nfour", new TextToHtmlOptions { Layout = TextLayout.Paragraphs, WrapperClass = null });
-            Assert.Equal("<div><p>one<br>two &nbsp;&nbsp;three</p><p>four</p></div>", html);
+            Assert.Equal("<div><p>one<br>two &nbsp;&nbsp;three</p><br><p>four</p></div>", html);
+        }
+
+        [Fact]
+        public void ParagraphLayoutKeepsEveryBlankLineAndTab()
+        {
+            var o = new TextToHtmlOptions { Layout = TextLayout.Paragraphs, WrapperClass = null, Autolink = false };
+            Assert.Equal("<div><p>a</p><p>b</p></div>", PlainText.ToHtml("a\n\nb", o));
+            Assert.Equal("<div><br><br><p>a</p><br><br><p>b</p><br></div>", PlainText.ToHtml("\n\na\n\n\n\nb\n\n", o));
+            Assert.Equal("<div><p>a<span style=\"white-space:pre\">\t</span>b</p></div>", PlainText.ToHtml("a\tb", o));
+        }
+
+        [Fact]
+        public void NulIsWrittenAsReplacementCharacterAndReported()
+        {
+            var r = PlainText.ToHtmlDetailed("x\0y\0", new TextToHtmlOptions { WrapperClass = null, Autolink = false });
+            Assert.Contains("x\uFFFDy\uFFFD", r.Text);
+            var w = Assert.Single(r.Warnings);
+            Assert.Equal(MarkupWarningCode.NullCharacterReplaced, w.Code);
+            Assert.Equal(2, w.Count);
+            Assert.Equal(new SourceSpan(1, 1), w.Span);
         }
 
         [Fact]
         public void LongInputIsLinear()
         {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             PlainText.ToHtml(string.Concat(System.Linq.Enumerable.Repeat("a@b c www http:/ x.example@ ", 50_000)));
             Assert.True(sw.Elapsed.TotalSeconds < 3);
         }

@@ -151,6 +151,17 @@ namespace Chuvadi.Markup.Sanitization
         /// </summary>
         public bool AllowFormControls { get; set; }
 
+        /// <summary>
+        /// When <see cref="AllowFormControls"/> is false, write what a filled-in form shows as inert text instead of dropping it
+        /// (D-509, MK-01): a text input's value, a textarea's text, the selected option of a select (the first option when
+        /// none is selected, as a browser shows it; all selected options of a multiple select, joined by ", "), a checkbox as
+        /// U+2611 or U+2610 and a radio button as U+25C9 or U+25CB (checked or not), and a button's label. Hidden and
+        /// password inputs, file inputs, datalists and options outside a select are still dropped. Each change is recorded
+        /// as <see cref="SanitizerActionKind.UnwrappedElement"/> with the detail "form value as text". Default false; turn it
+        /// on for print and archive, where the entered values are the content.
+        /// </summary>
+        public bool FormValuesAsText { get; set; }
+
         // ---------------- CSS ----------------
 
         /// <summary>Keep <c>style</c> attributes; every declaration is still filtered. Default true.</summary>
@@ -281,8 +292,10 @@ namespace Chuvadi.Markup.Sanitization
 
         private static readonly string[] s_dropped =
         {
-            "script", "style", "template", "iframe", "frame", "frameset", "object", "embed", "applet", "param", "noscript",
-            "noembed", "noframes", "xmp", "plaintext", "title", "base", "basefont", "link", "meta", "head", "dialog",
+            // D-509 (MK-02): not "object" (its fallback content is shown when the object can't load, as in print and mail)
+            // and not "dialog" (an open dialog is shown); both are unwrapped, and a closed dialog is dropped (see Decide)
+            "script", "style", "template", "iframe", "frame", "frameset", "embed", "applet", "param", "noscript",
+            "noembed", "noframes", "xmp", "plaintext", "title", "base", "basefont", "link", "meta", "head",
             "portal", "fencedframe", "slot", "math", "svg", "canvas", "selectedcontent", "isindex", "keygen", "bgsound",
             "audio", "video", "source", "track", "input", "select", "option", "optgroup", "textarea", "datalist",
             "output", "progress", "meter", "image",

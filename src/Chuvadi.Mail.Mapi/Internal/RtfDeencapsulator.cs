@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using Chuvadi.Internal.Rtf;
@@ -44,9 +45,44 @@ internal static class RtfDeencapsulator
         "panose", "fname", "keycode", "xe", "tc", "atnid", "atnauthor", "annotation", "atrfstart", "atrfend",
     };
 
+    // D-505: skipped destinations whose content a reader would see, reported as warnings when they are not under
+    // \htmlrtf (under \htmlrtf they are RTF-only formatting, [MS-OXRTFEX] 2.2.3.2).
+    private static readonly HashSet<string> PictureDestinations = new(StringComparer.Ordinal) { "pict", "shppict", "nonshppict" };
+    private static readonly HashSet<string> ObjectDestinations = new(StringComparer.Ordinal) { "object", "objdata" };
+    private static readonly HashSet<string> TextDestinations = new(StringComparer.Ordinal)
+    {
+        "annotation", "atnauthor", "atnid", "header", "headerl", "headerr", "headerf", "footer", "footerl", "footerr",
+        "footerf", "xe", "tc", "listtext", "pntext", "pntxta", "pntxtb",
+    };
+    private static readonly HashSet<string> StructureWords = new(StringComparer.Ordinal) { "page", "sect", "column", "cell", "row" };
+
+    // D-523 (N-1): ignorable destinations known to hold formatting or metadata only (RTF 1.9.1). Any other \*
+    // destination the reader skips, as RTF says it must, is reported when it holds text.
+    private static readonly HashSet<string> KnownMetadataDestinations = new(StringComparer.Ordinal)
+    {
+        "expandedcolortbl", "defchp", "defpap", "wgrffmtfilter", "pn", "pnseclvl", "fchars", "lchars", "nonesttables",
+        "nesttableprops", "ftnsep", "ftnsepc", "aftnsep", "aftnsepc", "listpicture", "passwordhash", "password",
+        "protusertbl", "blipuid", "shpinst", "picprop", "htmltag", "mhtmltag", "fldinst",
+        "formatConverter", // the writer's note, like \generator ("converted from html;" in Exchange's RTF bodies)
+    };
+
+    // D-523 (N-2): RTF 1.9.1 "special characters" that stand for a value worked out when a document is shown.
+    private static readonly HashSet<string> DynamicWords = new(StringComparer.Ordinal)
+    {
+        "chdate", "chdpl", "chdpa", "chtime", "chpgn", "sectnum", "chftn", "chatn", "chftnsep", "chftnsepc",
+    };
+
+    private sealed class UnknownDestination
+    {
+        public required string Name;
+        public required long Offset;
+        public bool HasText;
+    }
+
     private enum Mode
     {
         Normal,
+        FieldInstruction,
         HtmlTag,
         FontTable,
         Skip,
@@ -60,8 +96,9 @@ internal static class RtfDeencapsulator
         public int UcSkip = 1;
         public bool FirstToken = true;
         public bool StarSeen;
+        public UnknownDestination? Unknown; // D-523: the unknown \* destination this group is inside, if any
 
-        public GroupState Copy() => new() { Mode = Mode, HtmlRtf = HtmlRtf, Font = Font, UcSkip = UcSkip };
+        public GroupState Copy() => new() { Mode = Mode, HtmlRtf = HtmlRtf, Font = Font, UcSkip = UcSkip, Unknown = Unknown };
     }
 
     public static RtfLimits Limits(MapiReaderOptions o) => new()
@@ -97,8 +134,9 @@ internal static class RtfDeencapsulator
     }
 
     /// <summary>The encapsulated content: the HTML (when <paramref name="html"/>) or the original plain text.</summary>
-    public static string Extract(ReadOnlyMemory<byte> rtf, bool html, MapiReaderOptions o, string? path, CancellationToken ct) =>
-        Map(() => new Reader(rtf, html, o, ct).Run(), path);
+    public static string Extract(ReadOnlyMemory<byte> rtf, bool html, MapiReaderOptions o, string? path, CancellationToken ct,
+        List<MapiWarning>? warnings = null) =>
+        Map(() => new Reader(rtf, html, o, path, warnings, ct).Run(), path);
 
     private static T Map<T>(Func<T> f, string? path)
     {
@@ -139,12 +177,31 @@ internal static class RtfDeencapsulator
         private int _fallbackToSkip;
         private int? _fontBeingDefined;
 
-        public Reader(ReadOnlyMemory<byte> rtf, bool html, MapiReaderOptions o, CancellationToken ct)
+        // D-505 warnings: a count and the first offset per code; per destination name for text destinations.
+        private readonly string? _path;
+        private readonly List<MapiWarning>? _warnings;
+        private readonly Dictionary<MapiWarningCode, (int Count, long Offset)> _counts = new();
+        private readonly SortedDictionary<string, (int Count, long Offset)> _textDestinations = new(StringComparer.Ordinal);
+        private readonly List<(string Text, long Offset)> _fieldInstructions = new();
+        private readonly List<byte> _fieldBytes = new();
+        private readonly StringBuilder _fieldText = new();
+        private long _fieldOffset;
+        private readonly Dictionary<int, int> _fontCharsetsWithoutCodePage = new();   // font -> \fcharset
+        private readonly SortedDictionary<int, (int Charset, long Offset)> _charsetFontsUsed = new();
+        private readonly List<UnknownDestination> _unknownDestinations = new();
+        private readonly SortedDictionary<string, (int Count, long Offset)> _dynamicWords = new(StringComparer.Ordinal);
+
+        public Reader(ReadOnlyMemory<byte> rtf, bool html, MapiReaderOptions o, string? path, List<MapiWarning>? warnings, CancellationToken ct)
         {
             _t = new RtfTokenizer(rtf, Limits(o), ct);
             _html = html;
+            _path = path;
+            _warnings = warnings;
             _stack.Add(new GroupState());
         }
+
+        private void Count(MapiWarningCode code) =>
+            _counts[code] = _counts.TryGetValue(code, out var c) ? (c.Count + 1, c.Offset) : (1, _t.Offset);
 
         private GroupState S => _stack[^1];
 
@@ -166,7 +223,12 @@ internal static class RtfDeencapsulator
                         Flush();
                         _fallbackToSkip = 0;
                         if (_stack.Count > 1)
+                        {
+                            bool wasField = S.Mode == Mode.FieldInstruction;
                             _stack.RemoveAt(_stack.Count - 1);
+                            if (wasField && S.Mode != Mode.FieldInstruction)
+                                EndFieldInstruction();
+                        }
                         break;
 
                     case RtfTokenKind.ControlWord:
@@ -182,6 +244,8 @@ internal static class RtfDeencapsulator
 
                     case RtfTokenKind.HexByte:
                         S.FirstToken = false;
+                        if (S.Mode == Mode.FieldInstruction) { _fieldBytes.Add(_t.HexValue); break; }
+                        MarkUnknownText();
                         if (Skipping) break;
                         if (ConsumeFallback()) break;
                         AddByte(_t.HexValue);
@@ -189,6 +253,9 @@ internal static class RtfDeencapsulator
 
                     case RtfTokenKind.Text:
                         S.FirstToken = false;
+                        if (S.Mode == Mode.FieldInstruction) { foreach (byte b in _t.Data.Span) _fieldBytes.Add(b); break; }
+                        foreach (byte b in _t.Data.Span)
+                            if (b is not ((byte)' ' or (byte)'\r' or (byte)'\n' or (byte)'\t')) { MarkUnknownText(); break; }
                         if (Skipping) break;
                         foreach (byte b in _t.Data.Span)
                         {
@@ -199,15 +266,92 @@ internal static class RtfDeencapsulator
 
                     case RtfTokenKind.Binary:
                         S.FirstToken = false; // \bin data is never text
+                        if (!Skipping) Count(MapiWarningCode.BinaryOmitted);
                         break;
                 }
             }
             Flush();
+            if (S.Mode == Mode.FieldInstruction)
+                EndFieldInstruction();
+            if (_warnings is not null)
+                Report();
             return _out.ToString();
         }
 
+        /// <summary>D-523 (N-1): text met inside an unknown \* destination that is being skipped.</summary>
+        private void MarkUnknownText()
+        {
+            if (S.Mode == Mode.Skip && S.Unknown is { } u) u.HasText = true;
+        }
+
+        private void CountOmittedDestination(string name)
+        {
+            if (PictureDestinations.Contains(name)) Count(MapiWarningCode.PictureOmitted);
+            else if (ObjectDestinations.Contains(name)) Count(MapiWarningCode.ObjectOmitted);
+            else if (TextDestinations.Contains(name))
+                _textDestinations[name] = _textDestinations.TryGetValue(name, out var c) ? (c.Count + 1, c.Offset) : (1, _t.Offset);
+        }
+
+        private void StartFieldInstruction(GroupState s)
+        {
+            s.Mode = Mode.FieldInstruction;
+            _fieldOffset = _t.Offset;
+        }
+
+        private void EndFieldInstruction()
+        {
+            FlushField();
+            _fieldInstructions.Add((_fieldText.ToString(), _fieldOffset));
+            _fieldText.Clear();
+        }
+
+        private void FlushField()
+        {
+            if (_fieldBytes.Count == 0) return;
+            Encoding e = CodePages.TryGet(_defaultCodePage) ?? CodePages.TryGet(1252)!;
+            _fieldText.Append(e.GetString(_fieldBytes.ToArray()));
+            _fieldBytes.Clear();
+        }
+
+        private void Report()
+        {
+            void Add(MapiWarningCode code, string what)
+            {
+                if (_counts.TryGetValue(code, out var c))
+                    _warnings!.Add(new MapiWarning(code, _path, c.Offset, $"{c.Count} {what}"));
+            }
+            Add(MapiWarningCode.PictureOmitted, "picture group(s) outside \\htmlrtf are not in the output.");
+            Add(MapiWarningCode.ObjectOmitted, "embedded object group(s) outside \\htmlrtf are not in the output.");
+            Add(MapiWarningCode.BinaryOmitted, "\\bin data block(s) outside \\htmlrtf are not in the output.");
+            foreach (var (text, offset) in _fieldInstructions)
+                _warnings!.Add(new MapiWarning(MapiWarningCode.FieldInstructionOmitted, _path, offset,
+                    "A field instruction is not in the output (its result is). The instruction as stored: " + text));
+            foreach (var kv in _textDestinations)
+                _warnings!.Add(new MapiWarning(MapiWarningCode.TextDestinationOmitted, _path, kv.Value.Offset,
+                    $"{kv.Value.Count} \\{kv.Key} destination(s) holding readable text are not in the output."));
+            foreach (var g in _unknownDestinations.Where(u => u.HasText).GroupBy(u => u.Name, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
+                _warnings!.Add(new MapiWarning(MapiWarningCode.TextDestinationOmitted, _path, g.First().Offset,
+                    g.Key == "ud"
+                        ? $"{g.Count()} \\*\\ud destination(s), the Unicode copy of \\upr text, are not in the output; the ANSI copy before each is."
+                        : $"{g.Count()} \\*\\{g.Key} destination(s) holding text are not in the output: the reader doesn't know them, and RTF says a reader skips such a destination."));
+            Add(MapiWarningCode.StructureOmitted, "page, section, column, cell or row break(s) have no counterpart in the output.");
+            if (_dynamicWords.Count > 0)
+                _warnings!.Add(new MapiWarning(MapiWarningCode.DynamicValueOmitted, _path, _dynamicWords.Values.Min(v => v.Offset),
+                    string.Join(", ", _dynamicWords.Select(kv => $"\\{kv.Key} x{kv.Value.Count}"))
+                    + ": these stand for a value worked out when a document is shown (a date, a time, a page or note number). The RTF stores no value, so nothing is in the output."));
+            Add(MapiWarningCode.MhtmlTagSkipped, "\\*\\mhtmltag group(s) skipped, as [MS-OXRTFEX] 2.1.3.1.5 says a reader should.");
+            Add(MapiWarningCode.InvalidBytesReplaced, "run(s) of text held bytes the code page cannot decode; they became U+FFFD.");
+            foreach (var kv in _charsetFontsUsed)
+                _warnings!.Add(new MapiWarning(MapiWarningCode.RtfCharsetWithoutCodePage, _path, kv.Value.Offset,
+                    $"Text in font {kv.Key}, whose \\fcharset {kv.Value.Charset} names no code page, was decoded with the default code page {_defaultCodePage}."));
+            if (_t.EndedInsideGroup)
+                _warnings!.Add(new MapiWarning(MapiWarningCode.RtfTruncated, _path, null, "The RTF ends inside a group; what was read is returned."));
+            if (_t.HasTrailingBytes)
+                _warnings!.Add(new MapiWarning(MapiWarningCode.RtfTrailingBytes, _path, null, "Bytes follow the RTF's outermost group; they are not read."));
+        }
+
         /// <summary>True when content in the current state is not copied.</summary>
-        private bool Skipping => S.Mode is Mode.Skip or Mode.FontTable || (S.Mode == Mode.Normal && _html && S.HtmlRtf);
+        private bool Skipping => S.Mode is Mode.Skip or Mode.FontTable or Mode.FieldInstruction || (S.Mode == Mode.Normal && _html && S.HtmlRtf);
 
         private void ControlWord()
         {
@@ -227,6 +371,26 @@ internal static class RtfDeencapsulator
                     }
                     if (!(s.Mode == Mode.HtmlTag && name == "htmltag"))
                     {
+                        if (_html && name == "mhtmltag" && !Skipping)
+                            Count(MapiWarningCode.MhtmlTagSkipped);
+                        if (name == "fldinst" && !Skipping)
+                        {
+                            StartFieldInstruction(s);
+                            return;
+                        }
+                        if (!Skipping)
+                        {
+                            CountOmittedDestination(name); // a known destination written with \* (e.g. \*\shppict)
+                            if (!SkippedDestinations.Contains(name) && !KnownMetadataDestinations.Contains(name)
+                                && !PictureDestinations.Contains(name) && !ObjectDestinations.Contains(name)
+                                && !TextDestinations.Contains(name))
+                            {
+                                // D-523 (N-1): unknown, so skipped as RTF says; reported at the end if it held text.
+                                var u = new UnknownDestination { Name = name, Offset = _t.Offset };
+                                _unknownDestinations.Add(u);
+                                s.Unknown = u;
+                            }
+                        }
                         s.Mode = Mode.Skip; // ignorable destinations, \*\mhtmltag included ([MS-OXRTFEX] 2.1.3.1.5)
                         return;
                     }
@@ -239,12 +403,33 @@ internal static class RtfDeencapsulator
                 }
                 if (SkippedDestinations.Contains(name) && s.Mode != Mode.FontTable)
                 {
+                    if (!Skipping)
+                    {
+                        if (name == "fldinst")
+                        {
+                            StartFieldInstruction(s);
+                            return;
+                        }
+                        CountOmittedDestination(name);
+                    }
                     s.Mode = Mode.Skip;
                     return;
                 }
             }
             if (s.Mode == Mode.Skip)
+            {
+                if (name == "u" && _t.HasParameter) MarkUnknownText();
                 return;
+            }
+            if (s.Mode == Mode.FieldInstruction)
+            {
+                if (name == "u" && _t.HasParameter)
+                {
+                    FlushField();
+                    _fieldText.Append((char)((_t.Parameter < 0 ? _t.Parameter + 65536 : _t.Parameter) & 0xFFFF));
+                }
+                return;
+            }
 
             // State that applies everywhere (also while \htmlrtf suppresses output).
             switch (name)
@@ -268,6 +453,8 @@ internal static class RtfDeencapsulator
                     case "fcharset" when _t.HasParameter && _fontBeingDefined is int fc:
                         if (RtfCharsets.ToCodePage(_t.Parameter) is int cp && !_fontsWithCpg.Contains(fc))
                             _fontCodePages[fc] = cp;
+                        else if (RtfCharsets.ToCodePage(_t.Parameter) is null && _t.Parameter != 1) // 1 is DEFAULT_CHARSET
+                            _fontCharsetsWithoutCodePage[fc] = _t.Parameter;
                         break;
                     case "cpg" when _t.HasParameter && _fontBeingDefined is int fp:
                         // \cpg names the code page directly and wins over \fcharset (RTF 1.9.1).
@@ -302,6 +489,17 @@ internal static class RtfDeencapsulator
             if (Skipping)
                 return;
 
+            if (StructureWords.Contains(name))
+            {
+                Count(MapiWarningCode.StructureOmitted);
+                return;
+            }
+            if (DynamicWords.Contains(name))
+            {
+                _dynamicWords[name] = _dynamicWords.TryGetValue(name, out var d) ? (d.Count + 1, d.Offset) : (1, _t.Offset);
+                return;
+            }
+
             if (name == "u" && _t.HasParameter)
             {
                 int code = _t.Parameter < 0 ? _t.Parameter + 65536 : _t.Parameter;
@@ -324,6 +522,13 @@ internal static class RtfDeencapsulator
                 "enspace" => " ",
                 "emspace" => " ",
                 "qmspace" => " ",
+                // D-505 (D4): RTF 1.9.1's character control words, rendered as their characters.
+                "zwj" => "\u200D",
+                "zwnj" => "\u200C",
+                "zwbo" => "\u200B",
+                "zwnbo" => "\uFEFF",
+                "ltrmark" => "\u200E",
+                "rtlmark" => "\u200F",
                 _ => null,
             };
             if (text is not null)
@@ -339,6 +544,11 @@ internal static class RtfDeencapsulator
             if (c == '*')
             {
                 S.StarSeen = S.FirstToken;
+                return;
+            }
+            if (S.Mode == Mode.FieldInstruction)
+            {
+                if (c is '{' or '}' or '\\') _fieldBytes.Add((byte)c);
                 return;
             }
             if (Skipping)
@@ -383,6 +593,9 @@ internal static class RtfDeencapsulator
 
         private void AddByte(byte b)
         {
+            if (S.Mode != Mode.HtmlTag && S.Font is int font && !_fontCodePages.ContainsKey(font)
+                && _fontCharsetsWithoutCodePage.TryGetValue(font, out int charset) && !_charsetFontsUsed.ContainsKey(font))
+                _charsetFontsUsed[font] = (charset, _t.Offset);
             int cp = CurrentCodePage();
             if (cp != _pendingCodePage)
             {
@@ -407,8 +620,21 @@ internal static class RtfDeencapsulator
         private void Flush()
         {
             if (_pending.Count == 0) return;
+            // Every code page here was checked when the RTF named it (\ansicpg, \cpg) or comes from RtfCharsets' table,
+            // all of which decode; 1252 is the RTF default.
             Encoding e = CodePages.TryGet(_pendingCodePage) ?? CodePages.TryGet(1252)!;
-            _out.Append(e.GetString(_pending.ToArray()));
+            byte[] bytes = _pending.ToArray();
+            var strict = (Encoding)e.Clone();
+            strict.DecoderFallback = DecoderFallback.ExceptionFallback;
+            try
+            {
+                _out.Append(strict.GetString(bytes));
+            }
+            catch (DecoderFallbackException)
+            {
+                Count(MapiWarningCode.InvalidBytesReplaced);
+                _out.Append(e.GetString(bytes)); // CodePages' encodings replace with U+FFFD
+            }
             _pending.Clear();
         }
     }

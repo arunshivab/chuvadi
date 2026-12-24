@@ -40,16 +40,101 @@ internal sealed class OdpShapeReader
 
     private string Part => _scope == StyleScope.Content ? "content.xml" : "styles.xml";
 
+    /// <summary>
+    /// The shape being read, for reports that name it: its label (a quoted stored name, or "an unnamed …"), and a number
+    /// unique within this reader, so that two shapes with the same label are still two shapes (r6, D-662). Null outside a
+    /// shape (a page background, say).
+    /// </summary>
+    private (string Label, int Id)? _shape;
+
+    private int _shapeCount;
+
+    /// <summary>
+    /// r4 (D-616, N-1): fills that name a gradient, hatch or fill image this page cannot use, collected so that one
+    /// missing name gives one warning naming the shapes it affects, not one warning per shape. Kind, then name.
+    /// </summary>
+    private readonly Dictionary<(string Kind, string? Name), List<(string Label, int Id)>> _missingFills = new();
+
+    private void MissingFill(string kind, string? name)
+    {
+        // r5 (W-2): an empty name and no name read the same in the message (the grouping key only; no data is kept here).
+        if (name is "") name = null;
+        if (name is null && kind == "image-undefined") kind = "image-none";
+        if (!_missingFills.TryGetValue((kind, name), out List<(string Label, int Id)>? who)) _missingFills[(kind, name)] = who = new();
+        // r6 (D-662): one entry per shape, not per label. A page background or table cell is its own entry each time.
+        (string Label, int Id) item = _shape ?? ("a page background or table cell", -(++_shapeCount));
+        if (!who.Contains(item)) who.Add(item);
+    }
+
+    /// <summary>Reports the missing fills collected while reading one page (one warning per kind and name).</summary>
+    public void FlushMissingFills()
+    {
+        foreach (((string kind, string? name), List<(string Label, int Id)> who) in _missingFills)
+        {
+            string items = Plural.Count(who.Count, "shape", "shapes");
+            bool one = who.Count == 1;
+            string keep = one ? "keeps" : "keep", use = one ? "uses" : "use";
+            string list = ShapeList(who);
+            string message = kind switch
+            {
+                "gradient" when name is null => $"A gradient fill names no gradient; {items} {keep} no fill: {list}.",
+                "gradient" => $"A gradient fill names a gradient ('{name}') that is not defined; {items} {keep} no fill: {list}.",
+                "hatch" when name is null => $"A hatch fill names no hatch; {items} {use} the default single hatch: {list}.",
+                "hatch" => $"A hatch fill names a hatch ('{name}') that is not defined; {items} {use} the default single hatch: {list}.",
+                "image-missing" when name is null => $"A picture fill's image names no file; {items} {keep} the fill without an image: {list}.",
+                "image-none" => $"A picture fill names no fill image; {items} {keep} the fill without an image: {list}.",
+                "image-undefined" => $"A picture fill names a fill image ('{name}') that is not defined; {items} {keep} the fill without an image: {list}.",
+                _ => $"A picture fill's image file ('{name}') is missing from the package; {items} {keep} the fill without an image: {list}.",
+            };
+            _ctx.Warn(SlidesWarningCode.MissingPart, message, _page.Index, Part);
+        }
+        _missingFills.Clear();
+    }
+
+    /// <summary>
+    /// r6 (D-662): the shapes a grouped warning names, by label in reading order, with "×n" when several shapes share a
+    /// label. The first 20 shapes are named; the rest are counted.
+    /// </summary>
+    private static string ShapeList(List<(string Label, int Id)> who)
+    {
+        var shown = new List<(string Label, int N)>();
+        foreach ((string label, _) in who.Take(20))
+        {
+            int i = shown.FindIndex(x => x.Label == label);
+            if (i >= 0) shown[i] = (label, shown[i].N + 1);
+            else shown.Add((label, 1));
+        }
+        string list = string.Join(", ", shown.Select(x => x.N == 1 ? x.Label : x.Label + " ×" + x.N.ToString(CultureInfo.InvariantCulture)));
+        return who.Count > 20 ? list + " and " + (who.Count - 20).ToString("N0", CultureInfo.InvariantCulture) + " more" : list;
+    }
+
+    /// <summary>
+    /// The label for a shape in a report: its stored name, quoted, else its id, else "an unnamed" and its element name.
+    /// r6 (D-662): an empty name or id reads like a missing one. Only the report changes; the stored name is kept.
+    /// </summary>
+    private static string ShapeLabel(XElement e)
+    {
+        string? n = Odf.A(e, Odf.Draw, "name");
+        if (string.IsNullOrEmpty(n)) n = Odf.A(e, Odf.Draw, "id");
+        return string.IsNullOrEmpty(n) ? "an unnamed " + e.Name.LocalName : "'" + n + "'";
+    }
+
     public List<SlideShape> ReadChildren(XElement container, bool masterPage)
     {
         var list = new List<SlideShape>();
         foreach (XElement e in container.Elements())
         {
             _ctx.ThrowIfCancelled();
-            if (e.Name.Namespace != Odf.Draw) continue;
+            if (e.Name.Namespace != Odf.Draw)
+            {
+                if (NonDrawChild(e) is SlideShape other) list.Add(other);
+                continue;
+            }
             if (masterPage && !DrawnFromMaster(e)) continue;
             if (!masterPage && Odf.A(e, Odf.Presentation, "placeholder") == "true") continue;
             SlideShape? s;
+            (string Label, int Id)? outer = _shape;
+            _shape = (ShapeLabel(e), ++_shapeCount);
             try
             {
                 s = Shape(e);
@@ -57,8 +142,10 @@ internal sealed class OdpShapeReader
             catch (Geometry.GeometryException ex)
             {
                 _ctx.Warn(SlidesWarningCode.DamagedContent, "A shape was skipped: " + ex.Message, _page.Index, Part);
+                _shape = outer;
                 continue;
             }
+            _shape = outer;
             if (s is not null) list.Add(s);
         }
         return list;
@@ -104,8 +191,33 @@ internal sealed class OdpShapeReader
             "control" => Unsupported(e, UnsupportedKind.Control, null, "A form control is not drawn."),
             "page-thumbnail" => Unsupported(e, UnsupportedKind.Unknown, null, "A page thumbnail is not drawn."),
             "a" => HyperlinkWrapper(e),
-            _ => null,
+            "layer-set" or "glue-point" => null,
+            _ => Unsupported(e, UnsupportedKind.Unknown, null, $"A draw:{e.Name.LocalName} element is not drawn.", SlidesWarningFeatures.UnknownContent),
         };
+    }
+
+    /// <summary>
+    /// A child of a page or group outside the draw: namespace (D-505: nothing is skipped silently). A 3-D scene becomes an
+    /// <see cref="UnsupportedShape"/>; animations are reported once per page; forms, notes, titles and descriptions are
+    /// read elsewhere or carry nothing to draw; anything else is reported as unknown.
+    /// </summary>
+    private SlideShape? NonDrawChild(XElement e)
+    {
+        if (e.Name == Odf.Dr3d + "scene")
+            return Unsupported(e, UnsupportedKind.Model3D, null, "A 3-D scene (dr3d:scene) is not drawn.", SlidesWarningFeatures.ThreeD);
+        if (e.Name.Namespace == Odf.Anim || e.Name == Odf.Presentation + "animations")
+        {
+            _ctx.WarnOnce(SlidesWarningFeatures.Animation, SlidesWarningCode.ContentNotDrawn,
+                "Animations are not part of the model; the page is shown as it is before any animation runs.", null, null);
+            return null;
+        }
+        if (e.Name == Odf.Office + "forms" || e.Name == Odf.Presentation + "notes" || e.Name.Namespace == Odf.Svg) return null;
+        // Read as comments (OdpReader): ODF's office:annotation and LibreOffice's officeooo:annotation (rev3, F-1; r4, Audit B).
+        if (e.Name == Odf.Office + "annotation" || e.Name == Odf.Office + "annotation-end"
+            || e.Name == Odf.OfficeOoo + "annotation" || e.Name == Odf.OfficeOoo + "annotation-end") return null;
+        _ctx.WarnOnce(SlidesWarningFeatures.UnknownContent, SlidesWarningCode.DamagedContent,
+            $"An element this reader does not know ({e.Name.LocalName}) was skipped.", _page.Index, Part);
+        return null;
     }
 
     private SlideShape? HyperlinkWrapper(XElement a)
@@ -208,6 +320,7 @@ internal sealed class OdpShapeReader
 
     private ShapeCommon Common(XElement e, Placed box)
     {
+        ReportEffects(e);
         string? name = Odf.A(e, Odf.Draw, "name");
         string? title = e.Element(Odf.Svg + "title")?.Value;
         string? desc = e.Element(Odf.Svg + "desc")?.Value;
@@ -220,7 +333,8 @@ internal sealed class OdpShapeReader
             Name = name,
             AltText = desc,
             Title = title,
-            Hidden = Odf.A(e, Odf.Draw, "display") == "none" || Odf.A(e, Odf.Draw, "display") == "printer",
+            // D-540 (S-5): a shape on a layer that is not shown on screen is hidden too (draw:layer, §19.189).
+            Hidden = Display(e) is "none" or "printer" || _deck.Styles.LayerHidden(Odf.A(e, Odf.Draw, "layer")),
             Bounds = box.Rect,
             Rotation = box.Rot,
             FlipH = box.FlipH,
@@ -248,14 +362,26 @@ internal sealed class OdpShapeReader
                 return new AutoShape(Common(f, box), geo, Fill(chains), Stroke(chains), text, Odf.A(f, Odf.Presentation, "class") is null);
             }
             if (c.Name == Odf.Table + "table")
-                return new TableShape(Common(f, box), Table(c, box.W));
+            {
+                // D-540 (S-7), D-560: the frame's own fill is the background behind the cells.
+                return new TableShape(Common(f, box), Table(c, box.W, Fill(chains)));
+            }
             if (c.Name == Odf.Draw + "image")
             {
                 SlideImage? img = ImageOf(c);
                 if (img is null && Odf.A(c, Odf.XLink, "href") is not null)
                     _ctx.Warn(SlidesWarningCode.MissingPart, "A picture's file is missing from the package.", _page.Index, Part);
                 var geo = _paths.Rect((long)box.W, (long)box.H, 0, null);
-                return new PictureShape(Common(f, box), img, CropRect.None, geo, NoFill.Instance, Stroke(chains), Opacity(chains));
+                // draw:image-opacity is a picture's own opacity (an ODF graphic property); draw:opacity is the fallback.
+                int alpha = OdfStyles.Prop(chains, "graphic-properties", Odf.Draw, "image-opacity") is string io && Odf.Percent(io) is double iop
+                    ? (int)_ctx.InRange((long)Math.Round(iop), 0, 100, "A picture opacity (draw:image-opacity)", _page.Index, Part) : Opacity(chains);
+                if (OdfStyles.Prop(chains, "graphic-properties", Odf.Fo, "clip") is string clip && clip != "auto")
+                    _ctx.WarnOnce(SlidesWarningFeatures.PictureAdjustment, SlidesWarningCode.ContentNotDrawn,
+                        "A picture's cropping (fo:clip) is not applied: it is given in lengths of the picture, whose size the model does not read.", _page.Index, Part, "clip");
+                return new PictureShape(Common(f, box), img, CropRect.None, geo, NoFill.Instance, Stroke(chains), alpha)
+                {
+                    Adjustments = PictureAdjustments(chains),
+                };
             }
             if (c.Name == Odf.Draw + "object" || c.Name == Odf.Draw + "object-ole")
             {
@@ -275,6 +401,25 @@ internal sealed class OdpShapeReader
                 foreach (XElement alt in f.Elements(Odf.Draw + "image")) { preview = ImageOf(alt); break; }
                 return Unsupported(f, UnsupportedKind.Media, preview, "Audio or video is not played.");
             }
+        }
+        // D-505: a frame whose content none of the branches above reads is reported, not dropped. An empty frame (or
+        // one with only a title, a description, a contour or an image map) has nothing to draw.
+        foreach (XElement c in f.Elements())
+        {
+            if (c.Name == Odf.Svg + "title" || c.Name == Odf.Svg + "desc" || c.Name == Odf.Draw + "contour-polygon"
+                || c.Name == Odf.Draw + "contour-path" || c.Name == Odf.Draw + "image-map" || c.Name == Odf.Draw + "glue-point")
+                continue;
+            SlideImage? preview = null;
+            foreach (XElement alt in f.Elements(Odf.Draw + "image")) { preview = ImageOf(alt); break; }
+            if (c.Name == Odf.Draw + "floating-frame")
+            {
+                if (Odf.A(c, Odf.XLink, "href") is string href)
+                    _deck.External.Add(new ExternalReference(ExternalReferenceKind.LinkedObject, href, Part));
+                return Unsupported(f, UnsupportedKind.EmbeddedObject, preview, "A floating frame (another document shown in a frame) is not drawn.");
+            }
+            if (c.Name == Odf.Draw + "applet")
+                return Unsupported(f, UnsupportedKind.EmbeddedObject, preview, "An applet is not run or drawn.");
+            return Unsupported(f, UnsupportedKind.Unknown, preview, $"A frame holding {c.Name.LocalName} is not drawn.", SlidesWarningFeatures.UnknownContent);
         }
         return null;
     }
@@ -335,7 +480,7 @@ internal sealed class OdpShapeReader
 
     private ShapeGeometry Regular(XElement e, long w, long h)
     {
-        int corners = Math.Clamp(int.TryParse(Odf.A(e, Odf.Draw, "corners"), NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : 3, 3, 1000);
+        int corners = (int)_ctx.InRange(long.TryParse(Odf.A(e, Odf.Draw, "corners"), NumberStyles.None, CultureInfo.InvariantCulture, out long n) ? n : 3, 3, 1000, "A polygon's corner count (draw:corners)", _page.Index, Part);
         bool star = Odf.A(e, Odf.Draw, "concave") == "true";
         double sharp = (Odf.Percent(Odf.A(e, Odf.Draw, "sharpness")) ?? 0) / 100;
         var pts = new StringBuilder();
@@ -388,7 +533,11 @@ internal sealed class OdpShapeReader
             var children = new List<SlideShape>();
             foreach (XElement c in g.Elements())
             {
-                if (c.Name.Namespace != Odf.Draw) continue;
+                if (c.Name.Namespace != Odf.Draw)
+                {
+                    if (NonDrawChild(c) is SlideShape other) children.Add(other);
+                    continue;
+                }
                 if (Shape(c) is SlideShape s) children.Add(s);
             }
             long l = long.MaxValue, t = long.MaxValue, r = long.MinValue, b = long.MinValue;
@@ -408,9 +557,16 @@ internal sealed class OdpShapeReader
         }
     }
 
-    private UnsupportedShape Unsupported(XElement e, UnsupportedKind kind, SlideImage? preview, string message)
+    /// <summary>
+    /// A shape's display setting as stored: ODF's draw:display ("none" and "printer" mean not shown on screen), or, when
+    /// that is absent, the same attribute in LibreOffice's extension namespace (drawooo:display,
+    /// http://openoffice.org/2010/draw), which LibreOffice writes on shapes (1.1.0 rev3, audit F-2).
+    /// </summary>
+    private static string? Display(XElement e) => Odf.A(e, Odf.Draw, "display") ?? Odf.A(e, Odf.DrawOoo, "display");
+
+    private UnsupportedShape Unsupported(XElement e, UnsupportedKind kind, SlideImage? preview, string message, string? feature = null)
     {
-        _ctx.Warn(SlidesWarningCode.ContentNotDrawn, message, _page.Index, Part);
+        _ctx.Warn(SlidesWarningCode.ContentNotDrawn, message, _page.Index, Part, feature ?? SlidesWarningFeatures.UnsupportedShape);
         return new UnsupportedShape(Common(e, Box(e)), kind, preview, null);
     }
 
@@ -423,8 +579,46 @@ internal sealed class OdpShapeReader
 
     // ---- Fill and stroke --------------------------------------------------------------------------------------
 
+    /// <summary>D-505: a shadow (draw:shadow="visible") and a 3-D extrusion (draw:extrusion on the enhanced geometry) are
+    /// not in the model, so they are reported once per page part.</summary>
+    private void ReportEffects(XElement e)
+    {
+        // r4 (D-616): LibreOffice extension properties on a graphic style (its glow, soft edge and shadow blur among
+        // them) are outside ODF 1.3 and not read, so each one present is reported by its stored name.
+        foreach (List<XElement> chain in StyleChains(e))
+            foreach (XElement st in chain)
+                foreach (XAttribute a in st.Element(Odf.Style + "graphic-properties")?.Attributes() ?? Enumerable.Empty<XAttribute>())
+                    if (a.Name.Namespace == Odf.LoExt)
+                        _ctx.WarnOnce(SlidesWarningFeatures.ShapeEffect, SlidesWarningCode.ContentNotDrawn,
+                            $"A LibreOffice extension property (loext:{a.Name.LocalName}) is not part of ODF 1.3 and is not drawn.",
+                            _page.Index, Part, "loext:" + a.Name.LocalName);
+        if (OdfStyles.Prop(StyleChains(e), "graphic-properties", Odf.Draw, "shadow") == "visible")
+            _ctx.WarnOnce(SlidesWarningFeatures.ShapeEffect, SlidesWarningCode.ContentNotDrawn,
+                "Shape shadows are not in the model; the shapes are drawn without them.", _page.Index, Part);
+        if (Odf.A(e.Element(Odf.Draw + "enhanced-geometry"), Odf.Draw, "extrusion") == "true")
+            _ctx.WarnOnce(SlidesWarningFeatures.ThreeD, SlidesWarningCode.ContentNotDrawn,
+                "3-D extrusion is not in the model; the shapes are drawn flat.", _page.Index, Part);
+    }
+
+    private static readonly string[] AdjustmentProperties =
+        { "luminance", "contrast", "gamma", "red", "green", "blue", "color-mode", "color-inversion" };
+
+    /// <summary>A picture's adjustments from its graphic style (the ODF graphic properties draw:luminance and alike), each as stored
+    /// under "value" (D-505: they were not read).</summary>
+    private IReadOnlyList<PictureAdjustment> PictureAdjustments(List<XElement>[] chains)
+    {
+        List<PictureAdjustment>? list = null;
+        foreach (string name in AdjustmentProperties)
+        {
+            if (OdfStyles.Prop(chains, "graphic-properties", Odf.Draw, name) is not string v) continue;
+            (list ??= new()).Add(new PictureAdjustment("odf:" + name,
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["value"] = v }, Array.Empty<SlideColor>()));
+        }
+        return list is null ? Array.Empty<PictureAdjustment>() : list;
+    }
+
     private int Opacity(List<XElement>[] chains)
-        => (int)Math.Clamp(Odf.Percent(OdfStyles.Prop(chains, "graphic-properties", Odf.Draw, "opacity")) ?? 100, 0, 100);
+        => (int)_ctx.InRange((long)Math.Round(Odf.Percent(OdfStyles.Prop(chains, "graphic-properties", Odf.Draw, "opacity")) ?? 100), 0, 100, "An opacity (draw:opacity)", _page.Index, Part);
 
     private SlideFill Fill(List<XElement>[] chains) => FillFrom(chains, "graphic-properties") ?? NoFill.Instance;
 
@@ -451,10 +645,18 @@ internal sealed class OdpShapeReader
                 return c is null ? NoFill.Instance : new SolidFill(c);
             }
             case "gradient":
-                return Gradient(_deck.Styles.DrawStyle("gradient", OdfStyles.Prop(chains, props, Odf.Draw, "fill-gradient-name")), opacity);
+            {
+                string? gname = OdfStyles.Prop(chains, props, Odf.Draw, "fill-gradient-name");
+                XElement? g = _deck.Styles.DrawStyle("gradient", gname);
+                // r3 (Checker P-1): a named gradient that is not defined is reported, not dropped silently.
+                if (g is null) MissingFill("gradient", gname);
+                return Gradient(g, opacity);
+            }
             case "hatch":
             {
-                XElement? hatch = _deck.Styles.DrawStyle("hatch", OdfStyles.Prop(chains, props, Odf.Draw, "fill-hatch-name"));
+                string? hname = OdfStyles.Prop(chains, props, Odf.Draw, "fill-hatch-name");
+                XElement? hatch = _deck.Styles.DrawStyle("hatch", hname);
+                if (hatch is null) MissingFill("hatch", hname);
                 SlideColor fg = Odf.Color(Odf.A(hatch, Odf.Draw, "color"), opacity) ?? SlideColor.FromRgb(0, 0, 0, null);
                 bool solid = OdfStyles.Prop(chains, props, Odf.Draw, "fill-hatch-solid") == "true";
                 SlideColor bg = solid ? Odf.Color(OdfStyles.Prop(chains, props, Odf.Draw, "fill-color"), opacity) ?? SlideColor.FromRgb(255, 255, 255, null)
@@ -464,11 +666,17 @@ internal sealed class OdpShapeReader
             }
             case "bitmap":
             {
-                XElement? fi = _deck.Styles.DrawStyle("fill-image", OdfStyles.Prop(chains, props, Odf.Draw, "fill-image-name"));
+                string? iname = OdfStyles.Prop(chains, props, Odf.Draw, "fill-image-name");
+                XElement? fi = _deck.Styles.DrawStyle("fill-image", iname);
                 XElement? bin = fi?.Element(Odf.Office + "binary-data");
                 SlideImage? img = bin is not null ? _deck.InlineImage(bin.Value) : _deck.Image(Odf.A(fi, Odf.XLink, "href"));
+                // r4 (D-616): N-2, a fill naming no image is said so; N-3, inline data that is not valid was already
+                // reported by InlineImage, so it is not reported again as a missing file.
+                if (img is null && bin is null)
+                    MissingFill(iname is null ? "image-none" : fi is null ? "image-undefined" : "image-missing",
+                        iname is null ? null : fi is null ? iname : Odf.A(fi, Odf.XLink, "href"));
                 string repeat = OdfStyles.Prop(chains, props, Odf.Style, "repeat") ?? "repeat";
-                return new PictureFill(img, repeat == "repeat", CropRect.None, null, (int)Math.Clamp(opacity, 0, 100));
+                return new PictureFill(img, repeat == "repeat", CropRect.None, null, (int)_ctx.InRange((long)Math.Round(opacity), 0, 100, "A fill opacity", _page.Index, Part));
             }
             default:
                 return null;
@@ -501,7 +709,7 @@ internal sealed class OdpShapeReader
         }
         else
         {
-            stops.Add(new GradientStop(Math.Clamp(border, 0, 1), start));
+            stops.Add(new GradientStop(ReadContext.StoredInRange(border, 0, 1, "A gradient border (draw:border)"), start));
             stops.Add(new GradientStop(1, end));
         }
         if (style is "linear" or "axial")
@@ -540,6 +748,41 @@ internal sealed class OdpShapeReader
     {
         XElement? box = frame.Element(Odf.Draw + "text-box");
         return Text(box ?? frame, StyleChains(frame), frame);
+    }
+
+    private readonly HashSet<XElement> _annotations = new();
+
+    /// <summary>Comments anchored inside this page's text (office:annotation in a paragraph), in document order. D-505:
+    /// they were dropped before; now they join the page's own comments.</summary>
+    public List<SlideComment> InlineComments { get; } = new();
+
+    private void InlineAnnotation(XElement a)
+    {
+        if (!_annotations.Add(a)) return;   // the same paragraph can be walked twice (a text check, then the read)
+        if (_origin != ShapeOrigin.Slide)
+        {
+            _ctx.WarnOnce("master-comment", SlidesWarningCode.ContentNotDrawn,
+                "A comment in a master page's text is not part of the model.", _page.Index, Part);
+            return;
+        }
+        InlineComments.Add(Comment(a));
+    }
+
+    /// <summary>An office:annotation as a comment: author, date, position and text as stored.</summary>
+    public SlideComment Comment(XElement a)
+    {
+        var text = new StringBuilder();
+        foreach (XElement p in a.Elements(Odf.Text + "p"))
+        {
+            if (text.Length > 0) text.Append('\n');
+            text.Append(PlainText(p));
+        }
+        _ctx.CountText(text.Length, Part);
+        string? date = a.Element(Odf.Dc + "date")?.Value;
+        DateTimeOffset? created = date is not null && DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset d) ? d : null;
+        long? x = Odf.Length(a, Odf.Svg, "x"), y = Odf.Length(a, Odf.Svg, "y");
+        return new SlideComment(a.Element(Odf.Dc + "creator")?.Value, null, created, text.ToString(),
+            x is long xv && y is long yv ? new EmuPoint(xv, yv) : null, false, Array.Empty<SlideComment>());
     }
 
     /// <summary>A paragraph's text with the ODF white-space rules, for comments.</summary>
@@ -682,11 +925,29 @@ internal sealed class OdpShapeReader
         long marL = Units.ParseLength(Pp(Odf.Fo, "margin-left") ?? "0") ?? 0;
         long marR = Units.ParseLength(Pp(Odf.Fo, "margin-right") ?? "0") ?? 0;
         long indent = Units.ParseLength(Pp(Odf.Fo, "text-indent") ?? "0") ?? 0;
-        XElement? align2 = listLevel?.Element(Odf.Style + "list-level-properties")?.Element(Odf.Style + "list-level-label-alignment");
-        if (align2 is not null)
+        XElement? llp = listLevel?.Element(Odf.Style + "list-level-properties");
+        // [ODF 1.3] §20.431: label-width-and-position is the default mode; label-alignment uses §17.20 instead.
+        if (Odf.A(llp, Odf.Text, "list-level-position-and-space-mode") == "label-alignment")
         {
-            marL += Odf.Length(align2, Odf.Fo, "margin-left") ?? 0;
-            indent = Odf.Length(align2, Odf.Fo, "text-indent") ?? indent;
+            if (llp!.Element(Odf.Style + "list-level-label-alignment") is XElement align2)
+            {
+                marL += Odf.Length(align2, Odf.Fo, "margin-left") ?? 0;
+                indent = Odf.Length(align2, Odf.Fo, "text-indent") ?? indent;
+            }
+        }
+        else if (llp is not null)
+        {
+            // D-540 (S-6), label-width-and-position: the label starts text:space-before after the paragraph's left
+            // margin (§20.435) and the text text:min-label-width after the label's start (§20.433). In the model's
+            // terms the text margin is margin + space-before + min-label-width and the first line, where the label
+            // sits, starts min-label-width before it.
+            long before = Odf.Length(llp, Odf.Text, "space-before") ?? 0;
+            long width = Odf.Length(llp, Odf.Text, "min-label-width") ?? 0;
+            if (before != 0 || width != 0)
+            {
+                marL += before + width;
+                indent = -width;
+            }
         }
         TextSpacing Space(string a)
         {
@@ -714,7 +975,7 @@ internal sealed class OdpShapeReader
         }
     doneTabs:
         return new TextParagraph(level, align, rtl, marL, marR, indent, line, Space("margin-top"), Space("margin-bottom"),
-            bullet ?? TextBullet.None, tabs, runs, baseFont);
+            bullet ?? TextBullet.None, tabs, runs, baseFont) { FontAlignment = Pp(Odf.Style, "vertical-align") };
     }
 
     /// <summary>For an outline placeholder, level n (from 1) of its text uses the master's "…-outline{n}" style.</summary>
@@ -771,7 +1032,7 @@ internal sealed class OdpShapeReader
                 if (node is not XElement c) continue;
                 if (c.Name == Odf.Text + "s")
                 {
-                    int n = Math.Clamp(int.TryParse(Odf.A(c, Odf.Text, "c"), NumberStyles.None, CultureInfo.InvariantCulture, out int k) ? k : 1, 1, 100000);
+                    int n = (int)_ctx.InRange(long.TryParse(Odf.A(c, Odf.Text, "c"), NumberStyles.None, CultureInfo.InvariantCulture, out long k) ? k : 1, 1, 100000, "A run of spaces (text:s text:c)", _page.Index, Part);
                     _ctx.CountText(n, Part);
                     runs.Add(new TextRun(TextRunKind.Text, new string(' ', n), f, l, null));
                     afterSpace = false;
@@ -815,12 +1076,28 @@ internal sealed class OdpShapeReader
                     runs.Add(new TextRun(TextRunKind.Field, text, f, l, c.Name.LocalName));
                     afterSpace = false;
                 }
-                else if (c.Name == Odf.Text + "note" || c.Name == Odf.Office + "annotation" || c.Name == Odf.Text + "bookmark")
+                else if (c.Name == Odf.Office + "annotation" || c.Name == Odf.OfficeOoo + "annotation")
                 {
+                    InlineAnnotation(c);   // D-505: a comment anchored in the text becomes a slide comment
+                }
+                else if (c.Name == Odf.Text + "note")
+                {
+                    _ctx.WarnOnce(SlidesWarningFeatures.Footnote, SlidesWarningCode.ContentNotDrawn,
+                        "A footnote or endnote (text:note) is not part of the model; its mark and its text are not shown.", _page.Index, Part);
+                }
+                else if (c.Name == Odf.Office + "annotation-end" || c.Name == Odf.OfficeOoo + "annotation-end" || c.Name.LocalName is "bookmark" or "bookmark-start" or "bookmark-end"
+                    or "reference-mark" or "reference-mark-start" or "reference-mark-end" or "soft-page-break" or "change" or "change-start" or "change-end")
+                {
+                    // Markers: nothing to show.
                 }
                 else if (c.Name.Namespace == Odf.Text)
                 {
                     Walk(c, f, l);   // other inline elements (text:sequence, text:meta...) keep their text
+                }
+                else
+                {
+                    _ctx.WarnOnce(SlidesWarningFeatures.UnknownContent, SlidesWarningCode.ContentNotDrawn,
+                        $"An element inside text ({c.Name.LocalName}) is not shown.", _page.Index, Part);
                 }
             }
         }
@@ -886,14 +1163,43 @@ internal sealed class OdpShapeReader
         SlideFill fill = Odf.Color(T(Odf.Fo, "color")) is SlideColor c ? new SolidFill(c) : parent?.Fill ?? DefaultFont.Fill;
         SlideColor? highlight = T(Odf.Fo, "background-color") is string bg && bg != "transparent" ? Odf.Color(bg) : parent?.Highlight;
         string? lang = T(Odf.Fo, "language") is string l ? (T(Odf.Fo, "country") is string co ? l + "-" + co : l) : parent?.Language;
+        // D-505: shadow and relief are carried; an outline font and engraving are reported (ODF gives no outline width).
+        string? shadowAttr = T(Odf.Fo, "text-shadow");
+        bool shadow = shadowAttr is not null ? shadowAttr != "none" : parent?.Shadow ?? false;
+        string? relief = T(Odf.Style, "font-relief");
+        bool emboss = relief is not null ? relief == "embossed" : parent?.Emboss ?? false;
+        if (relief == "engraved")
+            _ctx.WarnOnce(SlidesWarningFeatures.TextEffect, SlidesWarningCode.ContentNotDrawn,
+                "Engraved text (style:font-relief) is not in the model.", _page.Index, Part);
+        if (T(Odf.Style, "text-outline") == "true")
+            _ctx.WarnOnce(SlidesWarningFeatures.TextOutline, SlidesWarningCode.ContentNotDrawn,
+                "Outline text (style:text-outline) is not in the model: ODF stores no outline width or colour, and the text is drawn filled.", _page.Index, Part);
+        // 1.2.0 (N5): the underline's own colour and width (ODF 1.3 Part 3 §20.388, §20.392). "font-color" and the
+        // automatic widths ("auto", "normal") follow the text: null. A length is a width; the keyword and relative widths
+        // have no defined size, so they are reported and the underline keeps the default width.
+        string? uColor = T(Odf.Style, "text-underline-color");
+        SlideFill? uFill = uColor is null ? parent?.UnderlineFill
+            : uColor == "font-color" ? null : Odf.Color(uColor) is SlideColor uc ? new SolidFill(uc) : null;
+        string? uWidth = T(Odf.Style, "text-underline-width");
+        LineStyle? uLine = parent?.UnderlineLine;
+        if (uWidth is not null)
+        {
+            uLine = null;
+            if (uWidth is "auto" or "normal") { }
+            else if (Odf.Percent(uWidth) is null && Units.ParseLength(uWidth) is long uw)
+                uLine = new LineStyle(Math.Max(0, uw), uFill ?? fill, null, null, LineCap.Flat, LineJoin.Miter, 8, "sng", null, null);
+            else
+                _ctx.WarnOnce(SlidesWarningFeatures.TextProperty, SlidesWarningCode.ContentNotDrawn,
+                    "An underline width with no defined size (style:text-underline-width=" + uWidth + ") is drawn at the default width.", _page.Index, Part, "underline-width:" + uWidth);
+        }
         return new TextFont(Face("font-name", "font-family"), Face("font-name-asian", "font-family-asian") ?? parent?.EastAsian,
             Face("font-name-complex", "font-family-complex") ?? parent?.ComplexScript, null, size, bold, italic, underline, strike,
-            baseline, caps, spacing, fill, highlight, lang);
+            baseline, caps, spacing, fill, highlight, lang) { Shadow = shadow, Emboss = emboss, UnderlineFill = uFill, UnderlineLine = uLine };
     }
 
     // ---- Tables ---------------------------------------------------------------------------------------------
 
-    private SlideTable Table(XElement t, double frameWidth)
+    private SlideTable Table(XElement t, double frameWidth, SlideFill background)
     {
         var widths = new List<long>();
         var rowsEl = new List<(XElement Row, int Repeat)>();
@@ -958,8 +1264,8 @@ internal sealed class OdpShapeReader
                 int rep = Repeat(cell, "number-columns-repeated");
                 for (int k = 0; k < rep && ci < cols; k++, ci++)
                 {
-                    int cs = Math.Clamp(Repeat(cell, "number-columns-spanned"), 1, cols - ci);
-                    int rs = Math.Clamp(Repeat(cell, "number-rows-spanned"), 1, expanded.Count - ri);
+                    int cs = (int)_ctx.InRange(Repeat(cell, "number-columns-spanned"), 1, cols - ci, "A cell's column span", _page.Index, Part);
+                    int rs = (int)_ctx.InRange(Repeat(cell, "number-rows-spanned"), 1, expanded.Count - ri, "A cell's row span", _page.Index, Part);
                     if (!isCovered)
                         for (int a = 0; a < rs; a++) for (int b = 0; b < cs; b++) if (a > 0 || b > 0) covered[ri + a, ci + b] = true;
                     rowCells.Add(Cell(cell, template, opts, ri, ci, expanded.Count, cols, isCovered || covered[ri, ci], cs, rs));
@@ -970,7 +1276,7 @@ internal sealed class OdpShapeReader
                     new CellBorders(null, null, null, null, null, null), 1, 1, covered[ri, rowCells.Count]));
             rows2.Add(new TableRow(Math.Max(0, height), rowCells));
         }
-        return new SlideTable(widths, rows2, tn, tn, opts);
+        return new SlideTable(widths, rows2, tn, tn, opts) { Background = background };
     }
 
     private static int Repeat(XElement e, string attr)

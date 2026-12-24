@@ -170,7 +170,9 @@ namespace Chuvadi.Print.ManualTests
             Require(!rig.Hub.Cancel(early.JobId), "cancelling twice is a no-op");
             Require(rig.HubAudit.Events.Count == 1 && rig.HubAudit.Events[0].Status == PrintJobStatus.Cancelled, "audited once");
 
-            StoredJob running = rig.Submit(pages: 60);
+            // Long enough (600 pages at 100 ms, a minute) that the agent is still printing when the cancel reaches it, however
+            // slowly a loaded machine runs the agent; the cancel ends it long before the last page.
+            StoredJob running = rig.Submit(pages: 600);
             rig.Target.AfterImpression = _ => Thread.Sleep(100);
             PrintAgent agent = rig.NewAgent();
             Task<bool> work = agent.RunOnceAsync();
@@ -179,11 +181,11 @@ namespace Chuvadi.Print.ManualTests
                 Thread.Sleep(20);
             Require(rig.Hub.Cancel(running.JobId), "cancel while the agent holds it");
             Require(rig.Hub.GetJob(running.JobId)!.CancelRequested, "flagged for the agent");
-            Require(work.Wait(TimeSpan.FromSeconds(30)), "the agent finished");
+            Require(work.Wait(TimeSpan.FromSeconds(120)), "the agent finished");
 
             StoredJob job = rig.Hub.GetJob(running.JobId)!;
             Require(job.State == HubJobState.Cancelled, "cancelled by the agent: " + job.State + " " + job.Error);
-            Require(rig.Target.Pages.Count < 60 && rig.Target.AbortReason is null && rig.Target.Events.Contains("abort"), "printing stopped and the job was aborted");
+            Require(rig.Target.Pages.Count < 600 && rig.Target.AbortReason is null && rig.Target.Events.Contains("abort"), "printing stopped and the job was aborted");
             Require(rig.HubAudit.Events.Count == 2 && rig.HubAudit.Events[1].Status == PrintJobStatus.Cancelled, "one event per job");
             Require(rig.HubAudit.Events[1].MachineName == Environment.MachineName, "the agent's PrintTo event");
         }

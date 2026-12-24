@@ -1,0 +1,12 @@
+# Markup HTML serializer: known silent differences (D-516 guard, NoSilentDropGuardTests.Html_serializer_reads_back_the_same_tree_unless_warned)
+#
+# Each line is one document of the corpus that, parsed and serialized with no warning, reads back as a different tree.
+# Columns: what was serialized, corpus id, class. The one class:
+#   parser-recovery  a tree only the parser's error recovery builds (the adoption agency algorithm, foster parenting,
+#                    the form element pointer, MathML mglyph in a table): HTML has no markup that reads back as it, so no
+#                    serializer can write one.
+# Since D-555 (2.1.0 r3) SerializeDetailed reads its own output back and reports ContentNotSerializable for these, so the
+# list is empty; the ten documents it held (template.dat#108, tests1.dat#31, #78, #91, #102, tests16.dat#197,
+# tests20.dat#42, tests26.dat#3, xss#80, xss#81) are pinned in HtmlSerializerReadBackTests.
+# The list may only shrink: a new entry fails the test, and so does an entry that no longer differs. To update it,
+# copy serializer-known-differences.now.txt (written next to the test assembly on failure) over this file.

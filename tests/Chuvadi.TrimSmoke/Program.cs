@@ -21,6 +21,7 @@ internal static class Program
             var archive = ZipRoundTrip();
             var print = PrintChecks.Run();
             var zip110 = ZipChecks110.Run();
+            var zip120 = ZipChecks120.Run();
             var pim = PimChecks.Run();
             var structured = StructuredChecks.Run();
             var layout = LayoutChecks.Run();
@@ -29,7 +30,7 @@ internal static class Program
             var legacy = DocsLegacyChecks.Run();
             var mail = MailMapiChecks.Run();
             var markup = MarkupChecks.Run();
-            Console.WriteLine("OK: Fonts " + FontPack.Files.Count + " files, Liberation " + LiberationPack.Files.Count + " files, zip " + archive + " bytes, " + print + ", " + markup + ", " + mail + ", " + legacy + ", " + slides + ", " + sheets + ", " + layout + ", " + pim + ", " + structured + ", " + zip110);
+            Console.WriteLine("OK: Fonts " + FontPack.Files.Count + " files, Liberation " + LiberationPack.Files.Count + " files, zip " + archive + " bytes, " + print + ", " + markup + ", " + mail + ", " + legacy + ", " + slides + ", " + sheets + ", " + layout + ", " + pim + ", " + structured + ", " + zip110 + ", " + zip120);
             return 0;
         }
         catch (Exception ex)

@@ -12,6 +12,11 @@ public class DeencapsulationTests
     private static byte[] A(string rtf) => Encoding.Latin1.GetBytes(rtf);
     private static string Html(string rtf, MapiReaderOptions? o = null) => RtfDeencapsulator.Extract(A(rtf), true, o ?? new(), null, default);
     private static string Text(string rtf, MapiReaderOptions? o = null) => RtfDeencapsulator.Extract(A(rtf), false, o ?? new(), null, default);
+    private static string Html(string rtf, out List<MapiWarning> warnings)
+    {
+        warnings = new List<MapiWarning>();
+        return RtfDeencapsulator.Extract(A(rtf), true, new MapiReaderOptions(), null, default, warnings);
+    }
     private static RtfEncapsulation Detect(string rtf) => RtfDeencapsulator.Detect(A(rtf), new MapiReaderOptions(), null, default);
 
     // ---- The spec's own example ([MS-OXRTFEX] 3.1) -----------------------------------------------------------
@@ -80,10 +85,13 @@ public class DeencapsulationTests
     }
 
     [Fact]
-    public void Standard_destinations_without_text_are_skipped()
+    public void Standard_destinations_without_text_are_skipped_and_the_picture_is_warned()
     {
-        string html = Html("{\\rtf1\\fromhtml1 {\\colortbl\\red0;}{\\stylesheet{\\s0 Normal;}}{\\info{\\title T}}{\\pict\\pngblip 89504e47}{\\fonttbl{\\f0 Arial;}}body}");
+        // D-505: the tables and \info have no text to lose; the picture is content, so leaving it out is reported.
+        string html = Html("{\\rtf1\\fromhtml1 {\\colortbl\\red0;}{\\stylesheet{\\s0 Normal;}}{\\info{\\title T}}{\\pict\\pngblip 89504e47}{\\fonttbl{\\f0 Arial;}}body}", out var w);
         Assert.Equal("body", html);
+        var one = Assert.Single(w);
+        Assert.Equal(MapiWarningCode.PictureOmitted, one.Code);
     }
 
     [Fact]
@@ -151,10 +159,14 @@ public class DeencapsulationTests
     }
 
     [Fact]
-    public void Binary_data_is_never_text_and_braces_in_it_are_not_read()
+    public void Binary_data_is_never_text_and_braces_in_it_are_not_read_and_visible_data_is_warned()
     {
-        Assert.Equal("ab", Html("{\\rtf1\\fromhtml1 a{\\*\\x \\bin4 }{\\}}b}")); // the 4 bytes "}{\\}" are data; the next "}" closes the group
-        Assert.Equal("ab", Html("{\\rtf1\\fromhtml1 a\\bin3 xyzb}"));
+        // Inside an ignorable destination the data was never content: nothing to report.
+        Assert.Equal("ab", Html("{\\rtf1\\fromhtml1 a{\\*\\x \\bin4 }{\\}}b}", out var hidden)); // the 4 bytes "}{\\}" are data; the next "}" closes the group
+        Assert.Empty(hidden);
+        // In the body it is left out of the HTML, and that is reported (D-505).
+        Assert.Equal("ab", Html("{\\rtf1\\fromhtml1 a\\bin3 xyzb}", out var visible));
+        Assert.Equal(MapiWarningCode.BinaryOmitted, Assert.Single(visible).Code);
     }
 
     [Fact]
@@ -164,15 +176,17 @@ public class DeencapsulationTests
     }
 
     [Fact]
-    public void Input_ending_inside_a_group_keeps_what_was_read()
+    public void Input_ending_inside_a_group_keeps_what_was_read_and_is_warned()
     {
-        Assert.Equal("partial", Html("{\\rtf1\\fromhtml1 partial"));
+        Assert.Equal("partial", Html("{\\rtf1\\fromhtml1 partial", out var w));
+        Assert.Equal(MapiWarningCode.RtfTruncated, Assert.Single(w).Code);
     }
 
     [Fact]
-    public void Bytes_after_the_outermost_group_are_ignored()
+    public void Bytes_after_the_outermost_group_are_not_read_and_are_warned()
     {
-        Assert.Equal("x", Html("{\\rtf1\\fromhtml1 x}trailing garbage"));
+        Assert.Equal("x", Html("{\\rtf1\\fromhtml1 x}trailing garbage", out var w));
+        Assert.Equal(MapiWarningCode.RtfTrailingBytes, Assert.Single(w).Code);
     }
 
     // ---- Plain text (2.2.3.3) ----------------------------------------------------------------------------------

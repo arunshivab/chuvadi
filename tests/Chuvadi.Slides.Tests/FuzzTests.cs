@@ -83,6 +83,7 @@ public class FuzzTests
         var sw = Stopwatch.StartNew();
         int cases = 0;
         var options = new SlidesReadOptions { MaxElements = 200_000, MaxTextChars = 1 << 20 };
+        // wall-clock: fuzz time budget
         while (sw.Elapsed.TotalSeconds < Seconds)
         {
             byte[] input = Mutate(seed, rng);

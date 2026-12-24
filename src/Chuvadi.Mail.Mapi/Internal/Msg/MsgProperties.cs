@@ -18,11 +18,19 @@ internal sealed class MsgProperties
 
     public MapiPropertyBag Bag { get; }
     public StringContext Strings { get; }
+    /// <summary>The children of the storage that the property stream names (D-505, M1): the property stream itself and
+    /// every value stream and object storage its entries point to.</summary>
+    public HashSet<string> Referenced { get; }
+    /// <summary>The header's recipient and attachment fields ([MS-OXMSG] 2.4.1.1 and 2.4.1.2); null for the 8-byte
+    /// header of a recipient or attachment storage.</summary>
+    public MsgHeaderValues? Header { get; }
 
-    private MsgProperties(MapiPropertyBag bag, StringContext strings)
+    private MsgProperties(MapiPropertyBag bag, StringContext strings, HashSet<string> referenced, MsgHeaderValues? header)
     {
         Bag = bag;
         Strings = strings;
+        Referenced = referenced;
+        Header = header;
     }
 
     /// <summary>
@@ -31,7 +39,7 @@ internal sealed class MsgProperties
     /// PidTagMessageCodepage, then PidTagInternetCodepage, then the fallback (approved Q9).
     /// </summary>
     public static MsgProperties Read(CfbReader reader, CfbEntry storage, int headerSize, StringContext? inherited,
-        MsgNameMap names, MapiReaderOptions o, bool isAttachment, CancellationToken ct)
+        MsgNameMap names, MapiReaderOptions o, bool isAttachment, List<MapiWarning> warnings, ReservedTally reserved, CancellationToken ct)
     {
         string path = "/" + storage.Path;
         CfbEntry? stream = storage.GetChild("__properties_version1.0");
@@ -51,6 +59,21 @@ internal sealed class MsgProperties
                 $"The object has {count} properties, over the limit of {max}.", path);
 
         byte[] data = CfbBoundary.Call(() => reader.ReadAll(stream, o.MaxPropertyBytes, ct));
+        string streamPath = "/" + stream.Path;
+
+        // The header ([MS-OXMSG] 2.4.1): reserved bytes, which a reader ignores and a writer sets to zero, and for a
+        // message the next ids and the recipient and attachment counts.
+        MsgHeaderValues? header = null;
+        if (headerSize >= MsgProperties.EmbeddedHeader)
+            header = new MsgHeaderValues(
+                BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(8)),
+                BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(12)),
+                BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(16)),
+                BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(20)));
+        int reservedHeader = NonZero(data.AsSpan(0, 8)) + (headerSize == TopLevelHeader ? NonZero(data.AsSpan(24, 8)) : 0);
+        if (reservedHeader > 0)
+            reserved.Add(headers: 1, entries: 0);
+
         var entries = new (uint Tag, uint Flags, byte[] Value)[count];
         int? messageCp = null, internetCp = null;
         for (int i = 0; i < count; i++)
@@ -68,7 +91,9 @@ internal sealed class MsgProperties
         // Multi-valued strings MUST end with a terminator ([MS-OXMSG] 2.1.4.2.2); single-valued streams hold none (2.4.2.2).
         var multi = new StringContext(single.String8Encoding, single.CodePageIsFallback, terminatorExpected: true);
 
+        var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "__properties_version1.0" };
         var props = new MapiProperty[count];
+        int reservedEntries = 0;
         for (int i = 0; i < count; i++)
         {
             if ((i & 0x3F) == 0)
@@ -77,10 +102,40 @@ internal sealed class MsgProperties
             ushort id = (ushort)(tag >> 16);
             var type = (MapiPropertyType)(ushort)tag;
             MapiNamedProperty? name = id >= 0x8000 ? names.Lookup(id) : null;
-            PropertyValueSource source = Source(reader, storage, tag, type, value, single, multi, o, isAttachment, path);
+            PropertyValueSource source = Source(reader, storage, tag, type, value, single, multi, o, isAttachment, path, referenced);
             props[i] = new MapiProperty(id, type, name, flags, source);
+
+            if (NonZero(value.AsSpan(UsedValueBytes(type))) > 0)
+                reservedEntries++;
+            if (type == MapiPropertyType.Object && !(isAttachment && id == PropIds.AttachData))
+                warnings.Add(new MapiWarning(MapiWarningCode.ObjectStorageProperty, path, null,
+                    $"Property 0x{tag:X8} is an object storage the message model has no slot for; MapiProperty.GetObjectStorageEntries lists it."));
         }
-        return new MsgProperties(new MapiPropertyBag(props), single);
+        if (reservedEntries > 0)
+            reserved.Add(headers: 0, entries: reservedEntries);
+        return new MsgProperties(new MapiPropertyBag(props), single, referenced, header);
+    }
+
+    /// <summary>How many of an entry's 8 value bytes carry the value ([MS-OXMSG] 2.4.2.1.1 and 2.4.2.2); the rest are
+    /// reserved.</summary>
+    private static int UsedValueBytes(MapiPropertyType type)
+    {
+        bool isMulti = PropertyDecoder.IsMultiValued(type);
+        MapiPropertyType element = PropertyDecoder.ElementType(type);
+        int fixedSize = PropertyDecoder.FixedSize(element);
+        if (!isMulti && fixedSize > 0 && element != MapiPropertyType.Guid)
+            return fixedSize;
+        if (!isMulti && (element is MapiPropertyType.Null or MapiPropertyType.Unspecified))
+            return 0;
+        return 4; // the Size field
+    }
+
+    private static int NonZero(ReadOnlySpan<byte> bytes)
+    {
+        int n = 0;
+        foreach (byte b in bytes)
+            if (b != 0) n++;
+        return n;
     }
 
     /// <summary>
@@ -108,7 +163,7 @@ internal sealed class MsgProperties
     }
 
     private static PropertyValueSource Source(CfbReader reader, CfbEntry storage, uint tag, MapiPropertyType type, byte[] value,
-        StringContext single, StringContext multi, MapiReaderOptions o, bool isAttachment, string path)
+        StringContext single, StringContext multi, MapiReaderOptions o, bool isAttachment, string path, HashSet<string> referenced)
     {
         bool isMulti = PropertyDecoder.IsMultiValued(type);
         MapiPropertyType element = PropertyDecoder.ElementType(type);
@@ -122,9 +177,15 @@ internal sealed class MsgProperties
         if (!isMulti && (element is MapiPropertyType.Null or MapiPropertyType.Unspecified))
             return new InlineValueSource(Array.Empty<byte>(), single);
 
-        // PtypObject is a storage (an embedded message or a custom attachment storage), not a stream.
+        // PtypObject is a storage (an embedded message or a custom attachment storage), not a stream. Its entries are
+        // reachable through MapiProperty.GetObjectStorageEntries (D-505, M3).
         if (!isMulti && element == MapiPropertyType.Object)
-            return new InlineValueSource(Array.Empty<byte>(), single);
+        {
+            CfbEntry? objectStorage = storage.GetChild(streamName) is { IsStorage: true } os ? os : null;
+            if (objectStorage is not null)
+                referenced.Add(streamName);
+            return new MsgObjectSource(reader, objectStorage, single, o);
+        }
 
         bool attachmentData = isAttachment && (ushort)(tag >> 16) == PropIds.AttachData;
         long? cap = attachmentData ? o.MaxAttachmentBytes : o.MaxPropertyBytes;
@@ -133,6 +194,7 @@ internal sealed class MsgProperties
         CfbEntry? s = storage.GetChild(streamName);
         if (s is null || !s.IsStream)
             throw new MapiFormatException($"Property 0x{tag:X8} has an entry but no {streamName} stream.", path);
+        referenced.Add(streamName);
 
         if (!isMulti)
         {
@@ -175,6 +237,7 @@ internal sealed class MsgProperties
             string vn = streamName + "-" + i.ToString("X8", CultureInfo.InvariantCulture);
             valueStreams[i] = storage.GetChild(vn) is { IsStream: true } v ? v
                 : throw new MapiFormatException($"Multi-valued property 0x{tag:X8} has no {vn} stream for value {i}.", path);
+            referenced.Add(vn);
         }
         return new MsgMultiVariableSource(reader, s, valueStreams, lengthEntry,
             element is MapiPropertyType.String or MapiPropertyType.String8 ? multi : single, cap, capLimit);
@@ -311,4 +374,42 @@ internal sealed class MsgMultiVariableSource : PropertyValueSource
         foreach (var e in elements) { e.Span.CopyTo(all.AsSpan(at)); at += e.Length; }
         return all;
     }
+}
+
+/// <summary>The recipient and attachment fields of a message's property-stream header ([MS-OXMSG] 2.4.1.1, 2.4.1.2).</summary>
+internal sealed record MsgHeaderValues(uint NextRecipientId, uint NextAttachmentId, uint RecipientCount, uint AttachmentCount);
+
+/// <summary>A PtypObject property: no bytes of its own; its storage's entries are listed on request (D-505, M3).</summary>
+internal sealed class MsgObjectSource : PropertyValueSource
+{
+    private readonly CfbReader _reader;
+    private readonly CfbEntry? _storage;
+    private readonly MapiReaderOptions _options;
+
+    public MsgObjectSource(CfbReader reader, CfbEntry? storage, StringContext strings, MapiReaderOptions options) : base(strings)
+    {
+        _reader = reader;
+        _storage = storage;
+        _options = options;
+    }
+
+    public override byte[] ReadRaw(CancellationToken cancellationToken) => Array.Empty<byte>();
+    public override IReadOnlyList<ReadOnlyMemory<byte>> ReadRawElements(CancellationToken cancellationToken) =>
+        new[] { ReadOnlyMemory<byte>.Empty };
+    public override long DeclaredLength => 0;
+    public override IReadOnlyList<MapiStorageEntry>? ObjectStorageEntries(CancellationToken cancellationToken) =>
+        _storage is null ? null : MapiStorageEntry.List(_reader, _storage, _options, cancellationToken);
+}
+
+/// <summary>
+/// D-505, M4, and D-518 (Q1): non-zero reserved bytes, counted over a message, its recipients and its attachments.
+/// Real writers fill these bytes routinely (33 of the 38 real files in the test corpus), so they are a count on
+/// <see cref="MapiMessage.NonZeroReservedCount"/>, not a warning.
+/// </summary>
+internal sealed class ReservedTally
+{
+    /// <summary>Property-stream headers plus property entries whose reserved bytes are not zero.</summary>
+    public int Count { get; private set; }
+
+    public void Add(int headers, int entries) => Count += headers + entries;
 }

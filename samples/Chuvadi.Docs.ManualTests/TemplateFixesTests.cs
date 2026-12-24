@@ -237,7 +237,7 @@ public static class TemplateFixesTests
             var d = new Document();
             for (int i = 0; i < 20_000; i++) d.AddParagraph("{{?F}}x{{/F}}{{?G}}y{{/G}}");
             var tpl = Save(outDir, "fix-scale", d);
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var p = FillFile(tpl, "fix-scale", new TemplateData().SetFlag("F", true));
             sw.Stop();
             AssertTrue(sw.Elapsed.TotalSeconds < 10, $"took {sw.Elapsed.TotalSeconds:F1}s");
@@ -408,7 +408,7 @@ public static class TemplateFixesTests
             var d = new Document();
             d.AddParagraph("{{" + new string(' ', 20_000) + "x");
             var tpl = Save(outDir, "fix2-regex", d);
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             FillFile(tpl, "fix2-regex", new TemplateData());
             DocxTemplate.CheckTemplate(tpl);
             AssertTrue(sw.Elapsed.TotalSeconds < 5, $"took {sw.Elapsed.TotalSeconds:F1}s");
@@ -454,7 +454,7 @@ public static class TemplateFixesTests
             // Many items inside one cell stay linear.
             var big = new TemplateData();
             for (int i = 0; i < 16_000; i++) big.AddItem("L").Set("N", "n" + i).SetFlag("X", i % 2 == 0);
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             FillFile(Save(outDir, "fix2-cell-big", d), "fix2-cell-big", big);
             AssertTrue(sw.Elapsed.TotalSeconds < 10, $"took {sw.Elapsed.TotalSeconds:F1}s");
         });

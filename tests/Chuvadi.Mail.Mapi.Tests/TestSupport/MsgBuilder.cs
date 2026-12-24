@@ -21,6 +21,8 @@ internal sealed class MsgBuilder
     public int? HeaderSizeOverride { get; set; }
     public bool OmitPropertiesStream { get; set; }
     public List<CfbContainer.Node> ExtraNodes { get; } = new();
+    /// <summary>Changes the property stream's header after it is filled (counts, reserved bytes).</summary>
+    public Action<byte[]>? PatchHeader { get; set; }
 
     internal sealed class Attachment
     {
@@ -132,6 +134,7 @@ internal sealed class MsgBuilder
                 BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(16), (uint)Recipients.Count);
                 BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(20), (uint)Attachments.Count);
             }
+            PatchHeader?.Invoke(header);
             props.Write(header);
             foreach (var (tag, flags, value) in _entries)
             {

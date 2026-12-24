@@ -90,7 +90,8 @@ internal static class RT
         SlideListWithText = 0x0FF0, UserEditAtom = 0x0FF5, CurrentUserAtom = 0x0FF6, PersistDirectoryAtom = 0x1772,
         CryptSession10Container = 0x2F14, Interactive = 0x0FF2, InteractiveInfoAtom = 0x0FF3, TxInteractiveInfoAtom = 0x0FDF,
         ExHyperlink = 0x0FD7, ExHyperlinkAtom = 0x0FD3, CString = 0x0FBA, ExObjList = 0x0409,
-        ProgTags = 0x1388, BlipCollection9 = 0x07F8, BlipEntity9Atom = 0x07F9, DggContainer = 0xF000, BStoreContainer = 0xF001, StyleTextProp9Atom = 0x0FAC, TextMasterStyle9Atom = 0x0FAD, OutlineTextProps9 = 0x0FAE, OutlineTextPropsHeader9Atom = 0x0FAF, ProgBinaryTag = 0x138A, BinaryTagDataBlob = 0x138B, Comment10 = 0x2EE0, Comment10Atom = 0x2EE1;
+        ProgTags = 0x1388, BlipCollection9 = 0x07F8, BlipEntity9Atom = 0x07F9, DggContainer = 0xF000, BStoreContainer = 0xF001, StyleTextProp9Atom = 0x0FAC, TextMasterStyle9Atom = 0x0FAD, OutlineTextProps9 = 0x0FAE, OutlineTextPropsHeader9Atom = 0x0FAF, ProgBinaryTag = 0x138A, BinaryTagDataBlob = 0x138B, Comment10 = 0x2EE0, Comment10Atom = 0x2EE1,
+        AnimationInfo = 0x1014, RoundTripAnimationAtom12 = 0x2B0B, FontEmbedDataBlob = 0x0FB8, List = 0x07D0, FontCollection10 = 0x07D6, NamedShows = 0x0410, NamedShow = 0x0411, NamedShowSlidesAtom = 0x0412, Handout = 0x0FC9;
 
     public const int DgContainer = 0xF002, SpgrContainer = 0xF003, SpContainer = 0xF004, FSPGR = 0xF009, FSP = 0xF00A,
         FOPT = 0xF00B, ClientTextbox = 0xF00D, ChildAnchor = 0xF00F, ClientAnchor = 0xF010, ClientData = 0xF011,

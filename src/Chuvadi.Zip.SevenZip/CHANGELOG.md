@@ -1,5 +1,15 @@
 # Chuvadi.Zip.SevenZip - Changelog
 
+## 0.2.0 (2026-12-24)
+
+Lists 7z archives whose header is packed with LZMA2, and archives behind an SFX stub. Still listing only: it never decodes entry data. Needs `Chuvadi.Zip` 1.2.0 or later (for `Lzma2DecoderStream`).
+
+- **LZMA2 headers.** A header packed with LZMA2 (coder id 0x21, one property byte) is decoded with `Lzma2DecoderStream` under the same limits as an LZMA header. This was `UnsupportedCoder` in 0.1.0. Other coders (BZip2, PPMd and so on) are still `UnsupportedCoder`.
+- **SFX stubs.** New `SevenZipReaderOptions.SfxScanBytes` (default 0: off). When positive, and the file does not start with the 7z signature, the reader scans that many bytes from the start for the signature and accepts a hit only when its start-header CRC is right (a signature inside the stub's own data is skipped). `SevenZipReader.ArchiveOffset` says where the archive began. A signature at byte 0 is always used as it is, even with scanning on; a negative value is `ArgumentOutOfRangeException`. Works on non-seekable input only after the stream has been read to a seekable buffer, as before.
+- **Tests:** 131 (126 plus 5 that need the public corpus; they ran): LZMA2-header archives made by py7zr, 13 stub lengths around the 64 KiB scan-block boundary for 5 fixtures (a boundary bug in the scanner was found this way and fixed before release), and a hand-built BZip2-coder header that must stay `UnsupportedCoder`.
+- **Not in 0.2.0:** extraction, encrypted headers, multi-volume archives.
+- **Depends on:** `Chuvadi.Zip` 1.2.0 or later.
+
 ## 0.1.0 (2026-12-08)
 
 First release. A listing-only reader for 7z archives, on `Chuvadi.Zip` 1.1.0 or later. It never decodes entry data.

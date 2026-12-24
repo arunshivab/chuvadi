@@ -37,6 +37,8 @@ namespace Chuvadi.Markup.Markdown
         public virtual void VisitHtmlInline(HtmlInline node) { }
         public virtual void VisitHardBreak(HardBreak node) { }
         public virtual void VisitSoftBreak(SoftBreak node) { }
+        public virtual void VisitFootnoteDefinition(FootnoteDefinition node) => VisitChildren(node);
+        public virtual void VisitFootnoteReference(FootnoteReference node) { }
 #pragma warning restore CS1591
     }
 }

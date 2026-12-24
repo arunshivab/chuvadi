@@ -149,7 +149,7 @@ namespace Chuvadi.Zip.Tests
             using var d = new LzmaDecoderStream(new MemoryStream(bomb.Stream), bomb.Props, -1, new LzmaDecoderOptions { MaxOutputBytes = 1 << 20 });
             var buf = new byte[65536];
             long total = 0;
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var ex = Assert.Throws<ZipLimitExceededException>(() => { int n; while ((n = d.Read(buf, 0, buf.Length)) > 0) total += n; });
             Assert.Equal(ZipLimit.EntryBytes, ex.Limit);
             Assert.True(total <= (1 << 20), "produced " + total);

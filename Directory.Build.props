@@ -20,4 +20,16 @@
     <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)artifacts\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
   </PropertyGroup>
 
+  <!--
+    Speed checks in tests count CPU time, not wall-clock time (tests/Shared/CpuWatch.cs): a test project or a manual-test
+    harness gets the clock linked in. Test-only; nothing here reaches a library.
+  -->
+  <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Tests')) or $(MSBuildProjectName.EndsWith('.ManualTests'))">
+    <Compile Include="$(MSBuildThisFileDirectory)tests/Shared/CpuWatch.cs" Link="Shared/CpuWatch.cs" Visible="false" />
+  </ItemGroup>
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests')) or $(MSBuildProjectName.EndsWith('.ManualTests'))">
+    <!-- A test project that also sees a manual-test harness's internals has two copies of the clock; its own wins. -->
+    <NoWarn>$(NoWarn);CS0436</NoWarn>
+  </PropertyGroup>
+
 </Project>

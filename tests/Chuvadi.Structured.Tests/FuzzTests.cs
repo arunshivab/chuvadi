@@ -37,8 +37,14 @@ public class FuzzTests
                     {
                         case 0: StructuredReader.ReadXml(input, limits); break;
                         case 1: StructuredReader.ReadJson(input, limits).Dispose(); break;
-                        case 2: MailReports.ReadDmarcAggregate(input, limits); break;
-                        case 3: MailReports.ReadTlsReport(input, limits); break;
+                        case 2: foreach (StructuredWarning w in MailReports.ReadDmarcAggregate(input, limits).Warnings) _ = w.ToString(); break; // D-507
+                        case 3:
+                        {
+                            TlsReport t = MailReports.ReadTlsReport(input, limits);
+                            foreach (StructuredWarning w in t.Warnings) _ = w.ToString(); // D-507
+                            _ = t.Json.GetRawText();
+                            break;
+                        }
                     }
                 }
                 catch (StructuredFormatException) { }
@@ -46,6 +52,7 @@ public class FuzzTests
                 {
                     Assert.Fail($"Input {i} (seed {seed}, reader {kind}) threw {ex.GetType()}: {ex.Message}\n{Convert.ToBase64String(input)}");
                 }
+                // wall-clock: reports the slowest input, no pass or fail
                 if (sw.Elapsed > slowest) slowest = sw.Elapsed;
             }
         }

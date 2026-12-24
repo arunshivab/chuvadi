@@ -64,7 +64,7 @@ public class SecurityReviewTests
         file = file.Concat(extra).ToArray();
         BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(68), s);
         BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(72), 0xFFFFFFEF);
-        var sw = Stopwatch.StartNew();
+        var sw = CpuWatch.StartNew();
         Assert.ThrowsAny<SlidesFormatException>(() => Presentation.Load(new MemoryStream(file), "any password"));
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), "took " + sw.Elapsed);
     }
@@ -214,7 +214,7 @@ public class SecurityReviewTests
     {
         var d = new DeckBuilder { MasterXml = MasterWith(CustomShape(10, 9_000)) };
         for (int i = 0; i < 500; i++) d.Slide("");
-        var sw = Stopwatch.StartNew();
+        var sw = CpuWatch.StartNew();
         using Presentation p = d.Load();
         Assert.Equal(500, p.Slides.Count);
         Assert.Same(p.Slides[0].Shapes[0], p.Slides[499].Shapes[0]);

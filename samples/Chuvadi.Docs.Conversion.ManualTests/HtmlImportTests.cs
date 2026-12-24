@@ -136,7 +136,7 @@ public static class HtmlImportTests
         Check("html import: pathological nesting and wide tables stay bounded", () =>
         {
             var deep = string.Concat(Enumerable.Repeat("<div><span>", 1000)) + "x";
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var doc = HtmlConversion.Import(deep);
             AssertTrue(doc.GetText().Contains('x') && sw.ElapsedMilliseconds < 15000, sw.ElapsedMilliseconds + " ms");
             // 20,000 nested <div><b>: Chuvadi.Markup 2.0.0 builds this tree in linear time (before, it ran into the parser's

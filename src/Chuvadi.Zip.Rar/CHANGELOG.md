@@ -1,5 +1,14 @@
 # Chuvadi.Zip.Rar - Changelog
 
+## 0.2.0 (2026-12-24)
+
+Lists RAR 5 archives behind an SFX stub. Still listing only, still no RAR extraction (there is no licence-clean source for the compression).
+
+- **SFX stubs.** New `RarListerOptions.SfxScanBytes` (default 0: off). When positive, and the file does not start with a RAR signature, the lister scans that many bytes from the start for the RAR 5 signature and accepts a hit only when the first block header after it has a correct CRC-32 and a size of at most 64 KiB. `RarLister.ArchiveOffset` says where the archive began. A signature at byte 0 is always used as it is (a RAR 4 signature there still reports `UnsupportedVersion`); in a stub only the RAR 5 signature is searched for, so a RAR 4 SFX is not recognised. A negative value is `ArgumentOutOfRangeException`.
+- **Invalid UTF-8 names (D-528 N-1).** New `RarEntryInfo.HasInvalidName` and `GetRawNameBytes()`: `Name` keeps U+FFFD where the stored bytes were not valid UTF-8, so two different invalid names can look equal; the flag and the raw bytes tell them apart.
+- **Tests:** 39 (36 plus 3 that need the public corpus; they ran): 13 stub lengths around the 64 KiB scan-block boundary (the same boundary bug as in the 7z scanner was found and fixed before release), a decoy signature with a bad header CRC, no-scan and short-scan cases, damage at byte 0, and truncation.
+- **Depends on:** `Chuvadi.Zip` 1.2.0 or later.
+
 ## 0.1.0 (2026-12-08)
 
 First release. A listing-only reader for RAR 5 archives, on `Chuvadi.Zip` 1.1.0 or later. It never decompresses or extracts data.

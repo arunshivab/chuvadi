@@ -46,7 +46,14 @@ internal sealed class ShapeReader
         {
             _ctx.ThrowIfCancelled();
             string n = e.Name.LocalName;
-            if (n is not ("sp" or "pic" or "graphicFrame" or "grpSp" or "cxnSp" or "contentPart")) continue;
+            if (n is not ("sp" or "pic" or "graphicFrame" or "grpSp" or "cxnSp" or "contentPart"))
+            {
+                // The group's own properties and extensions; anything else is not in the schema here (D-505: reported).
+                if (n is not ("nvGrpSpPr" or "grpSpPr" or "extLst"))
+                    _ctx.WarnOnce(SlidesWarningFeatures.UnknownContent, SlidesWarningCode.DamagedContent,
+                        $"An element the shape tree does not define ({n}) was skipped.", _slide, _part, n);
+                continue;
+            }
             if (skipPlaceholders && LayoutInfo.PlaceholderOf(e) is not null) continue;
             SlideShape? s;
             try
@@ -167,6 +174,43 @@ internal sealed class ShapeReader
         => X.Kid(e, "style") ?? (inh.LayoutPh is null ? null : X.Kid(inh.LayoutPh.Shape, "style"))
             ?? (inh.MasterPh is null ? null : X.Kid(inh.MasterPh.Shape, "style"));
 
+    /// <summary>
+    /// D-505: shape effects and 3-D are not in the model, so they are reported, once per slide part: the spPr chain's
+    /// effect list or effect container (the first that has either wins, as for fills), else the theme effect style the
+    /// p:style's effectRef names (idx 1 to 3; 0 is none), and any 3-D scene or shape properties.
+    /// </summary>
+    private void ReportEffects(IReadOnlyList<XElement?> spPr, XElement? style)
+    {
+        bool own = false, effects = false, threeD = false;
+        foreach (XElement? pr in spPr)
+        {
+            if (pr is null) continue;
+            if (!own && X.Kid(pr, "effectLst") is XElement fx)
+            {
+                own = true;
+                effects = fx.HasElements;
+            }
+            else if (!own && X.Kid(pr, "effectDag") is not null)
+            {
+                own = true;
+                effects = true;
+            }
+            if (X.Kid(pr, "scene3d") is not null || X.Kid(pr, "sp3d") is not null) threeD = true;
+        }
+        if (!own && X.Kid(style, "effectRef") is XElement er && X.Int(er, "idx") is int idx && idx > 0
+            && idx <= _paint.Theme.EffectStyles.Count && _paint.Theme.EffectStyles[idx - 1] is XElement es)
+        {
+            if (X.Kid(es, "effectLst") is XElement efx ? efx.HasElements : X.Kid(es, "effectDag") is not null) effects = true;
+            if (X.Kid(es, "scene3d") is not null || X.Kid(es, "sp3d") is not null) threeD = true;
+        }
+        if (effects)
+            _ctx.WarnOnce(SlidesWarningFeatures.ShapeEffect, SlidesWarningCode.ContentNotDrawn,
+                "Shape effects (shadow, glow, reflection, soft edge) are not in the model; the shapes are drawn without them.", _slide, _part);
+        if (threeD)
+            _ctx.WarnOnce(SlidesWarningFeatures.ThreeD, SlidesWarningCode.ContentNotDrawn,
+                "3-D effects (a scene, bevel or extrusion) are not in the model; the shapes are drawn flat.", _slide, _part);
+    }
+
     /// <summary>Fill: the spPr chain, then the style's fill reference (theme fill style with phClr = the reference's colour).</summary>
     private SlideFill Fill(List<XElement?> spPr, XElement? style, SlideFill? groupFill)
     {
@@ -219,6 +263,7 @@ internal sealed class ShapeReader
         List<XElement?> spPr = inh.SpPr(e);
         Placed box = placement.ToSlide(Box(spPr));
         XElement? style = Style(e, inh);
+        ReportEffects(spPr, style);
         XElement? txBody = X.Kid(e, "txBody");
 
         TextBody? text = null;
@@ -279,6 +324,7 @@ internal sealed class ShapeReader
         List<XElement?> spPr = inh.SpPr(e);
         Placed box = placement.ToSlide(Box(spPr));
         XElement? style = X.Kid(e, "style");
+        ReportEffects(spPr, style);
         ShapeGeometry geo = GeometryBuilder.Build(spPr, (long)Math.Round(box.W), (long)Math.Round(box.H), _ctx, _part, _slide);
         _ = groupFill;
         return new ConnectorShape(Common(e, box, inh), geo, Line(spPr, style));
@@ -303,11 +349,15 @@ internal sealed class ShapeReader
         if (blip is not null && img is null)
             _ctx.Warn(SlidesWarningCode.MissingPart, "A picture's image part is missing.", _slide, _part);
         XElement? style = X.Kid(e, "style");
+        ReportEffects(spPr, style);
         ShapeGeometry geo = GeometryBuilder.Build(spPr, (long)Math.Round(box.W), (long)Math.Round(box.H), _ctx, _part, _slide);
         var scope = _paint.With(group: groupFill);
         SlideFill bg = NoFill.Instance;
         foreach (XElement? pr in spPr) if (Paint.FillIn(pr, scope) is SlideFill f) { bg = f; break; }
-        return new PictureShape(Common(e, box, inh), img, Paint.Crop(X.Kid(blipFill, "srcRect")), geo, bg, Line(spPr, style), Paint.Alpha(blip));
+        return new PictureShape(Common(e, box, inh), img, Paint.Crop(X.Kid(blipFill, "srcRect")), geo, bg, Line(spPr, style), Paint.Alpha(blip))
+        {
+            Adjustments = Paint.Adjustments(blip, scope),
+        };
     }
 
     private static bool HasMediaExtension(XElement? nvPr)
@@ -324,6 +374,7 @@ internal sealed class ShapeReader
         try
         {
             XElement? grpSpPr = X.Kid(e, "grpSpPr");
+            ReportEffects(new[] { grpSpPr }, null);
             XElement? xfrm = X.Kid(grpSpPr, "xfrm");
             Placed own = xfrm is null ? new Placed(0, 0, 0, 0, 0, false, false) : FromXfrm(xfrm);
             XElement? chOff = X.Kid(xfrm, "chOff"), chExt = X.Kid(xfrm, "chExt");
@@ -394,7 +445,8 @@ internal sealed class ShapeReader
         string? description, string message, Placed? local = null)
     {
         Placed box = placement.ToSlide(local ?? Box(new List<XElement?> { X.Kid(e, "spPr"), X.Kid(e, "xfrm") is XElement x ? new XElement("w", x) : null }));
-        _ctx.Warn(SlidesWarningCode.ContentNotDrawn, message, _slide, _part);
+        _ctx.Warn(SlidesWarningCode.ContentNotDrawn, message, _slide, _part,
+            kind == UnsupportedKind.Model3D ? SlidesWarningFeatures.ThreeD : SlidesWarningFeatures.UnsupportedShape);
         return new UnsupportedShape(Common(e, box, new Inherit()), kind, preview, description);
     }
 }

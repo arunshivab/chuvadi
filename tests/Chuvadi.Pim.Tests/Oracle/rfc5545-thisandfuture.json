@@ -1,0 +1,22 @@
+{
+  "source": "RFC 5545 section 3.8.4.4: a RANGE=THISANDFUTURE override moves every later instance (by RECURRENCE-ID) by the same time difference and gives it the same duration; instances in separate components are not affected. Hand-written cases, 14 Dec 2026",
+  "cases": [
+    { "name": "two hours later",
+      "series": "DTSTART:20270104T090000Z, DTEND:20270104T100000Z, RRULE:FREQ=DAILY;COUNT=5",
+      "override": "RECURRENCE-ID;RANGE=THISANDFUTURE:20270106T090000Z, DTSTART:20270106T110000Z, DTEND:20270106T120000Z",
+      "expect": ["2027-01-04T09:00Z/10:00Z","2027-01-05T09:00Z/10:00Z","2027-01-06T11:00Z/12:00Z","2027-01-07T11:00Z/12:00Z","2027-01-08T11:00Z/12:00Z"] },
+    { "name": "longer duration only",
+      "series": "DTSTART:20270104T090000Z, DTEND:20270104T100000Z, RRULE:FREQ=DAILY;COUNT=3",
+      "override": "RECURRENCE-ID;RANGE=THISANDFUTURE:20270105T090000Z, DTSTART:20270105T090000Z, DTEND:20270105T113000Z",
+      "expect": ["2027-01-04T09:00Z/10:00Z","2027-01-05T09:00Z/11:30Z","2027-01-06T09:00Z/11:30Z"] },
+    { "name": "a later instance with its own override is not affected",
+      "series": "DTSTART:20270104T090000Z, DTEND:20270104T100000Z, RRULE:FREQ=DAILY;COUNT=4",
+      "override": "RECURRENCE-ID;RANGE=THISANDFUTURE:20270105T090000Z moved to 10:00; RECURRENCE-ID:20270107T090000Z moved to 15:00",
+      "expect": ["2027-01-04T09:00Z/10:00Z","2027-01-05T10:00Z/11:00Z","2027-01-06T10:00Z/11:00Z","2027-01-07T15:00Z/16:00Z"] },
+    { "name": "EXDATE still removes",
+      "series": "DTSTART:20270104T090000Z, DTEND:20270104T100000Z, RRULE:FREQ=DAILY;COUNT=4, EXDATE:20270106T090000Z",
+      "override": "RECURRENCE-ID;RANGE=THISANDFUTURE:20270105T090000Z moved to 10:00",
+      "expect": ["2027-01-04T09:00Z/10:00Z","2027-01-05T10:00Z/11:00Z","2027-01-07T10:00Z/11:00Z"] }
+  ],
+  "open": "Zoned series across a DST change and the REPLY to a moved instance wait on Q-C2/Q-C3."
+}

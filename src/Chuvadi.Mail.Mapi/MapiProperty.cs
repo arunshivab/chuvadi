@@ -66,6 +66,14 @@ public sealed class MapiProperty
     /// </summary>
     public ReadOnlyMemory<byte> GetRawBytes(CancellationToken cancellationToken = default) => _source.ReadRaw(cancellationToken);
 
+    /// <summary>
+    /// For a PtypObject property in a .msg file, the entries of the storage that holds it (every stream and storage in
+    /// it, read-only, with bounded reads); null for any other property, or when the storage is missing. A TNEF object
+    /// has no storage of its own: its bytes are <see cref="GetRawBytes"/>.
+    /// </summary>
+    public IReadOnlyList<MapiStorageEntry>? GetObjectStorageEntries(CancellationToken cancellationToken = default) =>
+        Type == MapiPropertyType.Object ? _source.ObjectStorageEntries(cancellationToken) : null;
+
     /// <summary>For a multi-valued type, the exact stored bytes of each element; for a single-valued type, one
     /// element (the same bytes as <see cref="GetRawBytes"/>).</summary>
     public IReadOnlyList<ReadOnlyMemory<byte>> GetRawElements(CancellationToken cancellationToken = default) =>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 
 namespace Chuvadi.Pim.Internal;
@@ -6,24 +7,39 @@ namespace Chuvadi.Pim.Internal;
 /// <summary>A logical content line: physical lines joined by unfolding, quoted-printable soft breaks and 2.1 base64 runs.</summary>
 internal readonly struct LogicalLine
 {
-    public LogicalLine(byte[] bytes, int lineNumber)
+    public LogicalLine(byte[] bytes, int lineNumber, List<FoldPoint>? folds = null)
     {
         Bytes = bytes;
         LineNumber = lineNumber;
+        Folds = folds;
     }
 
     public byte[] Bytes { get; }
 
     /// <summary>One-based number of the first physical line.</summary>
     public int LineNumber { get; }
+
+    /// <summary>
+    /// The folds removed inside the value (not in base64 data), in order, or null when there were none. vCard 2.1 folds
+    /// by RFC 822, which keeps the whitespace; the vCard reader puts it back for 2.1 cards (D-507, PV-02).
+    /// </summary>
+    public List<FoldPoint>? Folds { get; }
 }
+
+/// <summary>
+/// A fold removed from a value: the whitespace byte that began the continuation line, where it was in
+/// <see cref="LogicalLine.Bytes"/>, and whether it came right after a quoted-printable "=" (a soft break followed by a
+/// folded line: RFC 2045 and RFC 822 keep the whitespace as text, RFC 2425 unfolding joins "=" to what follows).
+/// </summary>
+internal readonly record struct FoldPoint(int Offset, byte Whitespace, int LineNumber, bool AfterQuotedPrintableEquals);
 
 /// <summary>
 /// Turns bytes (in an ASCII-compatible encoding: UTF-8, Windows-1252, Shift_JIS …) into logical lines. Rules:
 /// <list type="bullet">
 /// <item>Physical lines end at CRLF, LF or CR.</item>
 /// <item>Folding (RFC 6350 §3.2, RFC 5545 §3.1): a line that starts with one space or tab continues the previous
-/// one, without that one character.</item>
+/// one, without that one character. Folds inside a value are recorded (<see cref="LogicalLine.Folds"/>): vCard 2.1
+/// folds by RFC 822, which keeps the character, and the vCard reader puts it back for 2.1 cards.</item>
 /// <item>Quoted-printable (vCard 2.1, RFC 2045): a value with ENCODING=QUOTED-PRINTABLE that ends in "=" continues on
 /// the next physical line; the line break is kept, so the decoder sees a standard soft break.</item>
 /// <item>vCard 2.1 base64: a base64 value continues over following lines made only of base64 characters, up to a
@@ -103,6 +119,7 @@ internal sealed class LineReader
         _ = tl;
         HeaderInfo header = default;
         bool headerKnown = false;
+        List<FoldPoint>? folds = null;
 
         while (NextPhysical(out int ns, out int nlen, out int nts, out int ntl, out int nno))
         {
@@ -110,6 +127,12 @@ internal sealed class LineReader
 
             if (nlen > 0 && (_data[ns] == ' ' || _data[ns] == '\t'))
             {
+                if (headerKnown && _buffer.Length >= header.ValueStart && header.Transfer != TransferEncoding.Base64)
+                {
+                    bool afterQp = header.Transfer == TransferEncoding.QuotedPrintable
+                        && _buffer.Length > header.ValueStart && _buffer.Span[^1] == '=';
+                    (folds ??= new List<FoldPoint>()).Add(new FoldPoint(_buffer.Length, _data[ns], nno, afterQp));
+                }
                 Append(ns + 1, nlen - 1, first);
                 continue;
             }
@@ -132,7 +155,7 @@ internal sealed class LineReader
             Unread(ns, nlen, nts, ntl, nno);
             break;
         }
-        line = new LogicalLine(_buffer.ToArray(), first);
+        line = new LogicalLine(_buffer.ToArray(), first, folds);
         return true;
     }
 
@@ -151,6 +174,61 @@ internal sealed class LineReader
             throw new PimLimitExceededException("MaxUnfoldedLineBytes", max, _buffer.Length + (long)length, lineNo);
         _buffer.Append(_data.AsSpan(start, length));
     }
+}
+
+/// <summary>
+/// RFC 822 unfolding for vCard 2.1 and vCalendar 1.0 (D-511, D-514, D-516): puts back the whitespace the line reader
+/// removed from a value, and a quoted-printable soft break as the CRLF it is, so the decoder keeps the space.
+/// </summary>
+internal static class Rfc822Fold
+{
+    /// <summary>The line with each recorded fold's whitespace put back (CRLF + whitespace after a quoted-printable "=").</summary>
+    internal static byte[] Restore(byte[] line, List<FoldPoint> folds)
+    {
+        int extra = 0;
+        foreach (FoldPoint f in folds) extra += f.AfterQuotedPrintableEquals ? 3 : 1;
+        var bytes = new byte[(long)line.Length + extra];
+        int from = 0, to = 0;
+        foreach (FoldPoint f in folds)
+        {
+            int n = f.Offset - from;
+            Array.Copy(line, from, bytes, to, n);
+            to += n;
+            from = f.Offset;
+            if (f.AfterQuotedPrintableEquals) { bytes[to++] = (byte)'\r'; bytes[to++] = (byte)'\n'; }
+            bytes[to++] = f.Whitespace;
+        }
+        Array.Copy(line, from, bytes, to, line.Length - from);
+        return bytes;
+    }
+
+    /// <summary>The restored size, for the MaxUnfoldedLineBytes check.</summary>
+    internal static long RestoredLength(byte[] line, List<FoldPoint> folds)
+    {
+        long n = line.Length;
+        foreach (FoldPoint f in folds) n += f.AfterQuotedPrintableEquals ? 3 : 1;
+        return n;
+    }
+
+    /// <summary>
+    /// The first fold whose kept whitespace looks added by the producer (next to other whitespace, or at the very start
+    /// of the value), or null.
+    /// </summary>
+    internal static FoldPoint? Unusual(byte[] line, int valueStart, List<FoldPoint> folds)
+    {
+        foreach (FoldPoint f in folds)
+        {
+            if (f.AfterQuotedPrintableEquals) continue;
+            bool atStart = f.Offset <= valueStart;
+            bool besideSpace = (f.Offset > 0 && line[f.Offset - 1] is (byte)' ' or (byte)'\t')
+                || (f.Offset < line.Length && line[f.Offset] is (byte)' ' or (byte)'\t');
+            if (atStart || besideSpace) return f;
+        }
+        return null;
+    }
+
+    internal static string UnusualMessage(byte[] line, int valueStart, FoldPoint f, string spec)
+        => $"{spec} folds by RFC 822, so the {(f.Whitespace == '\t' ? "tab" : "space")} that begins this line is kept in the value; here it {(f.Offset <= valueStart ? "starts the value" : "stands next to other whitespace")}, which a producer that added its own fold space would also give.";
 }
 
 /// <summary>A growable byte buffer (no LINQ, no per-byte calls).</summary>

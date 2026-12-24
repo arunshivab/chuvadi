@@ -47,6 +47,12 @@ namespace Chuvadi.Markup.Markdown.Parsing
         // TRACE R-MD-0101
         internal static void Parse(string markdown, MarkdownOptions options, MarkdownDocument document, CancellationToken cancellationToken)
         {
+            // TRACE R-MD-0288
+            // CommonMark replaces every U+0000 with U+FFFD ("Insecure characters"); the engine does so wherever the
+            // character lands, so each one in the text it was given is reported once (D-513); nothing is allocated
+            // when there is none
+            for (int nul = markdown.IndexOf('\0'); nul >= 0; nul = markdown.IndexOf('\0', nul + 1))
+                document.ReportWarning(MarkupWarningCode.NullCharacterReplaced, new SourceSpan(nul, 1));
             var blocks = new BlockParser(markdown, options, document, cancellationToken);
             blocks.Run();
 
@@ -60,9 +66,12 @@ namespace Chuvadi.Markup.Markdown.Parsing
                 var (block, content) = list[ib];
                 list[ib] = default;
                 poll.Check();
-                var parser = new InlineParser(content, document, work, options.Limits.MaxNestingDepth, options.Strikethrough, options.Autolinks);
+                var parser = new InlineParser(content, document, work, options.Limits.MaxNestingDepth, options.Strikethrough, options.Autolinks,
+                    // TRACE R-MD-0305
+                    // every inline block, table cells included, may hold footnote references
+                    blocks.Footnotes);
                 parser.ParseInto(block);
-                InlineTree.FlattenDeepEmphasis(block, options.Limits.MaxNestingDepth);
+                InlineTree.FlattenDeepEmphasis(block, options.Limits.MaxNestingDepth, document);
                 InlineTree.MergeAdjacentText(block);
                 if (options.Autolinks) EmailAutolinks.Apply(block, work);
                 InlineTree.CountNodes(block, blocks.Nodes, poll);
@@ -180,7 +189,7 @@ namespace Chuvadi.Markup.Markdown.Parsing
         /// Emphasis and strong emphasis are kept only while their depth (the document being 0) stays below
         /// MaxNestingDepth; deeper ones are replaced by their content, so the text stays and the formatting goes.
         /// </summary>
-        public static void FlattenDeepEmphasis(MarkdownBlock block, int maxDepth)
+        public static void FlattenDeepEmphasis(MarkdownBlock block, int maxDepth, MarkdownDocument document)
         {
             int blockDepth = 0;
             for (MarkdownNode? p = block; p is not null && p is not MarkdownDocument; p = p.Parent) blockDepth++;
@@ -203,6 +212,9 @@ namespace Chuvadi.Markup.Markdown.Parsing
                         // TRACE R-MD-0239
                         if (c is Emphasis || c is Strong || c is Strikethrough)
                         {
+                            // TRACE R-MD-0286
+                            // formatting dropped for the depth limit: reported once per node (D-509, G16)
+                            document.ReportWarning(MarkupWarningCode.NestingLimitReached, c.Span);
                             var inner = c.Children;
                             for (int k = inner.Count - 1; k >= 0; k--) pending.Push(inner[k]);
                             c.MutableChildren.Clear();

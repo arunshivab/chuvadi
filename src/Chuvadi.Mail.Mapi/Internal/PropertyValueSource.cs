@@ -56,6 +56,10 @@ internal abstract class PropertyValueSource
     /// <summary>The declared size in bytes, if the container knows it without reading (used for cache decisions).</summary>
     public abstract long DeclaredLength { get; }
 
+    /// <summary>For a PtypObject property stored as a compound-file storage (.msg), that storage's entries; otherwise
+    /// null (D-505, M3).</summary>
+    public virtual IReadOnlyList<MapiStorageEntry>? ObjectStorageEntries(CancellationToken cancellationToken) => null;
+
     public object? Decode(MapiPropertyType type, out MapiValueWarnings warnings, out bool cacheable, CancellationToken cancellationToken)
     {
         warnings = MapiValueWarnings.None;

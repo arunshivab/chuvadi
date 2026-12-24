@@ -139,8 +139,31 @@ namespace Chuvadi.Markup.ManualTests
                 }
             }
             list.AddRange(Generated(GeneratedCount));
+            for (int i = 0; i < s_probes.Length; i++)
+                list.Add(("probe-" + (i + 1).ToString("D4", CultureInfo.InvariantCulture), s_probes[i]));
             return list;
         }
+
+        /// <summary>
+        /// MK-14 (D-509): fixed inputs for the classes the feature-output audit found the corpus could not see: headerless
+        /// tables, footnotes, URL, www. and email text, whitespace at emphasis edges, '~' next to emphasis, nested task items
+        /// and the tag filter inside HTML that is not a tag. Written for this list; appended after the generated inputs so
+        /// no existing id changes.
+        /// </summary>
+        private static readonly string[] s_probes =
+        {
+            "| | |\n|---|---|\n| Name | Rohan |\n| Bed | 12 |\n", "||\n|-|\n| x |\n", "| |\n|---|\n| a |\n", "| | |\n|:-|-:|\n",
+            "|\n-:\n", "| a | b |\n|---|---|\n| 1 | 2 | 3 |\n", "| a | b |\n|---|---|\n| 1 |\n", "x\n| | |\n|---|---|\n",
+            "Text[^1]\n\n[^1]: Note\n", "A[^a] B[^b]\n\n[^a]: one\n[^b]: two\n", "x[^1] y[^1]\n\n[^1]: again\n",
+            "[^unused]: not referenced\n", "t[^n]\n\n[^n]:\n    > a quote\n\n    and more\n", "t[^A]\n\n[^a]: case\n",
+            "> t[^q]\n>\n> [^q]: in a quote\n", "t[^x]\n[^x]: right after\n", "[^1]: first\n\nt[^1]\n",
+            "Call me@mail.com today\n", "see www.example.com today\n", "source: http://x.io/a\n", "<https://y.io>\n",
+            "HTTP://UPPER.CASE/x\n", "www.a.b_c\n", "http://a.b_\n", "xmpp:a@b.c/d\n", "mailto:a@b.c?x\n",
+            "*\u00A0Rs 500*\n", "**\u00A0b**\n", "_u_~e\n", "~a~ *b*\n", "~~*x*~~\n", "a~*b*~c\n",
+            "- [ ] a\n- [x] b\n", "- - [X] ](/u)\n", "1. [x] done\n", "- [ ]\n", "- [x]\n  ### Done\n",
+            "<!-- <script>x</script> -->\n", "<div>\n<title>t</title>\n</div>\n", "a <textarea>b</textarea>\n",
+            "<!-- <xmp> --> after\n", "a <!-- c --!> <script>b</script>\n",
+        };
 
         private static readonly string[] s_fragments =
         {

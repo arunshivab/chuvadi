@@ -18,7 +18,7 @@
     <Description>Pure-BCL safe readers for untrusted XML and JSON in .NET: no DTDs and no entities, depth, node, string and size limits on by default, gzip and zip input with decompression caps, strict encodings, cancellation, and typed DMARC aggregate and SMTP TLS reports. No NuGet dependencies.</Description>
     <Authors>Arun</Authors>
     <Company>Chuvadi</Company>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

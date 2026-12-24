@@ -12,6 +12,9 @@ Report attachments come from anyone.
     parent chain, so building top-down was quadratic: 100,000 levels took about 60 s, and now take 52 ms.
   - JSON depth is checked in a first `Utf8JsonReader` pass, before any tree is built.
 - **Size:** input, node count and string length are checked as reading goes.
+- **Report warnings (0.2.0):** at most 1,000 per report, then counted (`WarningsNotRecorded`); one per element or
+  member, so a report full of extensions cannot grow the list past that. The walk uses a stack, not recursion, and
+  is bounded by the node limit.
 - **Encodings:** strict. Invalid bytes are refused, and no process-wide encoding provider is registered.
 - **Exceptions:** only the documented ones. Mutation-fuzz tested: 6,000 inputs every run, and 200,000 on demand with
   `CHUVADI_FUZZ_LONG=1`, through all four readers.

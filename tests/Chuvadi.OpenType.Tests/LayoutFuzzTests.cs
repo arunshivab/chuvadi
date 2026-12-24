@@ -30,7 +30,7 @@ public class LayoutFuzzTests
     {
         (byte[] gsub, byte[] gpos, byte[] gdef) = Tables();
         Random r = new Random(seed);
-        Stopwatch time = Stopwatch.StartNew();
+        CpuWatch time = CpuWatch.StartNew();
         for (int round = 0; round < 400; round++)
         {
             byte[][] t = { (byte[])gsub.Clone(), (byte[])gpos.Clone(), (byte[])gdef.Clone() };

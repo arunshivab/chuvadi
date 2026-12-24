@@ -131,13 +131,14 @@ public class CfbFuzzTests
         int seed = Environment.TickCount;
         long cases = 0;
         long worstAlloc = 0;
+        // wall-clock: fuzz time budget
         while (sw.Elapsed.TotalSeconds < seconds)
         {
             int caseSeed = seed + (int)cases;
             var rnd = new Random(caseSeed);
             var input = Mutate(corpus[rnd.Next(corpus.Count)], rnd, corpus);
             long before = GC.GetAllocatedBytesForCurrentThread();
-            var t = Stopwatch.StartNew();
+            var t = CpuWatch.StartNew();
             try
             {
                 Exercise(input);

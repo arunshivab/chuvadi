@@ -59,12 +59,20 @@ namespace Chuvadi.Markup.Tests.Markdown
         [InlineData("me@[a](b) end")]
         [InlineData("x.www.[a](b) end")]
         [InlineData("*x[a](b)*")]
-        [InlineData("[www.x.y](https://x.y) z")]
         [InlineData("[go to https://x.y](https://x.y)")]
         public void NextToAnAutolinkCandidate_KeepsThePointyForm(string md)
         {
             string written = RoundTrip(md, out _);
             Assert.Contains("](<", written);
+        }
+
+        [Fact]
+        public void WwwInLinkTextIsEscaped_SoTheBareFormIsSafe()
+        {
+            // D-509 (MK-05): text never starts an extended autolink, so "www." in link text is written "www\." and the
+            // destination needs no pointy brackets; the HTML is unchanged (RoundTrip checks it)
+            string written = RoundTrip("[www.x.y](https://x.y) z", out _);
+            Assert.Contains("[www\\.x.y](https://x.y)", written);
         }
 
         [Fact]
@@ -80,7 +88,7 @@ namespace Chuvadi.Markup.Tests.Markdown
         public void LongRunsBeforeALink_StayLinear()
         {
             string md = string.Concat(Enumerable.Repeat("x[a](b)", 50_000));
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             RoundTrip(md, out _);
             Assert.True(sw.Elapsed.TotalSeconds < 10, "took " + sw.Elapsed.TotalSeconds);
         }

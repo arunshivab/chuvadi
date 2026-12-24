@@ -19,7 +19,7 @@ namespace Chuvadi.Markup.Tests.Markdown
         private static string Render(string input)
         {
             GC.Collect(); // keep earlier tests' garbage out of this test's time budget
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             // These cases pin the algorithms at the trusted-input limits (the 1.2 defaults); the Strict defaults of 2.0.0
             // are pinned in StrictDefaultsTests.
             string html = MarkdownConverter.ToHtml(input, new MarkdownOptions { Limits = new MarkupLimits() }, new MarkdownHtmlOptions { RawHtml = RawHtmlMode.Passthrough, UnsafeUrls = UnsafeUrlPolicy.Keep, Limits = new MarkupLimits() });
@@ -72,7 +72,7 @@ namespace Chuvadi.Markup.Tests.Markdown
         {
             string input = new string('*', 3_000_000) + "a" + new string('*', 3_000_000);
             using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromMilliseconds(50));
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             try { MarkdownParser.Parse(input, null, cts.Token); }
             catch (OperationCanceledException) { }
             Assert.True(sw.Elapsed.TotalSeconds < 2, "took " + sw.Elapsed.TotalSeconds.ToString("F2") + " s");

@@ -375,7 +375,7 @@ public static class TablesModelTests
             for (int i = 0; i < 20000; i++) sb.Append("<w:tr><w:tc><w:p/></w:tc></w:tr>");
             sb.Append("</w:tbl>");
             var path = Inject(outDir, "tbl-wide.docx", sb.ToString());
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var doc = Document.Load(path);
             var t = (DocTable)doc.Blocks[0];
             AssertTrue(t.Columns == 63 && t.Rows.Count == 20000, $"cols {t.Columns}");

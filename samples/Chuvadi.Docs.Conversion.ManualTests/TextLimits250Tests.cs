@@ -94,7 +94,7 @@ public static class TextLimits250Tests
 
         Check("Measured (D-429): 4 million line feeds are refused at the cap, quickly, instead of building 4 million paragraphs", () =>
         {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var ex = Limit(() => TextConversion.Import(new string('\n', 4_000_000)));
             AssertEqual(1_000_001d, ex.Actual, "stopped one past the cap");
             AssertTrue(sw.Elapsed.TotalSeconds < 30, "refused in " + sw.Elapsed.TotalSeconds + " s");

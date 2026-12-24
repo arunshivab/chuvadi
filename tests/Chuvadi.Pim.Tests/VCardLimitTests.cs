@@ -56,7 +56,7 @@ public class VCardLimitTests
         var sb = new System.Text.StringBuilder("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:A");
         for (int i = 0; i < 1_000_000; i++) sb.Append("\r\n ");
         sb.Append("\r\nEND:VCARD\r\n");
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = CpuWatch.StartNew();
         Assert.Equal("A", VCardReader.Read(sb.ToString()).Cards.Single().FormattedName);
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), sw.Elapsed.ToString());
     }

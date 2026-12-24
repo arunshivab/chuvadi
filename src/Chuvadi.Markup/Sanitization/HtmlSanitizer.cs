@@ -100,7 +100,7 @@ namespace Chuvadi.Markup.Sanitization
                 current = PlainTextFragment(current.TextContent, policy);
                 html = HtmlSerializer.Serialize(current, serializerOptions, ct);
             }
-            return new SanitizeResult(html, current, actions, engine.ActionCount, blocked, stable, passes, title, warnings);
+            return new SanitizeResult(html, current, actions, engine.ActionCount, blocked, stable, passes, title, warnings, doc.ReplacementCount);
         }
 
         private static HtmlDocumentFragment PlainTextFragment(string text, SanitizerPolicy policy)

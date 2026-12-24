@@ -14,12 +14,17 @@ namespace Chuvadi.Markup.Css
         private readonly NodeBudget _budget;
         private CancellationPoll _poll;
         private int _depth;
+        private readonly MarkupWarningCollector _w = new MarkupWarningCollector();
+        private readonly int _end;
+        private bool _declarationsOnly;
 
         private CssParser(string css, MarkupLimits limits, CancellationToken ct)
         {
             limits.Validate();
             Guard.InputLength(css.Length, limits);
-            _t = new CssTokenizer(css, ct).TokenizeAll();
+            var tokenizer = new CssTokenizer(css, _w, ct);
+            _t = tokenizer.TokenizeAll();
+            _end = tokenizer.OriginalLength;
             _maxDepth = limits.MaxNestingDepth;
             _budget = new NodeBudget(limits.MaxNodes);
             _poll = new CancellationPoll(ct);
@@ -32,6 +37,7 @@ namespace Chuvadi.Markup.Css
             var p = new CssParser(css, limits ?? new MarkupLimits(), cancellationToken);
             var sheet = new CssStyleSheet();
             p.ConsumeRuleList(sheet.Rules, topLevel: true);
+            sheet.Warnings = p._w.ToList();
             return sheet;
         }
 
@@ -39,11 +45,46 @@ namespace Chuvadi.Markup.Css
         public static List<CssDeclaration> ParseDeclarations(string css, MarkupLimits? limits = null, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(css);
-            var p = new CssParser(css, limits ?? new MarkupLimits(), cancellationToken);
+            return ParseDeclarationsDetailed(css, limits, cancellationToken).Declarations;
+        }
+
+        /// <summary>
+        /// Parses a declaration list like <see cref="ParseDeclarations"/>, and also says what reading could not keep:
+        /// invalid declarations, nested rules (which a declaration list can't hold), malformed <c>url()</c> values,
+        /// invalid escapes, NUL characters and blocks past the nesting limit (D-509, G15).
+        /// </summary>
+        public static CssDeclarationsResult ParseDeclarationsDetailed(string css, MarkupLimits? limits = null, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(css);
+            var p = new CssParser(css, limits ?? new MarkupLimits(), cancellationToken) { _declarationsOnly = true };
             var decls = new List<CssDeclaration>();
             p.ConsumeBlockContents(decls, new List<CssRule>(), insideBlock: false);
-            return decls;
+            return new CssDeclarationsResult(decls, p._w.ToList());
         }
+
+        /// <summary>
+        /// G-CSS (2.2.0): the component values of <paramref name="css"/> (CSS Syntax "parse a list of component values"),
+        /// for reading a selector from text with the same tokenizer as a style sheet. The warnings include
+        /// <see cref="MarkupWarningCode.CssNestingLimitReached"/> when blocks past the limit were skipped.
+        /// </summary>
+        internal static List<CssComponentValue> ParseComponentValues(string css, MarkupLimits limits, CancellationToken cancellationToken, out IReadOnlyList<MarkupWarning> warnings)
+        {
+            var p = new CssParser(css, limits, cancellationToken);
+            var list = new List<CssComponentValue>();
+            while (p.Peek().Type != CssTokenType.EndOfFile)
+            {
+                p._poll.Tick();
+                list.Add(p.ConsumeComponentValue());
+            }
+            warnings = p._w.ToList();
+            return list;
+        }
+
+        /// <summary>Where token <paramref name="i"/> starts in the original input (the end of the input past the last token).</summary>
+        private int At(int i) => i < _t.Count ? _t[i].Offset : _end;
+
+        private void Report(MarkupWarningCode code, int fromToken, int toToken) =>
+            _w.Report(code, new SourceSpan(At(fromToken), Math.Max(0, At(toToken) - At(fromToken))));
 
         private CssToken Peek() => _i < _t.Count ? _t[_i] : s_eof;
 
@@ -76,8 +117,10 @@ namespace Chuvadi.Markup.Css
                         continue;
                     }
                 }
+                int mark = _i;
                 var q = ConsumeQualifiedRule(nested: false, stop: CssTokenType.EndOfFile);
                 if (q is not null) rules.Add(q);
+                else Report(MarkupWarningCode.InvalidCssDeclaration, mark, _i); // D-509 (G15): a rule with no block is dropped
             }
         }
 
@@ -150,7 +193,9 @@ namespace Chuvadi.Markup.Css
         {
             if (++_depth > _maxDepth)
             {
+                int from = _i;
                 SkipBalanced('}');
+                Report(MarkupWarningCode.CssNestingLimitReached, from, _i); // D-509 (G15)
                 _depth--;
                 return;
             }
@@ -174,8 +219,11 @@ namespace Chuvadi.Markup.Css
                             continue;
                         case CssTokenType.AtKeyword:
                         {
+                            int at = _i;
                             var r = ConsumeAtRule(nested: true);
                             if (r is not null) rules.Add(r);
+                            // D-509 (G15): a declaration list (a style attribute) can't hold a rule; it is dropped, and reported
+                            if (_declarationsOnly && !insideBlock) Report(MarkupWarningCode.InvalidCssDeclaration, at, _i);
                             continue;
                         }
                     }
@@ -189,6 +237,9 @@ namespace Chuvadi.Markup.Css
                     _i = mark;
                     var q = ConsumeQualifiedRule(nested: true, stop: CssTokenType.Semicolon);
                     if (q is not null) rules.Add(q);
+                    // D-509 (G15): text that is neither a declaration nor a rule is dropped (CSS Syntax 3), and reported;
+                    // so is a rule in a declaration list, which can't hold one
+                    if (q is null || (_declarationsOnly && !insideBlock)) Report(MarkupWarningCode.InvalidCssDeclaration, mark, _i);
                 }
             }
             finally
@@ -271,7 +322,9 @@ namespace Chuvadi.Markup.Css
             var block = new CssSimpleBlock(open);
             if (++_depth > _maxDepth)
             {
+                int from = _i;
                 SkipBalanced(block.Close);
+                Report(MarkupWarningCode.CssNestingLimitReached, from, _i); // D-509 (G15)
                 _depth--;
                 return block;
             }
@@ -303,7 +356,9 @@ namespace Chuvadi.Markup.Css
             var fn = new CssFunction(name);
             if (++_depth > _maxDepth)
             {
+                int from = _i;
                 SkipBalanced(')');
+                Report(MarkupWarningCode.CssNestingLimitReached, from, _i); // D-509 (G15)
                 _depth--;
                 return fn;
             }

@@ -1,0 +1,116 @@
+# Markup writer: known silent differences (D-516 guard, NoSilentDropGuardTests.Writer_round_trip_renders_the_same_unless_warned_or_known)
+#
+# Each line is one gate case whose Markdown, written by MarkdownWriter with no warning, renders (H-Spec) differently from
+# the parsed document it was written from. Columns: parse/writer configuration, case id, class.
+# Classes (by rule, NoSilentDropGuardTests.ClassOf):
+#   whitespace  the two renderings differ only in whitespace (in practice: blank lines at the end of a raw HTML block of
+#               types 1 to 5, which runs to the end of its container, or one more blank line inside a list item)
+#   emphasis    they differ only in emphasis tags and '*'/'_' (delimiter runs that merge with a neighbour's run)
+#   raw-html    they differ only in where a paragraph ends around raw HTML
+#   structure   anything else
+# The writer keeps every text character in all of them (Writer_keeps_every_character_or_reports_the_loss). The list may
+# only shrink: a new entry fails the test, and so does an entry that no longer differs. To update it after a reviewed
+# writer change, copy writer-known-differences.now.txt (written next to the test assembly on failure) over this file.
+P-CM/W-Default	df-0505	structure
+P-CM/W-Default	df-0713	structure
+P-CM/W-Default	fuzz-0430	whitespace
+P-CM/W-Default	fuzz-0597	whitespace
+P-CM/W-Default	fuzz-0626	whitespace
+P-CM/W-Default	fuzz-0812	whitespace
+P-CM/W-Default	fuzz-1051	whitespace
+P-CM/W-Default	fuzz-1087	whitespace
+P-CM/W-Default	fuzz-1764	whitespace
+P-CM/W-Default	fuzz-1777	whitespace
+P-CM/W-Default	fuzz-1952	whitespace
+P-CM/W-Default	fuzz-2087	whitespace
+P-CM/W-Default	fuzz-2123	whitespace
+P-CM/W-Default	fuzz-2491	whitespace
+P-CM/W-Default	fuzz-2527	emphasis
+P-CM/W-Default	fuzz-2876	whitespace
+P-CM/W-Default	fuzz-2930	whitespace
+P-CM/W-Default	fuzz-2961	emphasis
+P-CM/W-Default	fuzz-3109	emphasis
+P-CM/W-Default	fuzz-3531	whitespace
+P-CM/W-Default	fuzz-3620	whitespace
+P-CM/W-Default	fuzz-3819	whitespace
+P-CM/W-Default	fuzz-3940	whitespace
+P-GFM/W-Alt	fuzz-0017	emphasis
+P-GFM/W-Alt	fuzz-0122	whitespace
+P-GFM/W-Alt	fuzz-0430	whitespace
+P-GFM/W-Alt	fuzz-0597	whitespace
+P-GFM/W-Alt	fuzz-0626	whitespace
+P-GFM/W-Alt	fuzz-0812	whitespace
+P-GFM/W-Alt	fuzz-1051	whitespace
+P-GFM/W-Alt	fuzz-1087	whitespace
+P-GFM/W-Alt	fuzz-1164	emphasis
+P-GFM/W-Alt	fuzz-1764	whitespace
+P-GFM/W-Alt	fuzz-1777	whitespace
+P-GFM/W-Alt	fuzz-1952	whitespace
+P-GFM/W-Alt	fuzz-2087	whitespace
+P-GFM/W-Alt	fuzz-2123	whitespace
+P-GFM/W-Alt	fuzz-2422	emphasis
+P-GFM/W-Alt	fuzz-2491	whitespace
+P-GFM/W-Alt	fuzz-2527	emphasis
+P-GFM/W-Alt	fuzz-2675	emphasis
+P-GFM/W-Alt	fuzz-2687	whitespace
+P-GFM/W-Alt	fuzz-2876	whitespace
+P-GFM/W-Alt	fuzz-2930	whitespace
+P-GFM/W-Alt	fuzz-2961	emphasis
+P-GFM/W-Alt	fuzz-3109	emphasis
+P-GFM/W-Alt	fuzz-3192	emphasis
+P-GFM/W-Alt	fuzz-3531	whitespace
+P-GFM/W-Alt	fuzz-3620	whitespace
+P-GFM/W-Alt	fuzz-3819	whitespace
+P-GFM/W-Alt	fuzz-3940	whitespace
+P-GFM/W-Default	df-0505	structure
+P-GFM/W-Default	df-0713	structure
+P-GFM/W-Default	fuzz-0122	whitespace
+P-GFM/W-Default	fuzz-0430	whitespace
+P-GFM/W-Default	fuzz-0597	whitespace
+P-GFM/W-Default	fuzz-0626	whitespace
+P-GFM/W-Default	fuzz-0812	whitespace
+P-GFM/W-Default	fuzz-1051	whitespace
+P-GFM/W-Default	fuzz-1087	whitespace
+P-GFM/W-Default	fuzz-1764	whitespace
+P-GFM/W-Default	fuzz-1777	whitespace
+P-GFM/W-Default	fuzz-1952	whitespace
+P-GFM/W-Default	fuzz-2087	whitespace
+P-GFM/W-Default	fuzz-2123	whitespace
+P-GFM/W-Default	fuzz-2491	whitespace
+P-GFM/W-Default	fuzz-2527	emphasis
+P-GFM/W-Default	fuzz-2687	whitespace
+P-GFM/W-Default	fuzz-2876	whitespace
+P-GFM/W-Default	fuzz-2930	whitespace
+P-GFM/W-Default	fuzz-2961	emphasis
+P-GFM/W-Default	fuzz-3109	emphasis
+P-GFM/W-Default	fuzz-3531	whitespace
+P-GFM/W-Default	fuzz-3620	whitespace
+P-GFM/W-Default	fuzz-3819	whitespace
+P-GFM/W-Default	fuzz-3940	whitespace
+P-GFM/W-Normalized	fuzz-0017	emphasis
+P-GFM/W-Normalized	fuzz-0122	whitespace
+P-GFM/W-Normalized	fuzz-0430	whitespace
+P-GFM/W-Normalized	fuzz-0597	whitespace
+P-GFM/W-Normalized	fuzz-0626	whitespace
+P-GFM/W-Normalized	fuzz-0812	whitespace
+P-GFM/W-Normalized	fuzz-1051	whitespace
+P-GFM/W-Normalized	fuzz-1087	whitespace
+P-GFM/W-Normalized	fuzz-1164	emphasis
+P-GFM/W-Normalized	fuzz-1604	emphasis
+P-GFM/W-Normalized	fuzz-1764	whitespace
+P-GFM/W-Normalized	fuzz-1777	whitespace
+P-GFM/W-Normalized	fuzz-1952	whitespace
+P-GFM/W-Normalized	fuzz-2087	whitespace
+P-GFM/W-Normalized	fuzz-2123	whitespace
+P-GFM/W-Normalized	fuzz-2451	emphasis
+P-GFM/W-Normalized	fuzz-2491	whitespace
+P-GFM/W-Normalized	fuzz-2527	emphasis
+P-GFM/W-Normalized	fuzz-2687	whitespace
+P-GFM/W-Normalized	fuzz-2876	whitespace
+P-GFM/W-Normalized	fuzz-2930	whitespace
+P-GFM/W-Normalized	fuzz-2961	emphasis
+P-GFM/W-Normalized	fuzz-3109	emphasis
+P-GFM/W-Normalized	fuzz-3531	whitespace
+P-GFM/W-Normalized	fuzz-3620	whitespace
+P-GFM/W-Normalized	fuzz-3819	whitespace
+P-GFM/W-Normalized	fuzz-3940	whitespace

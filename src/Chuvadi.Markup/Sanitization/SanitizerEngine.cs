@@ -75,6 +75,25 @@ namespace Chuvadi.Markup.Sanitization
 
         public int ActionCount => _actionCount;
 
+        /// <summary>
+        /// D-509 (G15): what the CSS reader dropped before the sanitizer saw it is recorded like the sanitizer's own removals
+        /// (invalid declarations and rules, bad url() values, blocks past the nesting limit). Warnings about kept text
+        /// (an escape kept as written, a NUL read as U+FFFD) remove nothing and are not actions.
+        /// </summary>
+        private void RecordCssWarnings(IReadOnlyList<MarkupWarning> warnings, string element = "style")
+        {
+            foreach (var w in warnings)
+            {
+                var kind = w.Code switch
+                {
+                    MarkupWarningCode.InvalidCssDeclaration or MarkupWarningCode.CssBadUrl => SanitizerActionKind.RemovedCssDeclaration,
+                    MarkupWarningCode.CssNestingLimitReached => SanitizerActionKind.RemovedCssRule,
+                    _ => (SanitizerActionKind?)null,
+                };
+                if (kind is SanitizerActionKind k) Record(k, element, null, "unreadable CSS: " + w.Message);
+            }
+        }
+
         public void Record(SanitizerActionKind kind, string element, string? attribute, string? detail)
         {
             if (_verification) return;
@@ -102,12 +121,23 @@ namespace Chuvadi.Markup.Sanitization
             CollectStyleSheets(doc, sheets);
             if (doc.Head is { } head)
             {
+                // the document's title (its first title element) is carried as SanitizeResult.Title; any other is not
+                HtmlElement? firstTitle = null;
+                foreach (var n in doc.Descendants())
+                    if (n is HtmlElement t && t.IsHtml("title")) { firstTitle = t; break; }
                 foreach (var hn in head.ChildNodes)
-                    if (hn is HtmlElement he && !he.IsHtml("title"))
+                    if (hn is HtmlElement he && !ReferenceEquals(he, firstTitle))
                         Record(SanitizerActionKind.RemovedElement, he.LocalName, null, "head");
             }
             var body = doc.Body;
             HtmlElement? bodyEl = body is not null && body.IsHtml("body") ? body : null;
+            // D-516 guard: a frameset document has no body content to keep; its frameset is removed, and recorded; so is
+            // any other element the document holds outside head and body (noframes after a frameset)
+            if (body is not null && bodyEl is null) Record(SanitizerActionKind.RemovedElement, body.LocalName, null, "frameset document");
+            if (doc.DocumentElement is { } root)
+                foreach (var rn in root.ChildNodes)
+                    if (rn is HtmlElement re && !ReferenceEquals(re, doc.Head) && !ReferenceEquals(re, body))
+                        Record(SanitizerActionKind.RemovedElement, re.LocalName, null, "outside head and body");
             if (bodyEl is not null)
             {
                 while (bodyEl.FirstChild is { } c)
@@ -117,7 +147,7 @@ namespace Chuvadi.Markup.Sanitization
                 }
             }
             SanitizeChildren(output);
-            return Wrap(output, sheets, bodyEl);
+            return Wrap(output, sheets, bodyEl, doc.DocumentElement);
         }
 
         /// <summary>Sanitizes a fragment in place. In verification passes the existing wrapper and style elements are kept.</summary>
@@ -133,7 +163,7 @@ namespace Chuvadi.Markup.Sanitization
             var sheets = new List<string>();
             CollectStyleSheets(fragment, sheets);
             SanitizeChildren(fragment);
-            return Wrap(fragment, sheets, null);
+            return Wrap(fragment, sheets, null, null);
         }
 
         private void CollectStyleSheets(HtmlNode root, List<string> sheets)
@@ -148,11 +178,16 @@ namespace Chuvadi.Markup.Sanitization
                     sheets.Add(s.TextContent);
                     _css.CollectDeclaredNames(s.TextContent);
                 }
+                else Record(SanitizerActionKind.RemovedElement, "style", null, "StyleSheets = Drop"); // D-509 (G6)
+                // D-516 guard: the sheet's text moves to the wrapper's style element; its attributes (media, among them)
+                // do not, so each is recorded
+                if (_p.StyleSheets != StyleSheetHandling.Drop)
+                    foreach (var a in s.Attributes) Record(SanitizerActionKind.RemovedAttribute, "style", a.Name, "style sheet attribute");
                 s.Remove();
             }
         }
 
-        private HtmlDocumentFragment Wrap(HtmlDocumentFragment content, List<string> sheets, HtmlElement? body)
+        private HtmlDocumentFragment Wrap(HtmlDocumentFragment content, List<string> sheets, HtmlElement? body, HtmlElement? html)
         {
             string? css = null;
             if (sheets.Count > 0 && _p.StyleSheets != StyleSheetHandling.Drop)
@@ -169,6 +204,7 @@ namespace Chuvadi.Markup.Sanitization
                     {
                         _poll.Check();
                         var sheet = CssParser.ParseStyleSheet(text, _p.Limits, _ct);
+                        RecordCssWarnings(sheet.Warnings);
                         _css.SanitizeSheet(sheet, scope, verification: false);
                         string s = CssSerializer.Serialize(sheet);
                         if (s.Length > 0)
@@ -193,6 +229,13 @@ namespace Chuvadi.Markup.Sanitization
                     string style = BodyStyle(body);
                     if (style.Length > 0) wrap.SetAttribute("style", style);
                 }
+                // D-509 (G5): the document's language and direction (dir="rtl" decides how Arabic and Hebrew read) move to
+                // the wrapper, from <body> or else <html>, when the policy allows the attribute
+                foreach (var name in s_documentAttributes)
+                {
+                    string? value = body?.GetAttribute(name) ?? html?.GetAttribute(name);
+                    if (value is not null && _p.GlobalAttributes.Contains(name)) wrap.SetAttribute(name, value);
+                }
                 while (content.FirstChild is { } c)
                 {
                     content.RemoveChild(c);
@@ -201,6 +244,7 @@ namespace Chuvadi.Markup.Sanitization
                 content.AppendChild(wrap);
                 target = wrap;
             }
+            RecordDocumentAttributes(body, html, wrap);
             if (css is not null)
             {
                 var style = new HtmlElement("style");
@@ -210,17 +254,47 @@ namespace Chuvadi.Markup.Sanitization
             return content;
         }
 
+        private static readonly string[] s_documentAttributes = { "lang", "dir" };
+        private static readonly string[] s_bodyStyleAttributes = { "bgcolor", "text", "background", "style" };
+
+        /// <summary>
+        /// D-509 (G5): every attribute of &lt;html&gt; and &lt;body&gt; that did not reach the output (on the wrapper, or as the
+        /// wrapper's style) is recorded as removed.
+        /// </summary>
+        private void RecordDocumentAttributes(HtmlElement? body, HtmlElement? html, HtmlElement? wrap)
+        {
+            foreach (var (el, name) in new[] { (body, "body"), (html, "html") })
+            {
+                if (el is null) continue;
+                foreach (var a in el.Attributes)
+                {
+                    bool carried = wrap is not null
+                        && ((Array.IndexOf(s_documentAttributes, a.Name) >= 0 && wrap.GetAttribute(a.Name) == a.Value
+                                && (el == body || body?.GetAttribute(a.Name) is null))
+                            || (el == body && _p.TransferBodyStyle && Array.IndexOf(s_bodyStyleAttributes, a.Name) >= 0));
+                    if (!carried) Record(SanitizerActionKind.RemovedAttribute, name, a.Name, "document element");
+                }
+            }
+        }
+
         private string BodyStyle(HtmlElement body)
         {
             var parts = new List<CssDeclaration>();
-            void AddFrom(string property, string? value)
+            void AddFrom(string property, string attribute)
             {
+                string? value = body.GetAttribute(attribute);
                 if (string.IsNullOrWhiteSpace(value)) return;
                 var decls = CssParser.ParseDeclarations(property + ": " + value, _p.Limits, _ct);
-                if (decls.Count > 0 && decls[0].Name == property) parts.Add(decls[0]);
+                if (decls.Count > 0 && decls[0].Name == property)
+                {
+                    parts.Add(decls[0]);
+                    // D-509 (G5): anything after the first value is not carried, so recorded
+                    if (decls.Count > 1) Record(SanitizerActionKind.RemovedCssDeclaration, "body", attribute, "after the first value");
+                }
+                else Record(SanitizerActionKind.RemovedAttribute, "body", attribute, "unreadable value"); // D-509 (G5): not carried, so recorded
             }
-            AddFrom("background-color", body.GetAttribute("bgcolor"));
-            AddFrom("color", body.GetAttribute("text"));
+            AddFrom("background-color", "bgcolor");
+            AddFrom("color", "text");
             var bg = body.GetAttribute("background");
             if (!string.IsNullOrWhiteSpace(bg))
             {
@@ -230,8 +304,16 @@ namespace Chuvadi.Markup.Sanitization
             }
             var styleAttr = body.GetAttribute("style");
             if (_p.AllowStyleAttribute && !string.IsNullOrWhiteSpace(styleAttr))
-                parts.AddRange(CssParser.ParseDeclarations(styleAttr, _p.Limits, _ct));
+            {
+                var parsed = CssParser.ParseDeclarationsDetailed(styleAttr, _p.Limits, _ct);
+                RecordCssWarnings(parsed.Warnings, "body");
+                parts.AddRange(parsed.Declarations);
+            }
             var clean = _css.SanitizeDeclarations(parts, "body");
+            // D-516 guard: a body attribute whose CSS the sanitizer dropped (an unsafe background URL) was not carried
+            foreach (var (attr, prop) in new[] { ("bgcolor", "background-color"), ("text", "color"), ("background", "background-image") })
+                if (!string.IsNullOrWhiteSpace(body.GetAttribute(attr)) && parts.Exists(d => d.Name == prop) && !clean.Exists(d => d.Name == prop))
+                    Record(SanitizerActionKind.RemovedAttribute, "body", attr, "not safe as CSS");
             return CssSerializer.Serialize(clean);
         }
 
@@ -266,6 +348,15 @@ namespace Chuvadi.Markup.Sanitization
                         break;
                     case HtmlElement e:
                     {
+                        if (_p.FormValuesAsText && !_p.AllowFormControls && e.Namespace == HtmlNamespace.Html && FormValueText(e) is string formText)
+                        {
+                            // D-509 (MK-01): the value a filled-in form shows, as inert text
+                            Record(SanitizerActionKind.UnwrappedElement, e.LocalName, null, "form value as text");
+                            RecordFormInnards(e, formText);
+                            if (formText.Length > 0) e.Parent!.InsertBefore(new HtmlText(formText), e);
+                            e.Remove();
+                            break;
+                        }
                         var action = Decide(e);
                         if (action == ElementAction.Drop)
                         {
@@ -325,7 +416,102 @@ namespace Chuvadi.Markup.Sanitization
                 return ElementAction.Keep;
             }
             if (_dropped.Contains(name)) return ElementAction.Drop;
+            // D-509 (MK-02): a closed dialog is not shown, so its content is dropped (and recorded); an open one is unwrapped
+            if (name == "dialog" && e.GetAttribute("open") is null) return ElementAction.Drop;
+            if (name is "object" or "dialog") return ElementAction.Unwrap;
+            if (_p.FormValuesAsText && !_p.AllowFormControls && name is "button" or "output") return ElementAction.Unwrap;
             return _p.DefaultElementAction == ElementAction.Keep ? ElementAction.Unwrap : _p.DefaultElementAction;
+        }
+
+        /// <summary>
+        /// D-509 (MK-01): the text a form control shows, for <see cref="SanitizerPolicy.FormValuesAsText"/>; null when the
+        /// control is not one that shows a value (it is then decided as before).
+        /// </summary>
+        private static string? FormValueText(HtmlElement e)
+        {
+            switch (e.LocalName)
+            {
+                case "textarea":
+                    return e.TextContent;
+                case "input":
+                {
+                    string type = (e.GetAttribute("type") ?? "text").Trim().ToLowerInvariant();
+                    bool on = e.GetAttribute("checked") is not null;
+                    return type switch
+                    {
+                        "hidden" or "password" or "file" or "image" => null,
+                        "checkbox" => on ? "\u2611" : "\u2610",
+                        "radio" => on ? "\u25C9" : "\u25CB",
+                        _ => e.GetAttribute("value") ?? string.Empty,
+                    };
+                }
+                case "select":
+                {
+                    var options = new List<HtmlElement>();
+                    foreach (var n in e.Descendants())
+                        if (n is HtmlElement o && o.Namespace == HtmlNamespace.Html && o.LocalName == "option") options.Add(o);
+                    var chosen = options.FindAll(o => o.GetAttribute("selected") is not null);
+                    if (chosen.Count == 0 && options.Count > 0 && e.GetAttribute("multiple") is null) chosen.Add(options[0]);
+                    if (chosen.Count > 1 && e.GetAttribute("multiple") is null) chosen.RemoveRange(0, chosen.Count - 1); // the last selected wins
+                    return string.Join(", ", chosen.ConvertAll(o => o.GetAttribute("label") ?? CollapseWhitespace(o.TextContent)));
+                }
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>
+        /// D-516 guard: what a form control written as text leaves out is recorded: a select's options that are not
+        /// shown, and any other element inside the control.
+        /// </summary>
+        private void RecordFormInnards(HtmlElement control, string shown)
+        {
+            foreach (var n in control.Descendants())
+            {
+                if (n is not HtmlElement d) continue;
+                if (d.IsHtml("option"))
+                {
+                    if (d.GetAttribute("selected") is null && !(shown.Length > 0 && FirstOption(control) == d && control.GetAttribute("multiple") is null))
+                        Record(SanitizerActionKind.RemovedElement, "option", null, "not selected");
+                }
+                else if (!d.IsHtml("optgroup")) Record(SanitizerActionKind.RemovedElement, d.LocalName, null, "inside a form control written as text");
+            }
+            // text a select holds outside its options is not shown
+            if (control.IsHtml("select"))
+            {
+                foreach (var n in control.Descendants())
+                {
+                    if (n is not HtmlText tx || tx.Data.Trim().Length == 0) continue;
+                    bool inOption = false;
+                    for (var p = tx.Parent; p is not null && !ReferenceEquals(p, control); p = p.Parent)
+                        if (p is HtmlElement pe && pe.IsHtml("option")) { inOption = true; break; }
+                    if (!inOption)
+                    {
+                        Record(SanitizerActionKind.RemovedElement, "select", null, "text outside its options");
+                        break;
+                    }
+                }
+            }
+
+            static HtmlElement? FirstOption(HtmlElement select)
+            {
+                foreach (var n in select.Descendants())
+                    if (n is HtmlElement o && o.IsHtml("option")) return o;
+                return null;
+            }
+        }
+
+        private static string CollapseWhitespace(string s)
+        {
+            var sb = new StringBuilder(s.Length);
+            bool space = false;
+            foreach (char c in s)
+            {
+                if (c is ' ' or '\t' or '\n' or '\f' or '\r') { space = sb.Length > 0; continue; }
+                if (space) { sb.Append(' '); space = false; }
+                sb.Append(c);
+            }
+            return sb.ToString();
         }
 
         private static bool HasClass(HtmlElement e, string cls)
@@ -394,8 +580,9 @@ namespace Chuvadi.Markup.Sanitization
                 case "style":
                 {
                     if (!_p.AllowStyleAttribute) return false;
-                    var decls = CssParser.ParseDeclarations(a.Value, _p.Limits, _ct);
-                    var clean = _css.SanitizeDeclarations(decls, el);
+                    var parsed = CssParser.ParseDeclarationsDetailed(a.Value, _p.Limits, _ct);
+                    RecordCssWarnings(parsed.Warnings, el);
+                    var clean = _css.SanitizeDeclarations(parsed.Declarations, el);
                     if (clean.Count == 0) return false;
                     a.Value = CssSerializer.Serialize(clean);
                     return true;
@@ -458,9 +645,17 @@ namespace Chuvadi.Markup.Sanitization
                 }
                 else
                 {
-                    if (e.HasAttribute("target") && !navigable) e.RemoveAttribute("target");
-                    if (navigable && e.GetAttribute("target") is { } t && !t.Equals("_blank", StringComparison.OrdinalIgnoreCase) && !t.Equals("_self", StringComparison.OrdinalIgnoreCase))
+                    // D-516 guard: a target that is dropped is recorded
+                    if (e.GetAttribute("target") is { } nt && !navigable)
+                    {
                         e.RemoveAttribute("target");
+                        Record(SanitizerActionKind.RemovedAttribute, el, "target", Short(nt));
+                    }
+                    if (navigable && e.GetAttribute("target") is { } t && !t.Equals("_blank", StringComparison.OrdinalIgnoreCase) && !t.Equals("_self", StringComparison.OrdinalIgnoreCase))
+                    {
+                        e.RemoveAttribute("target");
+                        Record(SanitizerActionKind.RemovedAttribute, el, "target", Short(t));
+                    }
                     if (e.GetAttribute("target") is not null) Force(e, "rel", "noopener noreferrer");
                 }
             }
@@ -684,7 +879,9 @@ namespace Chuvadi.Markup.Sanitization
                 }
                 else if (name == "style")
                 {
-                    var clean = _css.SanitizeDeclarations(CssParser.ParseDeclarations(a.Value, _p.Limits, _ct), e.LocalName);
+                    var parsed = CssParser.ParseDeclarationsDetailed(a.Value, _p.Limits, _ct);
+                    RecordCssWarnings(parsed.Warnings, e.LocalName);
+                    var clean = _css.SanitizeDeclarations(parsed.Declarations, e.LocalName);
                     keep = clean.Count > 0;
                     if (keep) a.Value = CssSerializer.Serialize(clean);
                 }

@@ -251,6 +251,7 @@ public class RtfTokenizerTests
         var sw = Stopwatch.StartNew();
         int start = Environment.TickCount;
         long cases = 0;
+        // wall-clock: fuzz time budget
         while (sw.Elapsed.TotalSeconds < seconds)
         {
             int caseSeed = start + (int)cases++;

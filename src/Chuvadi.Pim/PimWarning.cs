@@ -39,8 +39,80 @@ public enum PimWarningCode
     TimeZoneNotInRequest,
     /// <summary>Reply writer: the occurrence asked for has its own changed copy (an override) in the request; the reply answers that copy.</summary>
     OverrideUsed,
-    /// <summary>Reply writer: the invite has a property more than once where RFC 5545 allows one; the first is echoed.</summary>
+    /// <summary>
+    /// A property is given more than once where one is allowed. Reply writer: the invite's first is echoed. vCard reader
+    /// and writer: a second VERSION (the first is used; one VERSION line is written). vCard writer: a program-made
+    /// BEGIN:VCARD or END:VCARD property, which the writer's own lines replace.
+    /// </summary>
     DuplicateProperty,
+    /// <summary>
+    /// A recurrence rule part is kept in the rule text but does not change the dates: an x-name or a part this library
+    /// does not know, SKIP without RSCALE, or a SKIP value that is not OMIT, BACKWARD or FORWARD (D-507).
+    /// </summary>
+    RecurrencePartIgnored,
+    /// <summary>
+    /// Expansion: an override has RANGE=THISANDFUTURE. It replaces its own occurrence; the later occurrences are not
+    /// changed by it (D-507).
+    /// </summary>
+    RangeNotApplied,
+    /// <summary>Expansion: an override's RECURRENCE-ID is also an EXDATE, so that occurrence and its override are left out, as EXDATE says.</summary>
+    OverrideExcluded,
+    /// <summary>Two overrides of the same item have the same RECURRENCE-ID; the later one is used.</summary>
+    DuplicateOverride,
+    /// <summary>Expansion: BYSECOND=60 (a leap second) cannot be represented; those instances are left out.</summary>
+    LeapSecondSkipped,
+    /// <summary>Expansion: an occurrence's end would be past the last representable date (year 9999); it has no end.</summary>
+    OccurrenceEndOutOfRange,
+    /// <summary>A VTIMEZONE observance (STANDARD or DAYLIGHT) has no DTSTART, TZOFFSETFROM or TZOFFSETTO; it is kept but not used to work out times.</summary>
+    TimeZoneObservanceIncomplete,
+    /// <summary>A VTIMEZONE observance's RRULE cannot be read or is not supported; only the observance's DTSTART (and RDATEs) are used.</summary>
+    TimeZoneRuleIgnored,
+    /// <summary>
+    /// Expansion: the occurrences are not complete, or could not be worked out: a limit was reached, the item has no
+    /// DTSTART, or a rule cannot be read or uses a calendar scale that is not expanded. The same text is in
+    /// <c>OccurrenceResult.Reason</c> for the first one.
+    /// </summary>
+    ExpansionIncomplete,
+    /// <summary>
+    /// vCard 3.0 or 4.0, or iCalendar 2.0: a quoted-printable soft break ("=" at the end of a line) is followed by a
+    /// folded line. It is unfolded as the version says (the space is removed, so "=" joins the next characters);
+    /// quoted-printable alone (RFC 2045) would keep the space as text (D-511 PV-01, D-516 F-2). vCard 2.1 and
+    /// vCalendar 1.0 read it as RFC 2045 does.
+    /// </summary>
+    QuotedPrintableFolded,
+    /// <summary>
+    /// vCard 2.1 or vCalendar 1.0: a fold's whitespace is kept in the value, as RFC 822 folding says, and here it is unusual: next to
+    /// other whitespace, or at the very start of the value. A producer that added its own fold space would leave that
+    /// shape. The value is kept as read (D-514).
+    /// </summary>
+    FoldWhitespaceKept,
+    /// <summary>
+    /// Organiser writers (0.3.0): something the app gave is not in the message, because the message type does not
+    /// carry it: alarms in a CANCEL, the series' recurrence in a CANCEL of one occurrence, a STATUS a CANCEL replaces,
+    /// changed occurrences in a CANCEL of the whole UID.
+    /// </summary>
+    LeftOutOfMessage,
+    /// <summary>
+    /// Organiser writers (0.3.0): a value is written as given, and is unusual enough that a client may treat it
+    /// differently: CRLF line breaks (they read back as LF), a UID with spaces around it, an empty category.
+    /// </summary>
+    UnusualValueWritten,
+    /// <summary>
+    /// Expansion (0.3.0): an override's RECURRENCE-ID is not an occurrence of the series (RFC 5545 §3.8.4.4 requires
+    /// one). The override is still shown, as written; with RANGE=THISANDFUTURE its change is still applied to the later
+    /// occurrences.
+    /// </summary>
+    OverrideNotAnOccurrence,
+    /// <summary>
+    /// Expansion (0.3.0): an override's RECURRENCE-ID has a RANGE other than THISANDFUTURE (THISANDPRIOR was in RFC 2445
+    /// and is not in RFC 5545). It is read as a change to that one occurrence.
+    /// </summary>
+    RangeNotSupported,
+    /// <summary>
+    /// Organiser writers (0.3.0): something not on the item itself is written because the message needs it: the
+    /// attendees of the later occurrences a RANGE=THISANDFUTURE cancel covers (RFC 5546 §3.2.5, D-614 PIM-1).
+    /// </summary>
+    AddedToMessage,
 }
 
 /// <summary>A recoverable problem, reported instead of being hidden. Nothing is silently dropped or changed.</summary>

@@ -18,7 +18,7 @@
     <Description>Listing-only reader for 7z archives, on Chuvadi.Zip: names, sizes, CRC-32, timestamps, attributes, symlinks and methods of every entry, from the plain or LZMA-compressed header, for untrusted input with Zip's limits. It never extracts data. Encrypted headers and unsupported methods are reported, not guessed. Written from the public 7z format description. Pure BCL.</Description>
     <Authors>Arun</Authors>
     <Company>Chuvadi</Company>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

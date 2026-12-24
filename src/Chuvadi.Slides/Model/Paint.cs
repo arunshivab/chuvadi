@@ -136,7 +136,27 @@ public sealed class PictureFill : SlideFill
     public PictureTile? TileInfo { get; }
     /// <summary>Opacity of the picture in percent (100 = opaque), from the stored alpha modulation.</summary>
     public int AlphaPercent { get; }
+    /// <summary>The picture's adjustments, in the file's order and as stored (see <see cref="PictureAdjustment"/>).</summary>
+    public IReadOnlyList<PictureAdjustment> Adjustments { get; internal init; } = Array.Empty<PictureAdjustment>();
 }
+
+/// <summary>
+/// One adjustment of a picture, exactly as the file states it, for a renderer to apply in order: brightness and
+/// contrast ("washout"), greyscale, black and white, duotone, a colour made transparent or replaced, a tint. The values
+/// are the stored strings, never converted, so nothing is lost; their meaning is the source format's.
+/// <list type="bullet">
+/// <item>.pptx: <see cref="Name"/> is the a:blip child's name ("lum", "grayscl", "biLevel", "duotone", "clrChange",
+/// "clrRepl", "alphaBiLevel", "alphaCeiling", "alphaFloor", "alphaInv", "alphaRepl", "blur", "hsl", "tint");
+/// <see cref="Values"/> are its attributes ("bright" = "70000", "contrast" = "-70000"; ECMA-376 Part 1 §20.1.8);
+/// <see cref="Colors"/> are its colours in order (clrChange: from, to; duotone: the two colours; clrRepl: the colour).</item>
+/// <item>.odp: "odf:" and the graphic property's name ("odf:luminance", "odf:contrast", "odf:gamma", "odf:red",
+/// "odf:green", "odf:blue", "odf:color-mode", "odf:color-inversion"), with the stored value under "value".</item>
+/// <item>.ppt: "ppt:pictureContrast", "ppt:pictureBrightness" (the signed 32-bit value under "value"),
+/// "ppt:pictureTransparent" (the stored OfficeArtCOLORREF in hex under "value", and the colour), "ppt:pictureGray" and
+/// "ppt:pictureBiLevel" (no values) ([MS-ODRAW] §2.3.23).</item>
+/// </list>
+/// </summary>
+public sealed record PictureAdjustment(string Name, IReadOnlyDictionary<string, string> Values, IReadOnlyList<SlideColor> Colors);
 
 /// <summary>How a tiled picture is placed: offsets in EMU, scales as fractions, the alignment and flip as stored.</summary>
 public sealed record PictureTile(long OffsetX, long OffsetY, double ScaleX, double ScaleY, string? Alignment, string? Flip);
@@ -164,6 +184,13 @@ public sealed class PatternFill : SlideFill
     public SlideColor Foreground { get; }
     /// <summary>The colour behind it.</summary>
     public SlideColor Background { get; }
+
+    /// <summary>
+    /// The pattern's own bitmap, as stored, when the file stores one: a .ppt pattern fill names an 8×8 two-colour bitmap
+    /// ([MS-ODRAW] fillBlip) that is drawn in <see cref="Foreground"/> on <see cref="Background"/>, and
+    /// <see cref="Pattern"/> is then "ppt-pattern". Null for preset patterns (.pptx) and hatches (.odp).
+    /// </summary>
+    public SlideImage? Image { get; internal init; }
 }
 
 /// <summary>How a line ends.</summary>

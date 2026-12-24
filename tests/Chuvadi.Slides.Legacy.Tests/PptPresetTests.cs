@@ -18,10 +18,11 @@ public class PptPresetTests
             mapped++;
             if (PresetShapes.Get(name) is null) missing.Add(type + " -> " + name);
         }
-        // The 5th edition's presetShapeDefinitions.xml has no upArrow (it repeats upDownArrow instead; data/SOURCE.md),
-        // so MSOSPT 68 still falls back to its bounding box. Point 26.
-        Assert.Equal(new[] { "68 -> upArrow" }, missing);
-        Assert.Equal(42, mapped);   // the MSOSPT types the reader maps (PptShapes.PresetName); others draw as boxes
+        // No edition's presetShapeDefinitions.xml has upArrow (each repeats upDownArrow instead; data/SOURCE.md, point
+        // 26), so 1.2.0 r3 derives it from downArrow (PresetShapes.UpArrowDerived) and MSOSPT 68 has its outline.
+        Assert.Empty(missing);   // r3: upArrow (68) is in the table, derived from downArrow (SOURCES.md)
+        Assert.Equal(45, mapped);   // the MSOSPT types the reader maps (PptShapes.PresetName); others draw as boxes.
+                                    // 1.2.0 (D-540) added 61, 62 and 63, the wedge callouts.
     }
 
     [Fact]

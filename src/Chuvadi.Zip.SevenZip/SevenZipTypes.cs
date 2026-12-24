@@ -12,6 +12,15 @@ public sealed class SevenZipReaderOptions
     /// whoever extracts.
     /// </summary>
     public ZipExtractionLimits Limits { get; init; } = ZipExtractionLimits.Untrusted;
+
+    /// <summary>
+    /// For a self-extracting archive (an executable stub, then the 7z data): how many bytes from the start of the input to
+    /// search for the 7z signature. A candidate counts only when its start-header CRC-32 also checks out. Default 0: the archive
+    /// must start at byte 0, so an ordinary file that merely contains a 7z archive somewhere is not mistaken for one. The stub is
+    /// never run or parsed; <see cref="SevenZipReader.ArchiveOffset"/> says where the archive began. If the input already starts
+    /// with the signature that offset is used whatever this is set to.
+    /// </summary>
+    public long SfxScanBytes { get; init; }
 }
 
 /// <summary>One entry of a 7z archive, as its header describes it. Nothing here is checked against the data: the sizes and CRCs are what the archive declares.</summary>

@@ -33,7 +33,8 @@ Pictures come from the file's Pictures stream (PNG, JPEG and TIFF as stored, met
 compressed, DIB as a BMP file); a picture linked by file name or URL is reported in `ActiveContent.ExternalReferences`
 and never read.
 
-Not yet in 1.0.0: the document properties of a password-protected file that keeps them encrypted, and colours of the
-viewer's system theme (shown as black, with a warning).
+Not read yet, each with a warning: the document properties of a password-protected file that keeps them encrypted,
+colours of the viewer's system theme (shown as black), and embedded fonts. Nothing the reader sees is dropped
+silently: what the model does not carry is reported in `Presentation.Warnings`.
 
 Documentation: `docs/Chuvadi.Slides/` in the repository (https://github.com/arunshivab/chuvadi).

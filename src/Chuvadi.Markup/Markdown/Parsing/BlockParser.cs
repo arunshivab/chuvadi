@@ -169,6 +169,8 @@ namespace Chuvadi.Markup.Markdown.Parsing
 
                     // TRACE R-MD-0102
                     bool interruptsParagraph = !opened && container.Kind == BlockKind.Paragraph;
+                    // TRACE R-MD-0290
+                    if (c == '[' && _options.Footnotes && TryFootnoteDefinition(first, ref container, ref opened, firstUnmatched)) continue;
                     if (TryListItem(first, interruptsParagraph, ref container, ref opened, firstUnmatched)) continue;
 
                     break;
@@ -316,6 +318,26 @@ namespace Chuvadi.Markup.Markdown.Parsing
                         }
                         return Continuation.NotMatched;
                     }
+                case BlockKind.FootnoteDefinition:
+                    {
+                        // TRACE R-MD-0290
+                        // a footnote definition's content is indented 4 columns; blank lines stay inside it; any other
+                        // line ends it, unless it is a lazy continuation of its paragraph (D-509, MK-04)
+                        int indent = _line.Indent;
+                        if (_line.RestIsBlank)
+                        {
+                            // TRACE R-MD-0302
+                            // blank lines stay inside a definition, even one with nothing after its colon yet
+                            _line.SkipColumns(indent < 4 ? indent : 4);
+                            return Continuation.Matched;
+                        }
+                        if (indent >= 4)
+                        {
+                            _line.SkipColumns(4);
+                            return Continuation.Matched;
+                        }
+                        return Continuation.NotMatched;
+                    }
                 case BlockKind.Paragraph:
                     // TRACE R-MD-0064
                     return _line.RestIsBlank ? Continuation.NotMatched : Continuation.Matched;
@@ -370,9 +392,11 @@ namespace Chuvadi.Markup.Markdown.Parsing
         // ---------------------------------------------------------------- opening and closing
 
         // TRACE R-MD-0070
+        // TRACE R-MD-0297
+        // a footnote definition holds what a block quote holds, and may itself stand in any container (D-509)
         private static bool CanContain(BlockKind parent, BlockKind child) => parent switch
         {
-            BlockKind.Document or BlockKind.BlockQuote or BlockKind.ListItem => child != BlockKind.ListItem,
+            BlockKind.Document or BlockKind.BlockQuote or BlockKind.ListItem or BlockKind.FootnoteDefinition => child != BlockKind.ListItem,
             BlockKind.List => child == BlockKind.ListItem,
             _ => false,
         };
@@ -422,6 +446,7 @@ namespace Chuvadi.Markup.Markdown.Parsing
             BlockKind.IndentedCode or BlockKind.FencedCode => new CodeBlock(),
             BlockKind.HtmlBlock => new HtmlBlock(),
             BlockKind.Table => new Table(),
+            BlockKind.FootnoteDefinition => new FootnoteDefinition(string.Empty),
             _ => throw new System.InvalidOperationException(),
         };
 
@@ -524,12 +549,77 @@ namespace Chuvadi.Markup.Markdown.Parsing
         /// </summary>
         private bool HasRoom(OpenBlock container, BlockKind kind, int levels)
         {
+            if (Fits(container, kind, levels)) return true;
+            ReportNestingLimit();
+            return false;
+        }
+
+        // TRACE R-MD-0286
+        // a container that could not be opened for the depth limit: reported once per line (D-509, G16)
+        private void ReportNestingLimit()
+        {
+            if (_nestingReportedLine == _line.LineNumber) return;
+            _nestingReportedLine = _line.LineNumber;
+            _document.ReportWarning(MarkupWarningCode.NestingLimitReached, new SourceSpan(_line.LineStart, _line.LineEnd - _line.LineStart));
+        }
+
+        private int _nestingReportedLine = -1;
+
+        // ---------------------------------------------------------------- footnote definitions
+
+        /// <summary>The first footnote definition of each normalized label; null until one is read.</summary>
+        public Dictionary<string, FootnoteDefinition>? Footnotes { get; private set; }
+
+        // TRACE R-MD-0290
+        /// <summary>
+        /// A line "[^label]:" (at most 3 spaces of indentation) starts a footnote definition, which may interrupt a
+        /// paragraph. The label is a link label whose text starts with "^" and is not blank after it; the content
+        /// starts after the colon and all spaces and tabs after it (D-509, MK-04, extensions "Footnotes").
+        /// </summary>
+        private bool TryFootnoteDefinition(int first, ref OpenBlock container, ref bool opened, OpenBlock? firstUnmatched)
+        {
+            int end = _line.LineEnd;
+            if (first + 2 >= end || _src[first + 1] != '^') return false;
+            int labelEnd = LinkSyntax.Label(_src, first, end);
+            if (labelEnd < 0 || labelEnd >= end || _src[labelEnd] != ':') return false;
+            string label = _src.Substring(first + 2, labelEnd - 1 - (first + 2));
+            string key = LinkReferenceDefinition.NormalizeLabel(label);
+            if (key.Length == 0) return false;
+            if (!HasRoom(container, BlockKind.FootnoteDefinition, 1)) return false;
+            // TRACE R-MD-0285
+            // footnote definitions share the definition budget; past it the line stays paragraph text (D-509, G16)
+            if (!_definitions.CanAdd)
+            {
+                _document.ReportWarning(MarkupWarningCode.LinkDefinitionLimitReached, new SourceSpan(first, end - first));
+                return false;
+            }
+            // TRACE R-MD-0303
+            // the start is tried on every line, so a definition interrupts a paragraph; the paragraph that follows
+            // the colon takes lazy continuation lines like any other (D-509)
+            _line.SkipSpacesThenAdvance(labelEnd + 1 - first);
+            _line.SkipSpaces();
+            container = Open(BlockKind.FootnoteDefinition, container, ref opened, firstUnmatched, first);
+            container.End = end;
+            var def = (FootnoteDefinition)container.Node;
+            def.Label = CharacterReferences.Safe(label);
+            _definitions.Added();
+            Footnotes ??= new Dictionary<string, FootnoteDefinition>();
+            // TRACE R-MD-0292
+            // a later definition of a defined label stays in the tree but is not used (D-509, aud-0013)
+            if (!Footnotes.TryAdd(key, def))
+                _document.ReportWarning(MarkupWarningCode.DuplicateFootnoteDefinition, new SourceSpan(first, end - first));
+            return true;
+        }
+
+        private bool Fits(OpenBlock container, BlockKind kind, int levels)
+        {
             var parent = container;
             while (!CanContain(parent.Kind, kind)) parent = parent.Parent!;
             // TRACE R-MD-0238
             // a list or list item: its first new level must stay below the limit, counted from the deeper of its
             // parent and the last block this line continued (so a paragraph it would interrupt counts)
-            if (kind != BlockKind.BlockQuote)
+            // a footnote definition counts as a block quote does (D-509, MK-04)
+            if (kind != BlockKind.BlockQuote && kind != BlockKind.FootnoteDefinition)
                 return (parent.Depth > _lineStart.Depth ? parent.Depth : _lineStart.Depth) + 1 < _maxDepth;
             return parent.Depth + levels < _maxDepth;
         }

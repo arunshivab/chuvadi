@@ -128,7 +128,7 @@ internal static class SecurityTest
             };
             foreach (var (what, entries) in cases)
             {
-                var timer = Stopwatch.StartNew();
+                var timer = CpuWatch.StartNew();
                 var bytes = Zip(entries);
                 try { var wb = Workbook.Load(new MemoryStream(bytes), null, null); foreach (var s in wb.Sheets) _ = s.PopulatedCells.Count(); }
                 catch (XlsxFormatException) { }
@@ -201,7 +201,7 @@ internal static class SecurityTest
         {
             var text = new string('a', 300);
             var src = new DictSource(new Dictionary<(int, int), object?> { [(1, 1)] = text });
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             var r1 = Rule("ISNUMBER(SEARCH(\"*a*a*a*a*b\",A1))", new ConditionalFormatOptions(), src);
             var stars = "\"" + string.Concat(Enumerable.Repeat("*a", 25)) + "b\"";
             var r2 = Rule($"COUNTIF(A1:A1,{stars})>0", new ConditionalFormatOptions(), src);
@@ -268,7 +268,7 @@ internal static class SecurityTest
             var rule = new ConditionalRule(ConditionalRuleType.Expression) { Style = new DifferentialStyle { Bold = true } };
             rule.Formulas.Add("COUNTIF($A:$A,A1)>1");
             var ev = new ConditionalFormatEvaluator(new[] { new ConditionalFormatting(new[] { "A1:A1000000" }, new[] { rule }) }, null, big, new ConditionalFormatOptions());
-            var sw = Stopwatch.StartNew();
+            var sw = CpuWatch.StartNew();
             int notEvaluated = 0;
             for (int r = 1; r <= 1000; r++) if (ev.Evaluate(r, 1) is { NotEvaluated.Count: 1 }) notEvaluated++;
             sw.Stop();

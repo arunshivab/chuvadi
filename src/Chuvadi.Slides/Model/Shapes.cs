@@ -33,6 +33,7 @@ public abstract class SlideShape
         Title = c.Title;
         Hidden = c.Hidden;
         Bounds = c.Bounds;
+        StoredBounds = c.StoredBounds;
         Rotation = c.Rotation;
         FlipHorizontal = c.FlipH;
         FlipVertical = c.FlipV;
@@ -53,6 +54,15 @@ public abstract class SlideShape
     public bool Hidden { get; }
     /// <summary>Position and size on the slide.</summary>
     public EmuRect Bounds { get; }
+
+    /// <summary>
+    /// 1.2.0 r3: the bounds exactly as the file stored them, when the reader had to derive <see cref="Bounds"/> from
+    /// them; null when <see cref="Bounds"/> is as stored. Today only a .ppt shape turned by 45° up to 135° or 225° up to
+    /// 315° has it: the file stores the box the shape has once turned, and <see cref="Bounds"/> is that box with width
+    /// and height swapped about the same centre (FORMAT-NOTES). A caller that reads the turn differently can start again
+    /// from this.
+    /// </summary>
+    public EmuRect? StoredBounds { get; }
     /// <summary>Rotation in degrees clockwise about the centre of <see cref="Bounds"/>.</summary>
     public double Rotation { get; }
     /// <summary>Mirrored left to right.</summary>
@@ -76,6 +86,7 @@ internal sealed class ShapeCommon
     public string? Title;
     public bool Hidden;
     public EmuRect Bounds;
+    public EmuRect? StoredBounds;
     public double Rotation;
     public bool FlipH;
     public bool FlipV;
@@ -138,6 +149,11 @@ public sealed class PictureShape : SlideShape
     public LineStyle Line { get; }
     /// <summary>Opacity in percent (100 = opaque).</summary>
     public int AlphaPercent { get; }
+    /// <summary>
+    /// The picture's adjustments (washout, greyscale, a transparent colour...), in the file's order and as stored. A
+    /// renderer applies them in order; empty when the picture is shown as stored. See <see cref="PictureAdjustment"/>.
+    /// </summary>
+    public IReadOnlyList<PictureAdjustment> Adjustments { get; internal init; } = Array.Empty<PictureAdjustment>();
 }
 
 /// <summary>A line or connector between two points.</summary>

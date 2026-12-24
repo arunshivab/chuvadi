@@ -42,7 +42,14 @@ internal static class X
             if (c.Name.NamespaceName == McNs && c.Name.LocalName == "AlternateContent")
             {
                 XElement? chosen = Choose(c);
-                if (chosen is null) continue;
+                if (chosen is null)
+                {
+                    // rev3 (audit F-4): a block with no understood Choice and no Fallback is skipped, and said so.
+                    ReadContext.Current?.WarnOnce(SlidesWarningFeatures.UnknownContent, SlidesWarningCode.ContentNotDrawn,
+                        "Content that needs an extension this reader does not support (" + Requires(c) + "), with no fallback, is not shown.",
+                        null, null, "mc:" + Requires(c));
+                    continue;
+                }
                 foreach (XElement k in Kids(chosen)) yield return k;
             }
             else
@@ -67,6 +74,13 @@ internal static class X
             }
         }
         return null;
+    }
+
+    private static string Requires(XElement ac)
+    {
+        foreach (XElement choice in ac.Elements())
+            if (choice.Name.LocalName == "Choice" && (string?)choice.Attribute("Requires") is string r) return r;
+        return "unknown";
     }
 
     private static bool AllUnderstood(XElement scope, string requires)
@@ -172,7 +186,7 @@ internal static class X
         string? s = A(e, name);
         if (s is null) return null;
         long? v = ParseEmu(s);
-        return v is long x ? Math.Clamp(x, -MaxCoordinate, MaxCoordinate) : null;
+        return v is long x ? ReadContext.StoredInRange(x, -MaxCoordinate, MaxCoordinate, "A coordinate (" + name + ")") : null;
     }
 
     public const long MaxCoordinate = 1L << 40;
@@ -214,13 +228,13 @@ internal static class Units
         try
         {
             decimal emu = Math.Round(d * per, MidpointRounding.AwayFromZero);
-            if (emu > X.MaxCoordinate) return X.MaxCoordinate;
-            if (emu < -X.MaxCoordinate) return -X.MaxCoordinate;
+            if (emu > X.MaxCoordinate) return ReadContext.StoredInRange(long.MaxValue, -X.MaxCoordinate, X.MaxCoordinate, "A length (" + s + ")");
+            if (emu < -X.MaxCoordinate) return ReadContext.StoredInRange(long.MinValue, -X.MaxCoordinate, X.MaxCoordinate, "A length (" + s + ")");
             return (long)emu;
         }
         catch (OverflowException)
         {
-            return d < 0 ? -X.MaxCoordinate : X.MaxCoordinate;
+            return ReadContext.StoredInRange(d < 0 ? long.MinValue : long.MaxValue, -X.MaxCoordinate, X.MaxCoordinate, "A length (" + s + ")");
         }
     }
 }

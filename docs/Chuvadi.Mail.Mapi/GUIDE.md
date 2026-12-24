@@ -21,7 +21,7 @@ Dispose the message when done; that also disposes every message opened from its 
 |---|---|
 | `MessageClass`, `Subject`, `SubjectPrefix`, `NormalizedSubject` | PidTagMessageClass, PidTagSubject, ... |
 | `From`, `SentRepresenting` (`MapiAddress`: `DisplayName`, `AddressType`, `EmailAddress`, `SmtpAddress`) | PidTagSender*, PidTagSentRepresenting* |
-| `DisplayTo`, `DisplayCc`, `DisplayBcc` | the stored display strings. `DisplayTo` and `DisplayCc` drop one trailing NUL if the value ends in one (most .msg writers store these two with their terminator); `DisplayBcc` is exact. The properties keep the stored value, flagged `TrailingNull` |
+| `DisplayTo`, `DisplayCc`, `DisplayBcc` | the stored display strings, exactly as stored. Most .msg writers store them with their terminating NUL; it is kept, and `Warnings` reports it (`TypedValueTrailingNul`) |
 | `Recipients` (`Type` To / Cc / Bcc / Originator / Unknown, `Address`, `Properties`) | the recipient table |
 | `SentTime`, `ReceivedTime`, `CreationTime`, `LastModificationTime` | PtypTime values as UTC `DateTimeOffset` |
 | `InternetMessageId`, `InReplyTo`, `TransportMessageHeaders` | as stored; the headers are the raw RFC 5322 block |
@@ -31,7 +31,7 @@ Dispose the message when done; that also disposes every message opened from its 
 | `Properties` | every stored property |
 | `TnefAttributes`, `TnefKey`, `HasTrailingData` | TNEF only: every attribute exactly as stored |
 
-**Exactly as stored.** Strings keep every character: double and trailing spaces, embedded NULs, even lone surrogates. Nothing is trimmed, normalised or corrected. The one exception is the typed `DisplayTo` and `DisplayCc`, which drop a single trailing NUL; their properties still hold the stored value. Times are converted exactly; Outlook's "no date" value (4501-01-01) is returned as it is, so show it as "none" yourself.
+**Exactly as stored.** Strings keep every character: double and trailing spaces, embedded NULs, even lone surrogates. Nothing is trimmed, normalised or corrected, and that includes a writer's trailing NUL: a typed text member that ends in one keeps it, and `Warnings` says so (`TypedValueTrailingNul`), so compare `MessageClass` and the like with that in mind. Only a terminator the format itself defines (TNEF's, and the extra byte of a .msg PtypString8 entry's size) is not part of a value. Times are converted exactly; Outlook's "no date" value (4501-01-01) is returned as it is, so show it as "none" yourself.
 
 **Where a TNEF stream has both** an old-style attribute (attSubject) and a property (PidTagSubject), the property wins for the typed member; the attribute stays readable in `TnefAttributes`. For old-style class names ([MS-OXTNEF] 2.3.3.4), `MessageClass` gives the newer name the spec requires ("IPM.Microsoft Mail.Note" reads as "IPM.Note"); the attribute keeps the stored text. TNEF's old-style dates carry no time zone and are read as UTC.
 
@@ -56,7 +56,7 @@ Dispose the message when done; that also disposes every message opened from its 
 |---|---|
 | `Kind` | `ByValue`, `EmbeddedMessage`, `OleStorage`, `ByReference`, `None`, `Unknown` |
 | `FileName`, `ShortFileName`, `DisplayName`, `Extension`, `MimeType`, `ContentId`, `ContentLocation` | as stored; the MIME type is never guessed |
-| `FileNameWarnings` | flags: `PathSeparator`, `DotDotSegment`, `Rooted`, `ControlCharacter`, `BidiControl`, `WindowsDeviceName`, `TrailingDotOrSpace`, `WindowsInvalidCharacter`, `LongAndShortNameDiffer`, `ExtensionDiffersFromMimeType`, `Empty` |
+| `FileNameWarnings` | flags: `PathSeparator`, `DotDotSegment`, `Rooted`, `ControlCharacter`, `BidiControl`, `WindowsDeviceName`, `TrailingDotOrSpace`, `WindowsInvalidCharacter`, `PaddedName` (8 or more blanks hiding the real extension), `DisplayNameDiffers` (the display name ends in another real extension, or has none while the file is one Windows runs or installs, such as .exe, .scr, .msi, .js or .lnk), `LongAndShortNameDiffer`, `ExtensionDiffersFromMimeType`, `Empty` |
 | `ReferencePath` | a by-reference attachment's stored path or URL; never opened |
 | `DeclaredSize`, `DataLength` | what the file declares, and the length really stored |
 | `ReadAllBytes(ct)`, `OpenRead(ct)`, `CopyTo(stream, ct)` | the data, exactly as stored |
@@ -83,6 +83,51 @@ Dispose the message when done; that also disposes every message opened from its 
 - **TNEF** ([MS-OXTNEF] 2.3.3.2): the outer MIME part's charset if you pass it as `MapiReaderOptions.TnefMimeCodePage` (a winmail.dat usually arrives as a MIME part with a charset), then attOemCodepage, then PidTagInternetCodepage, then `FallbackCodePage`.
 
 A zero-length string stream in a .msg file reads as an empty string.
+
+## Warnings: nothing is dropped silently
+
+Everything a file holds is either in the model or reported, and what the model has no slot for stays reachable.
+
+- **`MapiMessage.Warnings`** lists, for the message, its recipients and its attachments (a nested message has its own
+  list), what was found while opening:
+
+| Code | Meaning | Where the data is |
+|---|---|---|
+| `UnreferencedEntry` | .msg: a stream or storage no property entry names | `GetStorageEntries()` |
+| `CountMismatch` | .msg: the header's recipient or attachment count differs from the storages found | `StoredRecipientCount`, `StoredAttachmentCount`; the storages found are the message's |
+| `ObjectStorageProperty` | .msg: a PtypObject property that isn't an attachment's data | `MapiProperty.GetObjectStorageEntries()` |
+| `DuplicateProperty` | a property id appears more than once in one object; typed members use the first | `Properties` |
+| `TnefTrailingData` | bytes after the last complete TNEF attribute | `TrailingDataOffset` |
+| `NonZeroPadding` | TNEF padding isn't zero | the file |
+| `LegacyValueUnreadable` | an old-style TNEF date, attFrom, attPriority (outside 1 to 3, or shorter than 2 bytes) or an empty attMessageStatus can't be read, so its typed value is null | `TnefAttributes` |
+| `TypedValueOutOfRange` | a stored Importance, Sensitivity or NativeBody outside its enum (the member is null), or a recipient type or attachment method the spec doesn't define (the member is Unknown) | `Properties`; Detail gives the number |
+| `LegacyClassMapped` | `MessageClass` is the newer name for a stored old-style class name | `TnefAttributes` |
+| `LegacyAttributeNotMapped` | an old-style attOwner or attSentFor is present but `SentRepresenting` is null: [MS-OXTNEF] defines them as meeting attributes, so they aren't mapped to a typed member | `TnefAttributes` |
+| `TypedValueTrailingNul` | a typed text member ends in U+0000, kept exactly as stored (most .msg writers store DisplayTo with its terminator); Detail names the member | the member itself |
+
+- **`NonZeroReservedCount`** (.msg; null for TNEF) counts the places, headers and property entries, whose reserved
+  bytes aren't zero. [MS-OXMSG] 2.4 says a reader ignores them, and most real writers fill them, so this is a count,
+  not a warning.
+
+- **The RTF conversions** report through their `out` overloads: `GetRtfBody(out w)`, `GetHtmlFromRtf(out w)` and
+  `GetTextFromRtf(out w)`. They report:
+  - bytes after the compressed RTF (`CompressedRtfTrailingBytes`);
+  - pictures, objects and `\bin` data outside `\htmlrtf` (`PictureOmitted`, `ObjectOmitted`, `BinaryOmitted`);
+  - field instructions, with their exact text, such as a hyperlink's target (`FieldInstructionOmitted`);
+  - annotations, headers, footers and similar (`TextDestinationOmitted`, by name); also an ignorable `\*`
+    destination the reader doesn't know when it holds text, such as `\*\ud`, the Unicode copy of `\upr` text (RTF
+    says a reader skips such a destination; the ANSI copy before it is in the output);
+  - page and table breaks (`StructureOmitted`);
+  - `\chdate`, `\chtime`, `\chpgn`, `\sectnum` and the like, which stand for a value worked out when a document is
+    shown and store none (`DynamicValueOmitted`, by name with counts);
+  - skipped `\*\mhtmltag` groups (`MhtmlTagSkipped`);
+  - bytes or lone surrogates that became U+FFFD (`InvalidBytesReplaced`, `LoneSurrogateReplaced`);
+  - text in a font whose `\fcharset` names no code page (`RtfCharsetWithoutCodePage`);
+  - a truncated or over-long RTF (`RtfTruncated`, `RtfTrailingBytes`).
+
+  Under `\htmlrtf` nothing is reported: that content is RTF-only formatting by [MS-OXRTFEX] 2.2.3.2.
+- **Warnings never throw and never change a value.** `Code` is for programs; `Detail` is plain text with counts and
+  names; `Path` and `Offset` say where.
 
 ## Limits
 
