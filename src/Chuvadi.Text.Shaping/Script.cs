@@ -13,7 +13,7 @@ public readonly record struct Script(Tag Iso15924)
     /// Gets the value that asks the shaper to take the script from the text: the Unicode Script property of the first
     /// character of the run that is not Common, Inherited or Unknown, or <see cref="Latin"/> when the run has none.
     /// It is <c>default(Script)</c> and the default of <see cref="ShapeOptions.Script"/>. A run that mixes scripts
-    /// is shaped as its first script; split such text into runs first.
+    /// is split into script runs with <see cref="ScriptItemizer"/> (UAX #24), each shaped with its own script.
     /// </summary>
     public static Script Detect { get; } = default;
 

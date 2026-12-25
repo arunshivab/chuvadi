@@ -35,6 +35,7 @@ internal static class IndicShaper
     [ThreadStatic]
     private static bool[]? _wordStart;
 
+
     // TRACE R-TS-0052
     internal static void Shape(ShapingFont font, ReadOnlySpan<char> text, int start, int length, ShapeOptions options, GlyphBuffer output)
     {
@@ -61,24 +62,44 @@ internal static class IndicShaper
         // TRACE R-TS-0076
         // A ZWJ stops the 'mark' feature's attachments, outside Devanagari (statement 7 K2).
         applier.ZwjStopsMarkLookups = plan.ZwjStopsMarkLookups;
+        applier.ZwnjContextLookups = plan.ZwnjContextLookups;
+
+        // TRACE R-TS-0103
+        // TRACE R-TS-0137
+        // TRACE R-TS-0138
+        // Marks keep their advances in the Indic engine, for the font's own positioning ('dist') to adjust, but only
+        // when the font's GSUB declares the script (by its new or old tag; GPOS doesn't count); otherwise they end at 0
+        // as in the default engine (statement 15 row 10, Bench's S18; statement 19).
+        applier.ZeroMarkAdvances = !indic.FontDeclaresScript;
         if (f.Gsub is LayoutTable gsub)
         {
             LookupDigest digest = font.GsubDigest!;
+
+            // TRACE R-TS-0125
+            // The first stage (rvrn, ccmp, locl) also matches inside one syllable, but its ligatures look past a ZWJ
+            // (statement 12 Q5 feature table, controls 5, 6).
+            applier.WithinSyllable = true;
             Apply(applier, gsub, indic.FirstStage, digest);
+            applier.LigatureStopsAtZwj = true;
 
             // TRACE R-TS-0073
             // The basic and presentation forms apply to the syllable (MS-* "Shape glyph sequences": "to the cluster or a
             // relevant portion of the cluster", "to the entire cluster"): no lookup reaches into the syllable before or
             // after (statement 6 J3, J4 3, 4).
             applier.WithinSyllable = true;
-            foreach (PlannedLookup[] stage in indic.BasicStages)
+            for (int k = 0; k < indic.BasicStages.Length; k++)
             {
-                Apply(applier, gsub, stage, digest);
+                Apply(applier, gsub, indic.BasicStages[k], digest);
+                if (k == indic.Script.PrefStage)
+                {
+                    KeepPrefGlyphs(f, indic.Script, run);
+                }
             }
 
             FinalReordering(indic, run, syllables);
             Apply(applier, gsub, indic.Presentation, digest);
             applier.WithinSyllable = false;
+            applier.LigatureStopsAtZwj = false;
             Apply(applier, gsub, indic.Discretionary, digest);
         }
 
@@ -108,7 +129,10 @@ internal static class IndicShaper
             run[i + 1] = run[i];
             Set(ref run[i], a);
             Set(ref run[i + 1], b);
-            i++;
+
+            // TRACE R-TS-0088
+            // Look at the first part again: Kannada U+0CCB is U+0CCA + U+0CD5, and U+0CCA splits in turn.
+            i--;
         }
 
         void Set(ref GlyphInfo g, int cp)
@@ -154,6 +178,25 @@ internal static class IndicShaper
             c = run[q].IndicClass;
         }
 
+        // TRACE R-TS-0083
+        // TRACE R-TS-0110
+        // A dot reph is the reph of the consonant, independent vowel or placeholder after it, as Ra + Halant is; with
+        // none of these after it, it stands on a dotted circle.
+        if (c == IndicClass.Repha)
+        {
+            if (p + 1 < n && (IsConsonant(run[p + 1].IndicClass) || run[p + 1].IndicClass == IndicClass.Vowel
+                || run[p + 1].IndicClass == IndicClass.Placeholder || run[p + 1].IndicClass == IndicClass.DottedCircle))
+            {
+                q = p + 1;
+                c = run[q].IndicClass;
+            }
+            else
+            {
+                kind = KindBroken;
+                return Tail(run, p + 1, afterBase: true);
+            }
+        }
+
         if (IsConsonant(c))
         {
             kind = KindConsonant;
@@ -185,9 +228,28 @@ internal static class IndicShaper
                 r++;
             }
 
-            if (r + 1 < n && run[r].IndicClass == IndicClass.Halant && IsConsonant(run[r + 1].IndicClass))
+            // TRACE R-TS-0096
+            // An avagraha takes no halant + consonant: they go on a dotted circle (statement 10 P3-A7 control 7).
+            bool avagraha = c == IndicClass.Avagraha
+                && Unicode.UnicodeData.GetIndicSyllabicCategory(vowel) != Unicode.IndicSyllabicCategory.Bindu;
+            if (avagraha && q < n && run[q].IndicClass == IndicClass.Halant)
+            {
+                return q;
+            }
+
+            if (!avagraha && r + 1 < n && run[r].IndicClass == IndicClass.Halant && IsConsonant(run[r + 1].IndicClass))
             {
                 q = r + 2;
+
+                // TRACE R-TS-0093
+                // A placeholder or a typed circle takes each further halant + consonant with such a form, as the
+                // inserted circle does (statement 10 P3-A5 control 4).
+                // TRACE R-TS-0115
+                // So does a Bindu letter (statement 14 P3-A10 control 5).
+                if (c == IndicClass.Placeholder || c == IndicClass.DottedCircle || c == IndicClass.Avagraha)
+                {
+                    q = FurtherSubjoined(indic, run, q, script);
+                }
             }
             else if (q + 1 < n && run[q].IndicClass == IndicClass.Zwj && IsConsonant(run[q + 1].IndicClass))
             {
@@ -197,7 +259,10 @@ internal static class IndicShaper
             // TRACE R-TS-0066
             // An avagraha takes no vowel sign but U+0B55 (statement 5 S5-1 1 to 7, 10 to 12); U+09FC takes them all
             // (S5-1 8, 9).
-            return Tail(run, q, afterBase: true, vowelSigns: c != IndicClass.Avagraha || vowel == 0x09FC);
+            // TRACE R-TS-0091
+            // A Bindu that is a letter (U+09FC, U+0C80, U+0D04) takes them all.
+            return Tail(run, q, afterBase: true, vowelSigns: c != IndicClass.Avagraha
+                || Unicode.UnicodeData.GetIndicSyllabicCategory(vowel) == Unicode.IndicSyllabicCategory.Bindu);
         }
 
         // Broken syllable: leading joiners, then marks with no base (R-TS-0055).
@@ -214,29 +279,21 @@ internal static class IndicShaper
             // TRACE R-TS-0077
             // A halant on the circle takes the consonant after it into the circle's syllable when that consonant
             // takes the form it would after a real consonant: a below-base form, or a post-base form with no further
-            // halant + consonant after it; one only (statement 7 K1). Bengali Yya never (R-TS-0063).
+            // halant + consonant after it (statement 7 K1; each such one, R-TS-0093). Bengali Yya never (R-TS-0063).
             int r = s;
             while (r < n && run[r].IndicClass == IndicClass.Nukta)
             {
                 r++;
             }
 
-            if (r + 1 < n && run[r].IndicClass == IndicClass.Halant && IsConsonant(run[r + 1].IndicClass)
-                && !StartsOwnSyllable(run, r + 1, script))
+            // TRACE R-TS-0093
+            // Each further halant + consonant that takes such a form joins too, as after a real consonant (statement
+            // 10 P3-A5: Kannada and Telugu take two or three; statement 7 K1's second consonants have none).
+            int taken = FurtherSubjoined(indic, run, r, script);
+            taken = taken > r ? taken : -1;
+            if (taken >= 0)
             {
-                int consonant = r + 1;
-                ConsonantForms forms = indic.FormsOf(run[consonant].CodePoint);
-                int after = consonant + 1;
-                while (after < n && run[after].IndicClass == IndicClass.Nukta)
-                {
-                    after++;
-                }
-
-                bool chainFollows = after + 1 < n && run[after].IndicClass == IndicClass.Halant && IsConsonant(run[after + 1].IndicClass);
-                if ((forms & ConsonantForms.BelowBase) != 0 || ((forms & ConsonantForms.PostBase) != 0 && !chainFollows))
-                {
-                    return Tail(run, after, afterBase: true);
-                }
+                return Tail(run, taken, afterBase: true);
             }
 
             return Tail(run, s, afterBase: false);
@@ -310,6 +367,39 @@ internal static class IndicShaper
     private static bool IsYya(GlyphRun run, int q) => run[q].CodePoint == 0x09DF
         || (run[q].CodePoint == 0x09AF && q + 1 < run.Count && run[q + 1].IndicClass == IndicClass.Nukta);
 
+    // TRACE R-TS-0093
+    /// <summary>
+    /// From <paramref name="r"/>, takes each halant + consonant whose consonant has a below-base form, or a post-base
+    /// form with no further halant + consonant after it; returns where they end.
+    /// </summary>
+    private static int FurtherSubjoined(IndicPlan indic, GlyphRun run, int r, IndicScript script)
+    {
+        int n = run.Count;
+        while (r + 1 < n && run[r].IndicClass == IndicClass.Halant && IsConsonant(run[r + 1].IndicClass)
+            && !StartsOwnSyllable(run, r + 1, script))
+        {
+            ConsonantForms forms = indic.FormsOf(run[r + 1].CodePoint);
+            int after = r + 2;
+            while (after < n && run[after].IndicClass == IndicClass.Nukta)
+            {
+                after++;
+            }
+
+            bool chainFollows = after + 1 < n && run[after].IndicClass == IndicClass.Halant && IsConsonant(run[after + 1].IndicClass);
+            // TRACE R-TS-0116
+            // A pre-base form (the Malayalam pre-base Ra) joins too (statement 14 P3-A15 3).
+            if ((forms & (ConsonantForms.BelowBase | ConsonantForms.PreBase)) == 0
+                && ((forms & ConsonantForms.PostBase) == 0 || chainFollows))
+            {
+                break;
+            }
+
+            r = after;
+        }
+
+        return r;
+    }
+
     /// <summary>
     /// The tail after the base, in the spec's order: either a halant with an optional joiner, or matras with an optional
     /// nukta and one halant; then syllable modifiers; then vedic signs. Matras and vedic signs may repeat (statement Q2 9,
@@ -322,11 +412,19 @@ internal static class IndicShaper
         int n = run.Count;
         int first = p;
         bool modifiersSeen = false;
-        if (afterBase && p + 1 < n && IsJoiner(run[p].IndicClass)
-            && (run[p + 1].IndicClass == IndicClass.Matra || run[p + 1].IndicClass == IndicClass.SyllableModifier
-                || run[p + 1].IndicClass == IndicClass.Halant))
+        // TRACE R-TS-0107
+        // More than one joiner may stand there (statement 11 Q1 4: two ZWNJs before a vowel sign).
+        int joiners = p;
+        while (afterBase && joiners < n && IsJoiner(run[joiners].IndicClass))
         {
-            p++;
+            joiners++;
+        }
+
+        if (joiners > p && joiners < n
+            && (run[joiners].IndicClass == IndicClass.Matra || run[joiners].IndicClass == IndicClass.SyllableModifier
+                || run[joiners].IndicClass == IndicClass.Halant))
+        {
+            p = joiners;
         }
         else if (afterBase && p + 1 < n && run[p].IndicClass == IndicClass.Zwnj && IsMarkClass(run[p + 1].IndicClass))
         {
@@ -402,12 +500,41 @@ internal static class IndicShaper
             {
                 modifiersSeen = true;
             }
+
+            // TRACE R-TS-0129
+            // After a vowel sign, a ZWNJ before the modifiers stays in the syllable, and the modifiers with it
+            // (statement 13 Q7 controls 9, 10: no circle).
+            // TRACE R-TS-0134
+            // A ZWJ does the same, and one joiner before a second stays too; the second starts a broken syllable
+            // (statement 16 Q9 1 to 5, controls 7, 8, 10).
+            // TRACE R-TS-0139
+            // In a broken syllable that starts with a vowel sign, a joiner before a modifier stays too: one circle
+            // (statement 17 P3-A18 control 5).
+            if (matras && p + 1 < n && IsJoiner(run[p].IndicClass)
+                && (afterBase ? run[p + 1].IndicClass == IndicClass.SyllableModifier || IsJoiner(run[p + 1].IndicClass)
+                    : run[p + 1].IndicClass == IndicClass.SyllableModifier && first < n && run[first].IndicClass == IndicClass.Matra))
+            {
+                p++;
+            }
         }
 
         bool modifiers = modifiersSeen;
+        int taken = 0;
         while (p < n && run[p].IndicClass == IndicClass.SyllableModifier)
         {
+            // TRACE R-TS-0098
+            // TRACE R-TS-0128
+            // A Kannada syllable takes at most two of the modifiers (anusvara, visarga, candrabindu, U+0CF3), in any
+            // order; the third starts a broken syllable (statement 13 Q6 1 to 5, controls 1 to 12).
+            // TRACE R-TS-0135
+            // So does every Indic script (statement 16 Q8 1 to 11, controls 1 to 12).
+            if (taken == 2)
+            {
+                break;
+            }
+
             modifiers = true;
+            taken++;
             p++;
         }
 
@@ -430,8 +557,11 @@ internal static class IndicShaper
         }
 
         // Gurmukhi: adak bindi or bindi may follow the udaat (statement 4 H6 5).
-        while (p < n && p > first && IsGurmukhiNasal(run[p].CodePoint) && run[p - 1].CodePoint is 0x0A51 or 0x0A01 or 0x0A02)
+        while (p < n && p > first && IsGurmukhiNasal(run[p].CodePoint) && run[p - 1].CodePoint is 0x0A51 or 0x0A01 or 0x0A02 && taken < 2)
         {
+            // TRACE R-TS-0135
+            // These count towards the two modifiers too (statement 16 Q8 6: a third bindi takes a circle).
+            taken++;
             p++;
         }
 
@@ -472,9 +602,11 @@ internal static class IndicShaper
             if (kind == KindBroken && circle != 0)
             {
                 // One dotted circle as the base of the broken syllable, at its start (Q2 8, 18; statement 4 H3 9 to 11).
-                int at = p;
+                // TRACE R-TS-0083
+                // A dot reph's circle goes after it: the dot reph is that circle's reph.
+                int at = run[p].IndicClass == IndicClass.Repha ? p + 1 : p;
                 run.Insert(at, 1);
-                GlyphInfo g = run[at + 1];
+                GlyphInfo g = run[at == p ? p + 1 : p];
                 g.CodePoint = 0x25CC;
                 g.Glyph = circle;
                 g.Class = gdef is null ? (byte)0 : (byte)gdef.GetGlyphClass(circle);
@@ -566,6 +698,35 @@ internal static class IndicShaper
             }
         }
 
+        // TRACE R-TS-0092
+        // Ra + Halant + ZWJ is the reph when the font's 'rphf' makes one glyph of the three (statement 10 P3-A4 1 to 3).
+        bool raHalantZwj = e - s > 3 && run[s].IndicClass == IndicClass.Ra && run[s + 1].IndicClass == IndicClass.Halant
+            && run[s + 2].IndicClass == IndicClass.Zwj;
+        if (!reph && raHalantZwj && (indic.FormsOf(run[s].CodePoint) & ConsonantForms.RephWithZwj) != 0)
+        {
+            for (int i = s + 3; i < e; i++)
+            {
+                byte c = run[i].IndicClass;
+                if (IsConsonant(c) || c == IndicClass.Vowel || c == IndicClass.Placeholder || c == IndicClass.DottedCircle)
+                {
+                    reph = true;
+                    rephEnd = s + 3;
+                    break;
+                }
+            }
+        }
+
+        // TRACE R-TS-0092
+        // Otherwise, where the ZWJ only stops the reph, the consonant after it is no base for that reason.
+        int keepFormsAt = !reph && raHalantZwj && script.ZwjAfterRaOnlyStopsReph ? s + 3 : -1;
+
+        // TRACE R-TS-0083
+        if (run[s].IndicClass == IndicClass.Repha)
+        {
+            reph = true;
+            rephEnd = s + 1;
+        }
+
         if (kind == KindConsonant)
         {
             // From the end backwards: skip consonants with below-base or post-base forms (post-base forms only after
@@ -588,7 +749,7 @@ internal static class IndicShaper
                     continue;
                 }
 
-                if (i == firstConsonant || AfterHalantZwj(run, i, rephEnd))
+                if (i == firstConsonant || (i != keepFormsAt && AfterHalantZwj(run, i, rephEnd)))
                 {
                     // TRACE R-TS-0065
                     // A consonant after halant + ZWJ takes no subjoined form, so it is the base (statement 4 H1 6, 9 to
@@ -598,6 +759,14 @@ internal static class IndicShaper
                 }
 
                 ConsonantForms forms = indic.FormsOf(run[i].CodePoint);
+
+                // TRACE R-TS-0080
+                // A pre-base reordering Ra is no candidate for the base (MS-MLYM "Find base consonant").
+                if ((forms & ConsonantForms.PreBase) != 0 && PrecededByHalant(run, i, rephEnd))
+                {
+                    continue;
+                }
+
                 if ((forms & ConsonantForms.BelowBase) != 0 && PrecededByHalant(run, i, rephEnd))
                 {
                     seenBelow = true;
@@ -666,7 +835,8 @@ internal static class IndicShaper
             else if (IsConsonant(c))
             {
                 ConsonantForms forms = indic.FormsOf(g.CodePoint);
-                pos = (forms & ConsonantForms.BelowBase) != 0 ? IndicPosition.BelowBaseConsonant
+                pos = (forms & ConsonantForms.PreBase) != 0 && PrecededByHalant(run, i, baseIndex + 1) ? IndicPosition.PreBaseReorderingRa
+                    : (forms & ConsonantForms.BelowBase) != 0 ? IndicPosition.BelowBaseConsonant
                     : (forms & ConsonantForms.PostBase) != 0 ? IndicPosition.PostBaseConsonant
                     : IndicPosition.BelowBaseConsonant;
 
@@ -713,7 +883,11 @@ internal static class IndicShaper
             }
             else if (c == IndicClass.Vedic || c == IndicClass.Anudatta)
             {
-                pos = IndicPosition.End;
+                // TRACE R-TS-0114
+                // The Gurmukhi udaat goes after the below-base forms and before the post-base Ya (statement 7 K3
+                // control 6, controls 15, 16), but not ahead of a sign typed before it (the yakash: corpus words).
+                pos = g.CodePoint != 0x0A51 ? IndicPosition.End
+                    : IsMarkClass(run[i - 1].IndicClass) && last > IndicPosition.BeforePost ? last : IndicPosition.BeforePost;
                 lastVedic = pos;
             }
             else if (c == IndicClass.Zwnj && i > baseIndex && run[i - 1].IndicClass == IndicClass.SyllableModifier)
@@ -731,6 +905,13 @@ internal static class IndicShaper
             last = pos;
         }
 
+        // TRACE R-TS-0092
+        // The ZWJ that stopped the reph stays with Ra.
+        if (keepFormsAt >= 0)
+        {
+            run[s + 2].IndicPosition = run[s].IndicPosition;
+        }
+
         // Masks for the positional features (R-TS-0051).
         for (int i = s; i < e; i++)
         {
@@ -745,6 +926,7 @@ internal static class IndicShaper
                     break;
                 case IndicPosition.BelowBaseConsonant:
                 case IndicPosition.PostBaseConsonant:
+                case IndicPosition.PreBaseReorderingRa:
                 case IndicPosition.AboveBaseConsonant:
                     g.Mask |= IndicPlan.PostBit;
                     break;
@@ -755,6 +937,11 @@ internal static class IndicShaper
         // A ZWJ between a halant and a consonant: no ligature looks past it (statement 4 H1 6, 10, 11).
         for (int i = s + 1; i + 1 < e; i++)
         {
+            if (i + 1 == keepFormsAt)
+            {
+                continue; // TRACE R-TS-0092
+            }
+
             if (run[i].IndicClass == IndicClass.Zwj && run[i - 1].IndicClass == IndicClass.Halant && IsConsonant(run[i + 1].IndicClass))
             {
                 run[i].Mask |= IndicPlan.HalantZwjBit;
@@ -787,9 +974,25 @@ internal static class IndicShaper
 
         if (h + 1 < e && run[h].IndicClass == IndicClass.Halant && run[h + 1].IndicClass == IndicClass.Zwj)
         {
-            for (int k = baseIndex; k <= h + 1; k++)
+            if (baseIndex == s && h == s + 1 && run[s].IndicClass == IndicClass.Ra && script.ZwjAfterRaOnlyStopsReph)
             {
-                run[k].Mask |= IndicPlan.HalfBit;
+                // TRACE R-TS-0092
+                // Ra + Halant + ZWJ with nothing after it: no half form there; the font's reph of the three where it
+                // has one (statement 10 P3-A4 controls 3, 13).
+                if ((indic.FormsOf(run[s].CodePoint) & ConsonantForms.RephWithZwj) != 0)
+                {
+                    for (int k = s; k <= s + 2; k++)
+                    {
+                        run[k].Mask |= IndicPlan.RphfBit;
+                    }
+                }
+            }
+            else
+            {
+                for (int k = baseIndex; k <= h + 1; k++)
+                {
+                    run[k].Mask |= IndicPlan.HalfBit;
+                }
             }
         }
 
@@ -833,6 +1036,22 @@ internal static class IndicShaper
             }
         }
 
+        // TRACE R-TS-0094
+        // Telugu: a length mark goes in front of a nukta just before it (statement 10 P3-A6).
+        if (indic.Script.LengthMarksBeforeNukta)
+        {
+            for (int i = s + 1; i < e; i++)
+            {
+                if (run[i].CodePoint is 0x0C55 or 0x0C56)
+                {
+                    for (int j = i; j > s && run[j - 1].IndicClass == IndicClass.Nukta; j--)
+                    {
+                        (run[j - 1], run[j]) = (run[j], run[j - 1]);
+                    }
+                }
+            }
+        }
+
         if (!indic.OldModel)
         {
             return;
@@ -842,20 +1061,28 @@ internal static class IndicShaper
         // Old model: the halant of a consonant with a below-base form goes after it, where the old features look for
         // Consonant + Halant (MS-DEVA note; statement 4 F1 3, 6: the second Ra becomes the rakaar under the consonant
         // before it). A consonant placed below the base only because it has no form keeps its halant in front.
+        // TRACE R-TS-0082
+        // The same for a post-base consonant with a post-base form (old Malayalam 'pstf': Ya, Ra, Va + Virama).
         for (int i = s + 1; i < e; i++)
         {
-            if (run[i].IndicPosition == IndicPosition.BelowBaseConsonant && IsConsonant(run[i].IndicClass)
-                && (indic.FormsOf(run[i].CodePoint) & ConsonantForms.BelowBase) != 0
-                && run[i - 1].IndicClass == IndicClass.Halant && run[i - 1].IndicPosition == IndicPosition.BelowBaseConsonant)
+            if (IsConsonant(run[i].IndicClass)
+                && ((run[i].IndicPosition == IndicPosition.BelowBaseConsonant && (indic.FormsOf(run[i].CodePoint) & ConsonantForms.BelowBase) != 0)
+                    || (run[i].IndicPosition == IndicPosition.PostBaseConsonant && (indic.FormsOf(run[i].CodePoint) & ConsonantForms.PostBase) != 0))
+                && run[i - 1].IndicClass == IndicClass.Halant && run[i - 1].IndicPosition == run[i].IndicPosition)
             {
                 (run[i - 1], run[i]) = (run[i], run[i - 1]);
             }
         }
     }
 
+    // TRACE R-TS-0047
+    // TRACE R-TS-0097
+    // TRACE R-TS-0130
     /// <summary>
     /// Merges the clusters of every stretch a glyph moved across: a glyph that ends up before glyphs that came before it
     /// in the text takes them into one cluster with it, from its new place to the last of them (statement Q1 8, 9).
+    /// A ZWNJ in the stretch takes the merged cluster on its own: the glyphs that share its cluster (the mark after it,
+    /// R-TS-0047) keep theirs (statement 10 P3-A8 1, 2, control 6; statement 13 Q7 1 to 4, controls 9, 10).
     /// </summary>
     private static void MergeMoved(GlyphRun run, int s, int e)
     {
@@ -870,25 +1097,52 @@ internal static class IndicShaper
                 }
             }
 
-            if (last > i)
+            if (last <= i)
             {
-                MergeClusters(run, i, last);
+                continue;
+            }
+
+            int first = -1;
+            for (int k = i; k <= last; k++)
+            {
+                if (run[k].IndicClass == IndicClass.Zwnj)
+                {
+                    continue;
+                }
+
+                if (first < 0)
+                {
+                    first = k;
+                }
+                else
+                {
+                    run.UnionClusters(run[first].Cluster, run[k].Cluster);
+                }
+            }
+
+            for (int k = i; k <= last; k++)
+            {
+                if (run[k].IndicClass != IndicClass.Zwnj)
+                {
+                    continue;
+                }
+
+                if (first < 0)
+                {
+                    first = k;
+                }
+                else if (run.FindCluster(run[k].Cluster) > run.FindCluster(run[first].Cluster))
+                {
+                    run[k].Cluster = run.FindCluster(run[first].Cluster);
+                }
+                else
+                {
+                    run.UnionClusters(run[first].Cluster, run[k].Cluster);
+                }
             }
         }
     }
 
-    // TRACE R-TS-0047
-    /// <summary>
-    /// Gives the glyphs from <paramref name="from"/> to <paramref name="to"/> the smallest cluster among them, together
-    /// with the neighbours that share the clusters at either end.
-    /// </summary>
-    internal static void MergeClusters(GlyphRun run, int from, int to)
-    {
-        for (int k = from + 1; k <= to; k++)
-        {
-            run.UnionClusters(run[from].Cluster, run[k].Cluster);
-        }
-    }
 
     // TRACE R-TS-0053
     // TRACE R-TS-0057
@@ -909,6 +1163,10 @@ internal static class IndicShaper
             {
                 ReorderSyllable(indic, run, s, e, hasReph[id]);
                 MergeMoved(run, s, e);
+                if (indic.OldModel)
+                {
+                    MergeOldModelMatra(run, s, e);
+                }
                 if (_wordStart![id])
                 {
                     // init (Bengali): the initial forms of the pre-base vowel signs, at the start of a word (MS-BENG 'init').
@@ -917,6 +1175,86 @@ internal static class IndicShaper
             }
 
             s = e;
+        }
+    }
+
+    // TRACE R-TS-0117
+    /// <summary>
+    /// Reverses the order of the pre-base matra glyphs in [from, from + count), each keeping the joiners that follow it.
+    /// </summary>
+    private static void ReverseMatraUnits(GlyphRun run, int from, int count)
+    {
+        GlyphInfo[] scratch = Scratch(count);
+        Array.Copy(run.Items, from, scratch, 0, count);
+        int to = from;
+        int unitEnd = count;
+        for (int k = count - 1; k >= 0; k--)
+        {
+            if (k == 0 || !IsJoiner(scratch[k].IndicClass))
+            {
+                int length = unitEnd - k;
+                Array.Copy(scratch, k, run.Items, to, length);
+                to += length;
+                unitEnd = k;
+            }
+        }
+    }
+
+    // TRACE R-TS-0118
+    /// <summary>
+    /// The old model (mlym): a syllable with a pre-base matra in front of its base takes everything from that matra to
+    /// the syllable's end into one cluster, a ZWNJ and the mark after it included (statement 17 P3-A16 4, 5; P3-A17 5;
+    /// P3-A18 3, all mlym).
+    /// </summary>
+    private static void MergeOldModelMatra(GlyphRun run, int s, int e)
+    {
+        int from = -1;
+        for (int i = s; i < e && run[i].IndicPosition != IndicPosition.Base; i++)
+        {
+            if (run[i].IndicPosition == IndicPosition.PreBaseMatra && run[i].IndicClass == IndicClass.Matra)
+            {
+                from = i;
+                break;
+            }
+        }
+
+        if (from < 0)
+        {
+            return;
+        }
+
+        int smallest = int.MaxValue;
+        for (int i = from; i < e; i++)
+        {
+            smallest = Math.Min(smallest, run.FindCluster(run[i].Cluster));
+        }
+
+        for (int i = from; i < e; i++)
+        {
+            run.UnionClusters(smallest, run[i].Cluster);
+        }
+    }
+
+    // TRACE R-TS-0080
+    /// <summary>
+    /// After 'pref': a glyph at the pre-base reordering position that is still the nominal glyph of the halant or of Ra
+    /// was not made by 'pref' (a lookup may give back its input), so it takes the post-base position and final
+    /// reordering leaves it alone (MS-MLYM: "Only reorder a glyph produced by substitution during application of the
+    /// 'pref' feature").
+    /// </summary>
+    private static void KeepPrefGlyphs(OpenTypeFont font, IndicScript script, GlyphRun run)
+    {
+        CharacterMap cmap = font.CharacterMap;
+        int halant = cmap.GetGlyph(IndicPlan.HalantOf(script));
+        int ra = cmap.GetGlyph(script.RaCodePoint);
+        int ra2 = script.Ra2CodePoint < 0 ? -1 : cmap.GetGlyph(script.Ra2CodePoint);
+        for (int i = 0; i < run.Count; i++)
+        {
+            ref GlyphInfo g = ref run[i];
+            if (g.IndicPosition == IndicPosition.PreBaseReorderingRa && (g.Glyph == halant || g.Glyph == ra || g.Glyph == ra2))
+            {
+                g.IndicPosition = IndicPosition.PostBaseConsonant;
+            }
         }
     }
 
@@ -958,7 +1296,7 @@ internal static class IndicShaper
             }
 
             int target = -1;
-            for (int i = baseIndex - 1; i > matraEnd; i--)
+            for (int i = baseIndex - 1; i > matraEnd && !indic.Script.MatraBeforeMain; i--)
             {
                 // TRACE R-TS-0071
                 if (run[i].IndicClass == IndicClass.Halant && !run[i].Ligated
@@ -974,6 +1312,13 @@ internal static class IndicShaper
                 }
             }
 
+            if (indic.Script.MatraBeforeMain)
+            {
+                // TRACE R-TS-0084
+                // TRACE R-TS-0111
+                target = baseIndex - 1;
+            }
+
             if (target > matraEnd)
             {
                 // Move [matra, matraEnd] to just after target.
@@ -983,10 +1328,60 @@ internal static class IndicShaper
                 Array.Copy(run.Items, matraEnd + 1, run.Items, matra, target - matraEnd);
                 Array.Copy(scratch, 0, run.Items, target - count + 1, count);
             }
+
+            if (indic.Script.MatraBeforeMain)
+            {
+                // TRACE R-TS-0084
+                // Each pre-base matra glyph in turn goes immediately before the main consonant (MS-MLYM "Reorder
+                // matras": "the glyph can be moved"), so two of them end up in reverse order.
+                int count = matraEnd - matra + 1;
+                // TRACE R-TS-0117
+                // A joiner after a pre-base matra glyph stays right after it (statement 17 P3-A16 4, 8, P3-A17 5, 6;
+                // P3-A19 4): the matra glyphs swap, each with the joiners that follow it.
+                ReverseMatraUnits(run, baseIndex - count, count);
+            }
+        }
+
+        // TRACE R-TS-0080
+        // The glyph 'pref' made: to the pre-base matra's target, after any pre-base matra there; with no target, just
+        // before the main consonant (MS-MLYM "Reorder pre-base reordering consonants").
+        for (int i = baseIndex + 1; i < e; i++)
+        {
+            if (run[i].IndicPosition != IndicPosition.PreBaseReorderingRa)
+            {
+                continue;
+            }
+
+            int at = baseIndex;
+            for (int k = baseIndex - 1; k >= s; k--)
+            {
+                if (run[k].IndicClass == IndicClass.Halant && !run[k].Ligated
+                    && !(k + 1 < baseIndex && (run[k + 1].Mask & IndicPlan.HalantZwjBit) != 0))
+                {
+                    at = k + 1;
+                    if (at < baseIndex && IsJoiner(run[at].IndicClass))
+                    {
+                        at++;
+                    }
+
+                    while (at < baseIndex && run[at].IndicPosition == IndicPosition.PreBaseMatra)
+                    {
+                        at++;
+                    }
+
+                    break;
+                }
+            }
+
+            GlyphInfo pref = run[i];
+            Array.Copy(run.Items, at, run.Items, at + 1, i - at);
+            run[at] = pref;
+            baseIndex++;
+            break;
         }
 
         // Reph.
-        if (!reph || run[s].IndicPosition != IndicPosition.Start || !run[s].Ligated)
+        if (!reph || run[s].IndicPosition != IndicPosition.Start || !(run[s].Ligated || run[s].IndicClass == IndicClass.Repha))
         {
             return;
         }

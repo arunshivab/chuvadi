@@ -18,7 +18,7 @@
     <AssemblyName>Chuvadi.OpenType</AssemblyName>
     <RootNamespace>Chuvadi.OpenType</RootNamespace>
     <PackageId>Chuvadi.OpenType</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Description>Reads OpenType and TrueType fonts: table directory, collections, cmap, metrics, face metrics, glyph bounds and naming, and read-only views of GDEF, GSUB and GPOS; decodes WOFF and WOFF2. Pure .NET, no dependencies.</Description>
     <IsPackable>true</IsPackable>
 

@@ -61,6 +61,75 @@ internal static partial class UnicodeData
         return ScriptCodes[ScriptStage3[(block << BlockShift) + (codePoint & BlockMask)]];
     }
 
+    /// <summary>Gets the index into <see cref="ScriptCodes"/> of the code point's Script property (0 = "Zzzz").</summary>
+    internal static int GetScriptIndex(int codePoint)
+    {
+        if ((uint)codePoint > 0x10FFFF)
+        {
+            return 0;
+        }
+
+        int mid = ScriptStage1[codePoint >> TopShift];
+        int block = ScriptStage2[(mid * MidSize) + ((codePoint >> BlockShift) & (MidSize - 1))];
+        return ScriptStage3[(block << BlockShift) + (codePoint & BlockMask)];
+    }
+
+    // TRACE R-TS-0101
+    /// <summary>
+    /// Whether the code point's Script_Extensions holds a script (by <see cref="ScriptCodes"/> index). A code point not
+    /// listed in ScriptExtensions.txt has its Script property as its only extension.
+    /// </summary>
+    internal static bool ScriptExtensionsContain(int codePoint, int scriptIndex)
+    {
+        int lo = 0;
+        int hi = ScriptExtensionStarts.Length - 1;
+        while (lo <= hi)
+        {
+            int mid = (lo + hi) >> 1;
+            if (codePoint < ScriptExtensionStarts[mid])
+            {
+                hi = mid - 1;
+            }
+            else if (codePoint > ScriptExtensionEnds[mid])
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                ReadOnlySpan<byte> sets = ScriptExtensionSets;
+                for (int k = ScriptExtensionOffsets[mid]; sets[k] != 0; k++)
+                {
+                    if (sets[k] == scriptIndex)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        }
+
+        return GetScriptIndex(codePoint) == scriptIndex;
+    }
+
+    // TRACE R-TS-0101
+    /// <summary>Gets a code point's Bidi_Paired_Bracket and whether it opens (BidiBrackets.txt).</summary>
+    /// <returns>False when the code point is not a paired bracket.</returns>
+    internal static bool TryGetBracket(int codePoint, out int pair, out bool open)
+    {
+        int i = BracketCodePoints.BinarySearch(codePoint);
+        if (i < 0)
+        {
+            pair = 0;
+            open = false;
+            return false;
+        }
+
+        pair = BracketPairs[i];
+        open = BracketOpen[i] != 0;
+        return true;
+    }
+
     /// <summary>Gets the canonical (not compatibility) decomposition mapping of a code point, one level deep.</summary>
     /// <returns>False when the code point has no canonical mapping. <paramref name="second"/> is -1 for a singleton.</returns>
     internal static bool TryGetCanonicalDecomposition(int codePoint, out int first, out int second)

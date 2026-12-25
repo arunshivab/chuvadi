@@ -97,6 +97,15 @@ public class EngineTests
     }
 
     [Fact]
+    public void ACaltContextLooksPastAZwnj()
+    {
+        // TRACE R-TS-0105
+        // Statement 11 Q1: a 'calt' lookahead sees past a ZWNJ; a ligature still doesn't (R-TS-0062).
+        Assert.Equal(new[] { G, Space, A }, Glyphs(Shape(Layout, "c\u200Ca")));
+        Assert.Equal(new[] { F, Space, I }, Glyphs(Shape(Layout, "f\u200Ci")));
+    }
+
+    [Fact]
     public void ExtensionAndSequenceContextFormats1And2()
     {
         Assert.Equal(new[] { C }, Glyphs(Shape(Layout, "g", Feature.Create("ss05"))));

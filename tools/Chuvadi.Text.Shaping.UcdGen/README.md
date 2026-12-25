@@ -9,7 +9,9 @@ and the generated file's header lists the SHA-256 of every input.
 
 Tables produced: General_Category, Canonical_Combining_Class, Indic_Syllabic_Category,
 Indic_Positional_Category, Default_Ignorable_Code_Point, Script (ISO 15924 codes), canonical
-decompositions and primary compositions. About 100 KB of table data in the DLL.
+decompositions and primary compositions, Script_Extensions (ScriptExtensions.txt) and
+Bidi_Paired_Bracket with its type (BidiBrackets.txt), the last two for the script itemizer (R-TS-0101).
+About 104 KB of table data in the DLL.
 
 ## Regenerate (PowerShell 5, from the worktree root)
 

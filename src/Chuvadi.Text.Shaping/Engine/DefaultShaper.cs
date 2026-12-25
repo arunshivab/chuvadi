@@ -47,6 +47,7 @@ internal static class DefaultShaper
 
         LookupApplier applier = _cachedApplier ??= new LookupApplier();
         applier.Reset(run, f, options.Limits);
+        applier.ZwnjContextLookups = plan.ZwnjContextLookups;
         if (f.Gsub is LayoutTable gsub && plan.Gsub.Length > 0)
         {
             applier.ApplyGsub(gsub, plan.Gsub, font.GsubDigest!);
@@ -89,6 +90,21 @@ internal static class DefaultShaper
         else if (plan.KernMask != 0 && f.Kern is KernTable kern)
         {
             LegacyKern(run, kern, plan.KernMask);
+        }
+
+        // TRACE R-TS-0136
+        // The default engine gives every glyph the font classes as a mark (GDEF class 3) advance 0, attached or not,
+        // whatever lookups ran (statement 15 Q3 9, controls 6 to 8). The Indic engine keeps them when the font declares
+        // the script (R-TS-0103, R-TS-0137).
+        if (applier.ZeroMarkAdvances)
+        {
+            for (int i = 0; i < run.Count; i++)
+            {
+                if (run[i].Class == 3)
+                {
+                    run[i].XAdvance = 0;
+                }
+            }
         }
 
         // TRACE R-TS-0037

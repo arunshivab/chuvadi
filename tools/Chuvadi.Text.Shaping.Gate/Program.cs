@@ -7,6 +7,7 @@
 //   dotnet run -c Release --project tools/Chuvadi.Text.Shaping.Gate -- --pack <pack folder>
 //       [--set syllables|words] [--script <LipiScript name>] [--diffs <n>] [--out <file>]
 //       [--features <file>] [--parity] [--bench <rounds>] [--fontcheck] [--expect-lines <n>] [--oldtags] [--cpsp]
+//       [--regression <Bench regression pack folder> [--mods <folder of test-only font copies>]]
 //
 // --oldtags adds the old-style Indic tag fixtures (pack oldtags/corpus, fonts in oldtags/fonts; D-201).
 // --cpsp adds gate 2: corpus/cpsp-on.tsv shaped with the default features, cpsp on (D-188).
@@ -86,8 +87,25 @@ internal static class Program
         Dictionary<string, int> fieldCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         List<string> diffs = new List<string>();
         int parityFailures = 0;
+        int clustersBackwards = 0;
+        int clusterMapFailures = 0;
+        int itemizerOneRun = 0;
+        List<string> itemizerOther = new List<string>();
+        List<ScriptRun> scriptRuns = new List<ScriptRun>();
         foreach (Line l in lines)
         {
+            // TRACE R-TS-0101
+            ScriptItemizer.Split(l.Text, scriptRuns);
+            if (scriptRuns.Count == 1 && scriptRuns[0].Script == Scripts[l.Script])
+            {
+                itemizerOneRun++;
+            }
+            else if (itemizerOther.Count < 50)
+            {
+                itemizerOther.Add(string.Create(CultureInfo.InvariantCulture,
+                    $"  {l.Set}:{l.LineNumber} {l.Script} [{l.Hex}] -> {string.Join(", ", scriptRuns.Select(r => $"{r.Script} {r.Start}+{r.Length}"))}"));
+            }
+
             ShapingFont font = ShapingFont.Get(fonts[l.Font].Font);
             ShapeOptions options = l.Defaults ? defaultOptionsByScript[l.Script] : optionsByScript[l.Script];
             string? error = null;
@@ -101,6 +119,11 @@ internal static class Program
             {
                 actual = Array.Empty<Glyph>();
                 error = ex.GetType().Name + ": " + ex.Message;
+            }
+
+            if (error is null)
+            {
+                CheckClusters(buffer, ref clustersBackwards, ref clusterMapFailures);
             }
 
             if (o.Parity && error is null)
@@ -130,6 +153,16 @@ internal static class Program
         StringBuilder report = new StringBuilder();
         Report(report, results, fieldCounts, diffs);
         bool pass = results.Count > 0 && results.All(r => r.Match);
+        report.AppendLine();
+        report.AppendLine(string.Create(CultureInfo.InvariantCulture,
+            $"Cluster map: {results.Count - clusterMapFailures} of {results.Count} lines consistent; {clustersBackwards} lines with a cluster value going backwards."));
+        pass &= clusterMapFailures == 0;
+        report.AppendLine(string.Create(CultureInfo.InvariantCulture,
+            $"Script itemizer: {itemizerOneRun} of {results.Count} lines are one run of the line's script (report only)."));
+        foreach (string other in itemizerOther)
+        {
+            report.AppendLine(other);
+        }
         if (o.Parity)
         {
             report.AppendLine();
@@ -151,10 +184,18 @@ internal static class Program
             Bench(report, lines.Where(l => Array.IndexOf(Sets, l.Set) >= 0).ToList(), fonts, optionsByScript, o.BenchRounds);
         }
 
+        bool regressionOk = true;
+        if (o.RegressionPack is not null)
+        {
+            // TRACE R-TS-0132
+            regressionOk = Regression.Run(o.RegressionPack, o.Mods, o.Pack, o.MaxDiffs, report);
+            pass &= regressionOk;
+        }
+
         int matched = results.Count(r => r.Match && Array.IndexOf(Sets, r.Line.Set) >= 0);
         if (o.ExpectLines >= 0)
         {
-            bool met = matched == o.ExpectLines && (!o.Parity || parityFailures == 0) && fontCheckOk;
+            bool met = matched == o.ExpectLines && (!o.Parity || parityFailures == 0) && fontCheckOk && clusterMapFailures == 0 && regressionOk;
             report.AppendLine();
             report.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Phase target: exactly {o.ExpectLines} matching lines; got {matched}."));
             report.AppendLine(met ? "PHASE TARGET MET" : "PHASE TARGET NOT MET");
@@ -172,6 +213,51 @@ internal static class Program
         }
 
         return pass ? 0 : 1;
+    }
+
+    // TRACE R-TS-0100
+    // The cluster map of every shaped line must cover the glyphs and the text without gaps or overlaps, and each
+    // lookup must land on the cluster that holds its index and each glyph's own cluster value. Lines whose cluster
+    // values go backwards are counted (the map merges them).
+    private static void CheckClusters(GlyphBuffer buffer, ref int backwards, ref int failures)
+    {
+        ReadOnlySpan<int> clusters = buffer.Clusters;
+        for (int g = 1; g < clusters.Length; g++)
+        {
+            if (clusters[g] < clusters[g - 1])
+            {
+                backwards++;
+                break;
+            }
+        }
+
+        ClusterMap map = ClusterMap.Create(buffer);
+        int nextGlyph = 0;
+        int nextText = buffer.TextStart;
+        bool ok = map.GlyphCount == buffer.Count;
+        for (int c = 0; ok && c < map.Count; c++)
+        {
+            TextCluster tc = map[c];
+            ok = tc.GlyphStart == nextGlyph && tc.TextStart == nextText && tc.GlyphCount > 0 && tc.TextLength > 0;
+            for (int g = tc.GlyphStart; ok && g < tc.GlyphStart + tc.GlyphCount; g++)
+            {
+                int v = Math.Max(clusters[g], buffer.TextStart);
+                ok = map.IndexOfGlyph(g) == c && v >= tc.TextStart && v < tc.TextStart + tc.TextLength;
+            }
+
+            for (int t = tc.TextStart; ok && t < tc.TextStart + tc.TextLength; t++)
+            {
+                ok = map.IndexOfText(t) == c;
+            }
+
+            nextGlyph = tc.GlyphStart + tc.GlyphCount;
+            nextText = tc.TextStart + tc.TextLength;
+        }
+
+        if (!ok || (map.Count > 0 && (nextGlyph != buffer.Count || nextText != buffer.TextStart + buffer.TextLength)))
+        {
+            failures++;
+        }
     }
 
     // Reader sanity checks on the pack fonts that need no oracle: every glyph box lies inside the 'head' box,
@@ -493,6 +579,10 @@ internal static class Program
 
         internal bool Cpsp { get; private set; }
 
+        internal string? RegressionPack { get; private set; }
+
+        internal string? Mods { get; private set; }
+
         internal static Options Parse(string[] args)
         {
             Options o = new Options();
@@ -525,6 +615,8 @@ internal static class Program
                     case "--features": o.FeaturesFile = value; break;
                     case "--bench": o.BenchRounds = int.Parse(value, CultureInfo.InvariantCulture); break;
                     case "--expect-lines": o.ExpectLines = int.Parse(value, CultureInfo.InvariantCulture); break;
+                    case "--regression": o.RegressionPack = value; break;
+                    case "--mods": o.Mods = value; break;
                     default: throw new ArgumentException("Unknown option " + args[i]);
                 }
 

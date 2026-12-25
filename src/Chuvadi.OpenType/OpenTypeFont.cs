@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using Chuvadi.OpenType.Internal;
 using Chuvadi.OpenType.Tables;
@@ -62,10 +63,14 @@ public sealed class OpenTypeFont
     private int _gdefRead;
     private FaceMetrics? _metrics;
     private int _metricsRead;
+    private readonly TableDamage[] _dropped;
+    private TableDamage[]? _damage;
+    private int _damageRead;
 
-    private OpenTypeFont(ReadOnlyMemory<byte> data, int faceIndex, uint sfntVersion, TableRecord[] tables, Dictionary<Tag, TableRecord> byTag, bool fromCollection)
+    private OpenTypeFont(ReadOnlyMemory<byte> data, int faceIndex, uint sfntVersion, TableRecord[] tables, Dictionary<Tag, TableRecord> byTag, bool fromCollection, TableDamage[] dropped)
     {
         _data = data;
+        _dropped = dropped;
         _fromCollection = fromCollection;
         FaceIndex = faceIndex;
         SfntVersion = sfntVersion;
@@ -233,6 +238,15 @@ public sealed class OpenTypeFont
         }
     }
 
+    // TRACE R-OT-0059
+    /// <summary>
+    /// Gets the tables the font lists that can't be read in full, each with the reason: a directory record that points
+    /// outside the data (the table reads as absent), and a 'GSUB', 'GPOS', 'GDEF' or 'cmap' table whose header, lists or
+    /// subtable offsets point outside the table (those parts read as empty). Empty for an intact font. The checks cover
+    /// the tables' structure down to each lookup's subtable offsets, not the subtables' contents. Computed on first use.
+    /// </summary>
+    public IReadOnlyList<TableDamage> Damage => ReadOnce(ref _damage, ref _damageRead, this, static f => f.FindDamage())!;
+
     /// <summary>Gets the character map. It is empty when the font has no usable 'cmap'.</summary>
     public CharacterMap CharacterMap
     {
@@ -241,7 +255,8 @@ public sealed class OpenTypeFont
             CharacterMap? m = Volatile.Read(ref _cmap);
             if (m is null)
             {
-                m = new CharacterMap(GetTableData(CmapTag), GlyphCount);
+                // TRACE R-OT-0060
+                m = new CharacterMap(GetTableData(CmapTag), GlyphCount, Os2 is Os2Table os2 ? os2.UsFirstCharIndex : 0xF020);
                 m = Interlocked.CompareExchange(ref _cmap, m, null) ?? m;
             }
 
@@ -412,6 +427,7 @@ public sealed class OpenTypeFont
         }
 
         List<TableRecord> list = new List<TableRecord>(numTables);
+        List<TableDamage>? dropped = null;
         Dictionary<Tag, TableRecord> byTag = new Dictionary<Tag, TableRecord>(numTables);
         for (int i = 0; i < numTables; i++)
         {
@@ -420,7 +436,15 @@ public sealed class OpenTypeFont
             uint checksum = BigEndian.U32(s, r + 4);
             uint offset = BigEndian.U32(s, r + 8);
             uint length = BigEndian.U32(s, r + 12);
-            if ((ulong)offset + length > (ulong)s.Length || byTag.ContainsKey(tag))
+            if ((ulong)offset + length > (ulong)s.Length)
+            {
+                // TRACE R-OT-0059
+                (dropped ??= new List<TableDamage>()).Add(new TableDamage(tag, string.Create(CultureInfo.InvariantCulture,
+                    $"its directory record (offset {offset}, length {length}) points outside the font data ({s.Length} bytes), so it reads as absent")));
+                continue;
+            }
+
+            if (byTag.ContainsKey(tag))
             {
                 continue;
             }
@@ -430,7 +454,36 @@ public sealed class OpenTypeFont
             byTag.Add(tag, rec);
         }
 
-        return new OpenTypeFont(data, faceIndex, sfntVersion, list.ToArray(), byTag, fromCollection);
+        return new OpenTypeFont(data, faceIndex, sfntVersion, list.ToArray(), byTag, fromCollection, dropped?.ToArray() ?? Array.Empty<TableDamage>());
+    }
+
+    private TableDamage[] FindDamage()
+    {
+        List<TableDamage>? found = null;
+        foreach (TableDamage d in _dropped)
+        {
+            (found ??= new List<TableDamage>()).Add(d);
+        }
+
+        foreach (Tag tag in new[] { GsubTag, GposTag, GdefTag, CmapTag })
+        {
+            if (!_byTag.ContainsKey(tag))
+            {
+                continue;
+            }
+
+            ReadOnlySpan<byte> s = TableSpan(tag);
+            string? reason = tag == GsubTag ? TableCheck.Layout(s, gsub: true)
+                : tag == GposTag ? TableCheck.Layout(s, gsub: false)
+                : tag == GdefTag ? TableCheck.Gdef(s)
+                : TableCheck.Cmap(s);
+            if (reason is not null)
+            {
+                (found ??= new List<TableDamage>()).Add(new TableDamage(tag, reason));
+            }
+        }
+
+        return found?.ToArray() ?? Array.Empty<TableDamage>();
     }
 
     private Layout.LayoutTable? ReadLayout(Layout.LayoutTableKind kind, Tag tag)

@@ -208,4 +208,64 @@ public class UnicodeDataTests
 
         return sb.ToString();
     }
+
+    // TRACE R-TS-0101
+    [Fact]
+    public void ScriptExtensionsMatchScriptExtensionsTxtAndDefaultToTheScript()
+    {
+        Dictionary<int, string[]> listed = new Dictionary<int, string[]>();
+        foreach ((int from, int to, string value) in Ranges("ScriptExtensions.txt"))
+        {
+            for (int c = from; c <= to; c++)
+            {
+                listed[c] = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            }
+        }
+
+        string[] codes = UnicodeData.ScriptCodes;
+        for (int cp = 0; cp <= 0x10FFFF; cp += cp < 0x30000 ? 1 : 97)
+        {
+            string[] expected = listed.TryGetValue(cp, out string[]? set) ? set : new[] { UnicodeData.GetScriptCode(cp) };
+            for (int k = 0; k < codes.Length; k++)
+            {
+                bool want = Array.IndexOf(expected, codes[k]) >= 0;
+                if (UnicodeData.ScriptExtensionsContain(cp, k) != want)
+                {
+                    Assert.Fail($"U+{cp:X4} {codes[k]}: expected {want}");
+                }
+            }
+        }
+    }
+
+    // TRACE R-TS-0101
+    [Fact]
+    public void BracketsMatchBidiBracketsTxt()
+    {
+        HashSet<int> seen = new HashSet<int>();
+        foreach (string raw in File.ReadLines(Path.Combine(Ucd, "BidiBrackets.txt")))
+        {
+            string line = raw.Split('#')[0].Trim();
+            if (line.Length == 0)
+            {
+                continue;
+            }
+
+            string[] f = line.Split(';');
+            int cp = int.Parse(f[0].Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            int pair = int.Parse(f[1].Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            Assert.True(UnicodeData.TryGetBracket(cp, out int gotPair, out bool open));
+            Assert.Equal(pair, gotPair);
+            Assert.Equal(f[2].Trim() == "o", open);
+            seen.Add(cp);
+        }
+
+        Assert.Equal(130, seen.Count);
+        for (int cp = 0; cp < 0x30000; cp++)
+        {
+            if (!seen.Contains(cp))
+            {
+                Assert.False(UnicodeData.TryGetBracket(cp, out _, out _));
+            }
+        }
+    }
 }
