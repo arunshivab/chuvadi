@@ -25,7 +25,9 @@ internal sealed class ShapePlan
     // TRACE R-TS-0017
     // The contract's default list (P4 a, D-188) and the registry's required and on-by-default features for the
     // default path, always on unless a setting turns them off (E5 a, D-319).
-    private static readonly Tag[] DefaultTags = Tags("ccmp", "locl", "calt", "liga", "cpsp", "kern", "mark", "mkmk");
+    // TRACE R-TS-0127
+    // 'clig' is on by default too (statement 12 Q5 feature table: it forms in Latin and in an Indic script).
+    private static readonly Tag[] DefaultTags = Tags("ccmp", "locl", "calt", "clig", "liga", "cpsp", "kern", "mark", "mkmk");
     private static readonly Tag[] AlwaysOnTags = Tags("rvrn", "rlig", "rclt", "curs", "dist", "abvm", "blwm");
 
     internal static readonly Tag Kern = Tag.Parse("kern");
@@ -33,10 +35,11 @@ internal sealed class ShapePlan
     internal static readonly Tag Numr = Tag.Parse("numr");
     internal static readonly Tag Dnom = Tag.Parse("dnom");
 
-    private ShapePlan(PlannedLookup[] gsub, PlannedLookup[] gpos, RangedBit[] ranges, ulong kernMask, ulong fracBit, ulong numrBit, ulong dnomBit, Chuvadi.Text.Shaping.Engine.Indic.IndicPlan? indic, int[] zwjStops)
+    private ShapePlan(PlannedLookup[] gsub, PlannedLookup[] gpos, RangedBit[] ranges, ulong kernMask, ulong fracBit, ulong numrBit, ulong dnomBit, Chuvadi.Text.Shaping.Engine.Indic.IndicPlan? indic, int[] zwjStops, int[] zwnjContext)
     {
         Indic = indic;
         ZwjStopsMarkLookups = zwjStops;
+        ZwnjContextLookups = zwnjContext;
         Gsub = gsub;
         Gpos = gpos;
         Ranges = ranges;
@@ -56,6 +59,13 @@ internal sealed class ShapePlan
     /// use. Empty elsewhere.
     /// </summary>
     internal int[] ZwjStopsMarkLookups { get; }
+
+    // TRACE R-TS-0105
+    /// <summary>
+    /// The GSUB lookups, sorted by index, that the 'calt' feature lists: their contexts (backtrack and lookahead) look past
+    /// a ZWNJ as well as a ZWJ (R-TS-0105). Empty when the font has no 'calt'.
+    /// </summary>
+    internal int[] ZwnjContextLookups { get; }
 
     /// <summary>The feature settings that cover only part of the text.</summary>
     internal RangedBit[] Ranges { get; }
@@ -168,11 +178,50 @@ internal sealed class ShapePlan
         PlannedLookup[] gsub = Collect(font.Gsub, options, byTag);
         PlannedLookup[] gpos = Collect(font.Gpos, options, byTag);
         Chuvadi.Text.Shaping.Engine.Indic.IndicPlan? indic = indicScript is null ? null : Chuvadi.Text.Shaping.Engine.Indic.IndicPlan.Build(font, options, indicScript, byTag);
-        int[] zwjStops = indicScript is null || indicScript == Chuvadi.Text.Shaping.Engine.Indic.IndicScript.Devanagari
+        // TRACE R-TS-0106
+        // A font that classes its ZWJ glyph as a mark lets 'mark' positions look past it (statement 11, correcting K2).
+        int[] zwjStops = indicScript is null || ZwjIsMark(font)
             ? Array.Empty<int>()
             : MarkOnlyLookups(font.Gpos, options);
-        return new ShapePlan(gsub, gpos, ranges.ToArray(), kernMask, fracBit, numrBit, dnomBit, indic, zwjStops);
+        int[] zwnjContext = FeatureLookups(font.Gsub, options, CaltTag);
+        return new ShapePlan(gsub, gpos, ranges.ToArray(), kernMask, fracBit, numrBit, dnomBit, indic, zwjStops, zwnjContext);
     }
+
+    // TRACE R-TS-0106
+    private static bool ZwjIsMark(OpenTypeFont font)
+    {
+        int zwj = font.CharacterMap.GetGlyph(0x200D);
+        return zwj != 0 && font.Gdef is GdefTable gdef && gdef.GetGlyphClass(zwj) == GlyphClass.Mark;
+    }
+
+    // TRACE R-TS-0105
+    private static int[] FeatureLookups(LayoutTable? table, ShapeOptions options, Tag tag)
+    {
+        if (table is null || !TryFindLanguageSystem(table, options, out LanguageSystem ls))
+        {
+            return Array.Empty<int>();
+        }
+
+        SortedSet<int> set = new SortedSet<int>();
+        for (int i = 0; i < ls.FeatureIndices.Count; i++)
+        {
+            int fi = ls.FeatureIndices[i];
+            if (table.Features.GetTag(fi) == tag)
+            {
+                LayoutFeature feature = table.GetFeatureAtDefaultInstance(fi);
+                for (int k = 0; k < feature.LookupIndices.Count; k++)
+                {
+                    set.Add(feature.LookupIndices[k]);
+                }
+            }
+        }
+
+        int[] result = new int[set.Count];
+        set.CopyTo(result);
+        return result;
+    }
+
+    private static readonly Tag CaltTag = Tag.Parse("calt");
 
     // TRACE R-TS-0076
     // The lookups the 'mark' feature lists and 'abvm' and 'blwm' don't (statement 7 K2: positions from 'mark' are

@@ -427,3 +427,314 @@ Short names:
 - Rule: In Gurmukhi, Ya (U+0A2F) followed by a yakash (U+0A75) after a halant doesn't continue a consonant chain: it starts a syllable of its own, so it takes no post-base form, and the halant before it stays visible. Ra, Va and Ha with a yakash are unchanged (their subscript forms are undone by the font's own rule).
 - Source: statement. inputs/phase2-blackbox-statement-7.md K3 1 to 7 and controls 1 to 17 (the yakash, not Ddha, keeps the post-base Ya from forming; Ya in a new cluster; other marks keep it; Ra, Va, Ha by the font's blws rule, in cluster 0); inputs/phase2-blackbox-statement-4.md H6 3, 4.
 - Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0079
+- Rule: Malayalam (U+0D00 to U+0D7F, tags mlm2 and mlym) is shaped by the Indic engine. Ra is U+0D30; the reph class is AfterMain; the basic features, in order, are nukt, akhn, rphf, pref, blwf, half, pstf and cjct; no init. Vowel signs U+0D46 to U+0D48 are pre-base; U+0D3E to U+0D44, U+0D57, U+0D62 and U+0D63 go after the post-base consonants (AfterPost). U+0D4A splits into U+0D46 + U+0D3E, U+0D4B into U+0D47 + U+0D3E, and U+0D4C into U+0D46 + U+0D57, also when the font maps the precomposed character. The chillus (Consonant_Dead) are consonants.
+- Source: spec + UCD + decision. MS-MLYM "Character reordering Classes for Malayalam" (U+0D30 AfterMain; U+0D46 to U+0D48 BeforeMain; U+0D3E to U+0D43 and U+0D57 AfterPostscript), "Shaping features" (the basic forms and their order), "Decompose and reorder Matras"; UCD 18.0.0 IndicSyllabicCategory (Consonant_Dead U+0D54 to U+0D56, U+0D7A to U+0D7F), IndicPositionalCategory (U+0D44, U+0D62, U+0D63 Bottom, like U+0D41 to U+0D43) and the canonical decompositions of U+0D4A to U+0D4C. Giving U+0D44, U+0D62 and U+0D63, which the table doesn't list, the class of the other below signs: decision.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs
+
+## R-TS-0080
+- Rule: A consonant with a pre-base form ('pref', R-TS-0048) that follows a halant is no candidate for the base, and takes the PreBaseReorderingRa position after the base, with its halant; 'pref' applies to it. After the basic features, a glyph at that position that is still the nominal halant, Ra or Ra2 was not made by 'pref': it becomes a post-base consonant. The first glyph that 'pref' made moves, in final reordering, to the pre-base matra's target: after the last standalone halant before the base (and a joiner after it), then past any pre-base matras there; with no such halant, just before the main consonant.
+- Source: spec. MS-MLYM "Find base consonant" (the pre-base reordering Ra is skipped), "Reorder pre-base reordering consonants": "Only reorder a glyph produced by substitution during application of the 'pref' feature", "Try to find a target position the same way as for pre-base matra. If it is found, reorder pre-base consonant glyph", "If position is not found, reorder immediately before main consonant".
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs, src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0081
+- Rule: When the consonant forms are read from the font (R-TS-0048), the consonant has the form if the feature's lookups leave one glyph, or if the first glyph is a ligature, even when a later lookup of the same feature split that ligature again.
+- Source: spec. MS-MLYM "Retrieving dynamic character properties": "If these two glyphs form a ligature, with no additional glyphs in context, this means the consonant has the corresponding form". The old Malayalam test font's 'blwf' ligates La + Virama and then splits the ligature into Virama + La.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicPlan.cs
+
+## R-TS-0082
+- Rule: Under an old script tag, the halant before a consonant after the base that has a post-base form also moves after that consonant, as for the below-base forms (R-TS-0068), when the halant has the consonant's position.
+- Source: spec. MS-MLYM "Retrieving dynamic character properties" note: "for fonts that support the old implementation, all features are applied to Consonant + Halant sequences".
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0083
+- Rule: The dot reph U+0D4E (Consonant_Preceding_Repha) is the reph of the consonant, independent vowel or placeholder that follows it, as Ra + Halant is, and is placed as the reph is (AfterMain, steps a to f). Followed by anything else, or by nothing, it starts a broken syllable whose dotted circle goes after it, and it is that circle's reph: with a halant after the circle, it goes after the halant and a joiner after it.
+- Source: Unicode + decision. The Unicode Standard 18.0, chapter 12, Malayalam "Dot Reph": "it should be rendered as a mark over the following consonant", "Conceptually, dot reph is analogous to the sequence <ra, virama>"; MS-MLYM "Reorder reph" step b (after the first explicit halant, past a following joiner). Taking an independent vowel or placeholder as its base, and the circle after it: decision, the narrowest reading of the corpus, which agrees.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs, src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0084
+- Rule: In Malayalam and Tamil (reorder class BeforeMain), final reordering moves each pre-base matra glyph in turn immediately before the main consonant, after any half forms and after a halant + ZWJ before it. Two pre-base matras end up in reverse order.
+- Source: spec + decision. MS-MLYM and MS-TAML "Character reordering Classes" (U+0D46 to U+0D48, U+0BC6 to U+0BC8 BeforeMain), "Reorder matras": "the glyph can be moved closer to the main consonant based on whether half-forms had been formed". One glyph at a time, so two reverse: decision, which the corpus agrees with (one Malayalam line, two Tamil lines); Bench question P3-A1.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs, src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0085
+- Rule: Supersedes R-TS-0068 in part (its 'blwf' mask outside Devanagari). Under an old script tag, 'blwf' applies to the glyphs before the base too (the half mask bit) in Devanagari only. In the other scripts it applies to the glyphs after the base (the post mask bit), so a consonant before the base takes its half form.
+- Source: decision. The Devanagari reading of R-TS-0068 came from inputs/phase2-blackbox-statement-4.md F1; the old Malayalam corpus (C + Virama + La, La + Virama + C) shows the other. No spec text separates them.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicPlan.cs
+
+## R-TS-0086
+- Rule: The Malayalam pure killers U+0D3B and U+0D3C (Pure_Killer) are vowel signs for the syllable: they take the vowel sign's slot, a vowel sign may follow, and an avagraha takes none. They go after the below-base consonants and before the post-base ones (BeforePost), so before U+0D3E and U+0D57 too.
+- Source: UCD + decision. UCD 18.0.0 IndicSyllabicCategory (Pure_Killer U+0D3B, U+0D3C); The Unicode Standard 18.0, chapter 12 (U+0D3B "only represents a vowel-killing vertical stroke"). MS-MLYM doesn't list them. The position: decision, the narrowest reading of the corpus; Bench question P3-A2.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs
+
+## R-TS-0087
+- Rule: Tamil (U+0B80 to U+0BFF, tags tml2 and taml) is shaped by the Indic engine. Ra is U+0BB0; the reph class is AfterPost; the basic features, in order, are nukt, akhn, rphf, pref and half; no init. Vowel signs U+0BC6 to U+0BC8 are pre-base, with the BeforeMain class (R-TS-0084); U+0BC0 goes after the below-base consonants (AfterSub); U+0BBE, U+0BBF, U+0BC1, U+0BC2 and U+0BD7 go after the post-base consonants (AfterPost). U+0BCA splits into U+0BC6 + U+0BBE, U+0BCB into U+0BC7 + U+0BBE, and U+0BCC into U+0BC6 + U+0BD7, also when the font maps the precomposed character.
+- Source: spec + UCD. MS-TAML "Character reordering Classes for Tamil" (U+0BB0 After Postscript; U+0BC6 to U+0BC8 BeforeMain; U+0BC0 AfterSubscript; U+0BBF, U+0BC1, U+0BC2, U+0BBE, U+0BD7 AfterPostscript), "Shaping features" (the basic shaping forms nukt, akhn, rphf, pref, half), "Decompose and reorder Matras"; UCD 18.0.0 canonical decompositions of U+0BCA to U+0BCC.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs
+
+## R-TS-0088
+- Rule: Telugu (U+0C00 to U+0C7F, tags tel2 and telu) and Kannada (U+0C80 to U+0CFF, tags knd2 and knda) are shaped by the Indic engine. Ra is U+0C30 and U+0CB0; the reph class is AfterPost; the basic features, in order, are nukt, akhn, rphf, pref, blwf, half, pstf and cjct; no init; no pre-base vowel signs. Telugu: U+0C3E to U+0C42, U+0C46, U+0C47, U+0C4A to U+0C4C, U+0C55, U+0C56, U+0C62 and U+0C63 go after the base and before the below-base consonants (BeforeSub); U+0C43 and U+0C44 after them (AfterSub). Kannada: U+0CBE, U+0CBF, U+0CC1, U+0CC2, U+0CC6, U+0CCC, U+0CE2 and U+0CE3 BeforeSub; U+0CC3, U+0CC4, U+0CD5 and U+0CD6 AfterSub. Splits: U+0C48 into U+0C46 + U+0C56; U+0CC0 into U+0CBF + U+0CD5; U+0CC7 into U+0CC6 + U+0CD5; U+0CC8 into U+0CC6 + U+0CD6; U+0CCA into U+0CC6 + U+0CC2; U+0CCB into U+0CCA + U+0CD5, whose first part splits again; also when the font maps the precomposed characters.
+- Source: spec + UCD + decision. MS-TELU and MS-KNDA "Character reordering Classes" and "Shaping features"; UCD 18.0.0 canonical decompositions. One cell of the MS-TELU table (U+0C3F, U+0C40, U+0C46, U+0C47, U+0C4A to U+0C4C, U+0C55) reads "BeforeSubscript/", cut off in the source: read as BeforeSubscript, like every other cell of that table. U+0C62 and U+0C63, which MS-TELU doesn't list, take the class MS-KNDA gives U+0CE2 and U+0CE3: decision, which 41 Telugu word lines agree with.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs, src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0089
+- Rule: Supersedes R-TS-0051 in part (its 'blwf' over the whole syllable, in Telugu and Kannada). In Telugu and Kannada, 'blwf' applies only to the glyphs after the base (the post mask bit), not to the whole syllable: a consonant before the base keeps its halant form even when it has a below-base form.
+- Source: decision. The corpus (Telugu 13 word lines, Kannada 8: C + H + C + H + base, the middle consonant in its halant form, in its own cluster); MS-TELU and MS-KNDA "Shape glyph sequences" (below-base forms are the forms of the consonants after the base) don't say which part of the cluster 'blwf' is applied to. The north scripts keep R-TS-0049 (statement 4).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs, src/Chuvadi.Text.Shaping/Engine/Indic/IndicPlan.cs
+
+## R-TS-0090
+- Rule: A Consonant_With_Stacker letter of the script's own block (Kannada U+0CF1, U+0CF2) has the avagraha's class (R-TS-0066): a base for the signs after it, with no vowel sign: one after it starts a broken syllable with its circle. Outside the script's block (U+1CF5, U+1CF6) nothing changes.
+- Source: UCD + decision. UCD 18.0.0 IndicSyllabicCategory; the corpus (six Kannada word lines: U+0CF1 or U+0CF2 + a vowel sign, on a circle). Whether it takes syllable modifiers: decision, untested by the corpus; Bench question P3-A7.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs
+
+## R-TS-0091
+- Rule: Supersedes R-TS-0066 in part (it named U+09FC only). A Bindu that is a letter (gc Lo: U+09FC, U+0C80, U+0D04) takes every vowel sign, with no circle.
+- Source: statement + UCD. inputs/phase2-blackbox-statement-5.md S5-1 8, 9 (U+09FC); UCD 18.0.0 IndicSyllabicCategory Bindu with gc Lo; the corpus (three Kannada word lines: U+0C80 + a vowel sign, no circle).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0092
+- Rule: In Telugu and Kannada, a syllable that starts with Ra + Halant + ZWJ: when the font's 'rphf' makes one glyph of the three (read from the font, as R-TS-0048 reads the forms), they are the reph, placed as a reph; with nothing after them, they still take 'rphf'. Otherwise the ZWJ only stops the reph: Ra stays a base candidate, the ZWJ stays with Ra, the consonant after the ZWJ is no base for being after halant + ZWJ (R-TS-0065 doesn't apply to it) and keeps its below-base or post-base form, and with nothing after them Ra + Halant + ZWJ asks for no half form.
+- Source: statement + spec. inputs/phase3-blackbox-statement-10.md P3-A4 1 to 10 and controls 1 to 13 (Telugu's 'rphf' is Ra + virama + U+200D, Kannada's Ra + virama; "Ra + H + ZWJ + C isn't like Ka + H + ZWJ + C"); MS-TELU and MS-KNDA: a ZWJ after an initial Ra + Halant stops the reph (the half form for it is named only for Devanagari and Gujarati).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs, src/Chuvadi.Text.Shaping/Engine/Indic/IndicPlan.cs, src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0093
+- Rule: Supersedes R-TS-0077 in part (its "only one consonant joins"). A halant on a dotted circle (R-TS-0077), on a typed circle or on a placeholder takes each halant + consonant after it whose consonant has a below-base form, or a post-base form with no further halant + consonant after it, as a real consonant base would; it stops at the first that has neither.
+- Source: statement. inputs/phase3-blackbox-statement-10.md P3-A5 1 to 8 and controls 1 to 9 (Kannada and Telugu: two or three consonants; "the same as a real consonant base"); inputs/phase2-blackbox-statement-7.md K1 6, 7, 15, 24 (the second consonant has no such form, or a ZWJ comes first: one only).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0094
+- Rule: In Telugu, a length mark (U+0C55, U+0C56) goes in front of a nukta just before it in the syllable, whichever was typed first. The nukta keeps its order with the other signs.
+- Source: statement. inputs/phase3-blackbox-statement-10.md P3-A6 1 to 5 and controls 1 to 10.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs, src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0095
+- Rule: Supersedes R-TS-0090. Kannada U+0CF1 and U+0CF2 are a base for no sign: an anusvara, visarga, candrabindu, nukta, virama, halant + consonant or vowel sign after them goes on a dotted circle. Corrects R-TS-0090.
+- Source: statement. inputs/phase3-blackbox-statement-10.md P3-A7 1 to 7 and controls 3 to 6.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs
+
+## R-TS-0096
+- Rule: An avagraha (not a Bindu letter, R-TS-0091) takes no halant: a halant after it, with its consonant, goes on a dotted circle. It still takes the signs R-TS-0066 gives it.
+- Source: statement + decision. inputs/phase3-blackbox-statement-10.md P3-A7 controls 1, 2, 7 (Kannada). The north statements don't try a halant after an avagraha; giving every avagraha the same rule: decision.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0097
+- Rule: Supersedes R-TS-0047 in part (its union over source clusters, for glyphs that move in final reordering). The merge for a glyph that moved stays inside its syllable: the syllable's glyphs start in one group per cluster they have at that point, the stretch a glyph moved across joins into one group, and each glyph of a group takes the group's smallest cluster. A glyph of another syllable that shares a source cluster with a glyph that moved keeps its cluster. Ligature merges (R-TS-0022) are unchanged.
+- Source: statement + decision. inputs/phase3-blackbox-statement-10.md P3-A8 1, 2 and control 6 (Kannada: the ZWNJ's glyph moves in front of the anusvara into cluster 0; the inserted circle and the candrabindu or vowel sign after it keep the ZWNJ's cluster), with R-TS-0047's sources (phase2-blackbox-statement.md Q1 8, 9: the stretch a moved glyph crossed shares one cluster). Grouping by the syllable: decision, the narrowest reading that keeps every earlier statement and the corpus.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0098
+- Rule: In the signs after a base, the Kannada sign U+0CF3 (combining anusvara above right) ends the syllable modifiers: a syllable modifier after it starts a broken syllable, with its dotted circle. A ZWNJ right after it still stays in the syllable and moves in front of the modifiers (R-TS-0063, R-TS-0069).
+- Source: statement + decision. inputs/phase3-blackbox-statement-10.md P3-A8 4 (Ddha + anusvara + U+0CF3 + candrabindu: a circle for the candrabindu) and controls 1 (anusvara + candrabindu: no circle) and 4 (anusvara + U+0CF3: no circle). Applying it to every modifier after U+0CF3, not the candrabindu only: decision; Bench question phase3-blackbox-questions-4.md Q1.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0100
+- Rule: A shaped run records its range: `GlyphBuffer.TextStart` and `TextLength` (0 after `Clear`) and the same on `ShapedRun`. `ClusterMap.Create` maps the run's text to its glyphs: a cluster is the glyphs sharing a cluster value; its text runs from that value to the next cluster's value, or to the run's end. Text before the first value joins the first cluster; text with no glyph joins the cluster before it. A new cluster starts only at a value above every value seen so far; a glyph whose value is below the current cluster's start takes back the clusters it crosses, which become one cluster from its value (or join the cluster that starts there), so every cluster's text and glyphs are contiguous. `IndexOfText` and `IndexOfGlyph` find a cluster by binary search and throw `ArgumentOutOfRangeException` outside the run. Left-to-right output only, the only direction shaped today.
+- Source: decision. D-503 (N3 approved: ClusterMap with lookups both ways, TextStart and TextLength on GlyphBuffer and ShapedRun); the cluster model of R-TS-0047. The merge of out-of-order glyphs: decision (no corpus line has one; the gate's cluster check counts them).
+- Code: src/Chuvadi.Text.Shaping/ClusterMap.cs, src/Chuvadi.Text.Shaping/GlyphBuffer.cs, tools/Chuvadi.Text.Shaping.Gate/Program.cs
+
+## R-TS-0101
+- Rule: `ScriptItemizer.Split` divides text into runs of one script. Combining marks (Mn, Mc, Me) and Inherited characters stay in the current run; at the start, a mark of a specific script names the run's script. Common and Unknown characters stay in the current run; at the start they wait for the first specific script. A character of a specific script stays in the current run when it is that script or its Script_Extensions holds it; otherwise a new run starts. A paired bracket (Bidi_Paired_Bracket) that opens records the current script (up to 63 open; an opening bracket past 63 is not recorded); the closing bracket that matches it, searching from the innermost, closes it and anything opened inside, and when its recorded script differs from the current run a new run of the recorded script starts at the closing bracket. U+2329 and U+232A match as U+3008 and U+3009. Brackets opened before the first specific script take that script. Text with no specific script is one Latin run. Unpaired surrogates are Common. `Script.Detect` in `TextShaper.Shape` is unchanged.
+- Source: spec + decision. UAX #24 revision 41 section 5.1 (Common takes the script of the preceding character; "paired punctuation ... should therefore match the script of the enclosing text", opening and closing alike), 5.2 (a combining mark takes the script of its base; a Common base may take the script of its first mark), 5.3 (Script_Extensions); UCD ScriptExtensions.txt and BidiBrackets.txt 18.0.0; UAX #9 BD16 (canonical equivalents of brackets). The 63-level limit (the stack size of UAX #9 BD16, which stops pairing altogether past it; here only the extra brackets go unpaired), all-Common as Latin and Detect unchanged: decision, D-503.
+- Code: src/Chuvadi.Text.Shaping/ScriptItemizer.cs, src/Chuvadi.Text.Shaping/Unicode/UnicodeData.cs, tools/Chuvadi.Text.Shaping.UcdGen/Program.cs
+
+## R-TS-0102
+- Rule: The Indic plan reads a consonant's forms from the font (R-TS-0048, R-TS-0081) the first time the shaper asks for them, not for every consonant of the script when the plan is built. The forms are the same as before, read the same way; each is read once per plan, under the plan's lock, and kept for the plan's life. Reads after that take no lock.
+- Source: technique. D-500 (N2: the Indic plan-build speed fix, no output change); checked by the gate (identical report) and byte-array parity.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicPlan.cs
+
+## R-TS-0103
+- Rule: Supersedes R-TS-0027 in part (its advance zeroing, in the Indic engine). In the Indic engine a mark positioned by mark attachment keeps its advance; the font's own positioning lookups (for example 'dist') adjust it as they would any glyph. The default engine still zeroes it (E9 b).
+- Source: spec + decision. OpenType 1.9.1 GPOS "Lookup Type 4" ("Placement of the base glyph and advances of both glyphs are not affected"); the corpus: the Tamil anusvara U+0B82 (a GDEF mark with a 352-unit advance, attached by 'abvm' and 'mark', its advance taken back by a 'dist' SinglePos) keeps 352 where 'dist' doesn't apply and ends at 0 where it does (132 syllable and 88 word lines), while a Latin word line (words:9013) needs E9 b. Scoping by engine: decision, the narrowest reading; Bench question phase3-blackbox-questions-2.md Q3.
+- Code: src/Chuvadi.Text.Shaping/Engine/LookupApplier.cs, src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0104
+- Rule: Mark attachment (mark to base, mark to ligature, mark to mark) places the mark by its anchors alone: an x or y offset that an earlier lookup gave the mark is replaced, not added to. Offsets that later lookups give it are added as before.
+- Source: spec + decision. OpenType 1.9.1 GPOS "Lookup Type 4" (the mark is positioned by aligning its anchor with the base's anchor); the corpus: the Kannada nukta U+0CBC, moved down 98 units by an 'abvm' chained SinglePos and then attached by the next 'abvm' MarkToBase lookup, ends at y 0 (six word lines). Replace rather than add: decision; Bench question phase3-blackbox-questions-2.md Q4.
+- Code: src/Chuvadi.Text.Shaping/Engine/LookupApplier.cs
+
+## R-TS-0105
+- Rule: Supersedes R-TS-0062 in part (its "ZWNJ is never looked past", for 'calt'). In a GSUB lookup that the 'calt' feature lists, a context's backtrack and lookahead look past a ZWNJ, as they do a ZWJ: when the glyph the rule expects there doesn't match and the glyph there is a ZWNJ, the ZWNJ is skipped and the glyph after it is tried. Every other feature's contexts, and every ligature's components, still stop at a ZWNJ. In both engines.
+- Source: statement. inputs/phase3-blackbox-statement-11.md Q1 1, 2, 4 (Odia 'calt' lookup 25 gives uni0B56.umbrella past one or two ZWNJs), the sweep table (ZWNJ stops contexts in ccmp, locl, abvs, blws and psts in every font, and not in 'calt', Odia and Carlito, backtrack and lookahead), the modified-font table (lookup 25 moved to psts is stopped; Gujarati lookup 109 moved to 'calt' is not), Q2 6 and controls 11, 12 (no fi past a ZWNJ).
+- Code: src/Chuvadi.Text.Shaping/Engine/ShapePlan.cs, src/Chuvadi.Text.Shaping/Engine/LookupApplier.cs
+
+## R-TS-0106
+- Rule: Supersedes R-TS-0076 in part (its Devanagari exception). A ZWJ stops a 'mark'-feature attachment (R-TS-0076) unless the font's GDEF classes the glyph its cmap gives U+200D as a mark; then nothing stops at the ZWJ, in any Indic script.
+- Source: statement. inputs/phase3-blackbox-statement-11.md "Correction to statement 7 (K2)" (both Devanagari fonts class uni200C and uni200D as marks, the other north fonts don't; Devanagari with its joiners unclassified stops at the ZWJ, Bengali with them classed as marks doesn't), Q2 control 22 and the note on Kannada's uni200D.
+- Code: src/Chuvadi.Text.Shaping/Engine/ShapePlan.cs
+
+## R-TS-0107
+- Rule: After a base, a run of more than one joiner (ZWJ or ZWNJ) before a vowel sign, a syllable modifier or a halant stays in the syllable, as one joiner does.
+- Source: statement + decision. inputs/phase3-blackbox-statement-11.md Q1 4 (Ka + ZWNJ + ZWNJ + ai: one syllable, the ai's parts in place, no circle). Any mix of joiners rather than two ZWNJs only: decision.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0109
+- Rule: Supersedes R-TS-0062 in part (its ligature look-past, in the Indic syllable stages). In the Indic engine's basic and presentation stages (the lookups that match within the syllable, R-TS-0073), a ligature's components don't look past a ZWJ; contexts still do. Elsewhere (the default engine, the Indic global and discretionary stages) a ligature looks past a ZWJ as before. A joiner glyph that the lookup flag skips by its GDEF class is skipped as any glyph is.
+- Source: statement + decision. inputs/phase3-blackbox-statement-11.md Q2 9 and control 21 (Telugu Ka + ZWJ + ai: no 'abvs' ligature, the circle forms), control 22 and the Kannada note (Kannada's ZWJ is a GDEF mark, skipped by the lookup's flag: the form stays), Q2 control 12 (Carlito f + ZWJ + i ligates under 'liga'); the sweep ("a ZWJ never stopped a context"). Drawing the line at the syllable stages: decision, the narrowest reading; Bench question round 3.
+- Code: src/Chuvadi.Text.Shaping/Engine/LookupApplier.cs
+
+## R-TS-0120
+- Rule: Supersedes R-TS-0035 and R-TS-0011 (the phase-0 path). Every one of the nine Indic scripts is now shaped by the Indic engine and every other script by the default engine; no run is mapped character by character with default advances any more.
+- Source: decision. D-500 phase 3 (the south Indic engine, D-415 drops 1 to 3) leaves the phase-0 path unreachable; the D-514 stage 7 audit, TS-01.
+- Code: src/Chuvadi.Text.Shaping/TextShaper.cs
+
+## R-TS-0121
+- Rule: A run whose script needs a shaping engine the shaper lacks is shaped by the default engine and reported once per call as `ScriptNotShaped` (5). Such a script is one with a character whose Indic_Positional_Category is Left, Top_And_Left, Top_And_Left_And_Right, Left_And_Right or Bottom_And_Left (part of it is written before the base) or whose Indic_Syllabic_Category is Virama or Invisible_Stacker (conjuncts are stacked), other than the nine with the Indic engine (41 scripts in UCD 18.0.0, among them Sinhala, Khmer, Myanmar, Tibetan, Balinese and Javanese). Visual-order scripts (Thai, Lao, Tai Viet) have neither and are not reported. Joining scripts written left to right (Mongolian, Phags-pa) are not covered until the joining data is pinned with the Arabic work.
+- Source: spec + decision. UCD 18.0.0 IndicPositionalCategory.txt, IndicSyllabicCategory.txt and Scripts.txt (UAX #44); the audit's probes (Sinhala, Khmer and Myanmar pre-base vowel signs left after the consonant). Deriving the list from those two properties: decision; D-514 stage 7 audit TS-02 (name proposed by the audit). A test derives the list again from the pinned files.
+- Code: src/Chuvadi.Text.Shaping/ScriptClasses.cs, src/Chuvadi.Text.Shaping/TextShaper.cs
+
+## R-TS-0122
+- Rule: A run whose script is written right to left, shaped left to right (the direction left at its default, the script given or detected), is shaped as before (logical order, no joining) and reported once per call as `DirectionNotSupported` (6). A right-to-left script is one with a character whose Bidi_Class is R or AL (37 scripts in UCD 18.0.0). An explicit `TextDirection.RightToLeft` is still refused with `NotSupportedException`, as before.
+- Source: spec + decision. UCD 18.0.0 UnicodeData.txt (Bidi_Class, field 4) and Scripts.txt; UAX #9 (R and AL are the strong right-to-left classes). Reporting rather than refusing, so a caller's mixed document still shapes: decision; D-514 stage 7 audit TS-03.
+- Code: src/Chuvadi.Text.Shaping/ScriptClasses.cs, src/Chuvadi.Text.Shaping/TextShaper.cs
+
+## R-TS-0123
+- Rule: When `OpenTypeFont.Damage` (R-OT-0059) lists 'cmap', 'GDEF', 'GSUB' or 'GPOS', every call with that font reports `FontTableDamaged` (8) once, naming the first such table and the reason. The output is unchanged: damaged parts read as empty (the malformed-font contract).
+- Source: decision. D-514 stage 7 audit TS-05 (name proposed by the audit); Chuvadi.OpenType's damaged-data rule (README "Behaviour on damaged data").
+- Code: src/Chuvadi.Text.Shaping/ShapingFont.cs, src/Chuvadi.Text.Shaping/TextShaper.cs
+
+## R-TS-0124
+- Rule: Under `Script.Detect`, when a character after the first one that has a script (not Common, Inherited or Unknown) has another such script and its Script_Extensions don't list the first, the run is still shaped as the first script (R-TS-0061) and `MixedScriptRun` (7) is reported once per call. An explicit script is not checked.
+- Source: spec + decision. UAX #24 (Script and Script_Extensions); UCD 18.0.0 Scripts.txt and ScriptExtensions.txt. Reporting rather than splitting: decision, pending Arun's choice (D-514 stage 7 audit TS-04; the triage note's question 1).
+- Code: src/Chuvadi.Text.Shaping/TextShaper.cs
+
+## R-TS-0125
+- Rule: Supersedes R-TS-0073 in part (its "the first stage ... isn't limited"). In the Indic engine the first stage (rvrn, ccmp, locl) also matches inside one syllable, as the basic and presentation forms do. Its ligatures still look past a ZWJ (R-TS-0062): the ligature ZWJ stop of R-TS-0109 applies to the basic and presentation forms only. The discretionary features after the presentation forms (calt, clig, rlig and the rest) stay unlimited.
+- Source: statement. inputs/phase3-blackbox-statement-12.md Q5 feature table (Telugu Ka + e: 'ccmp' and 'locl' form past a ZWJ; Carlito f + i under Telu: nothing forms in 'ccmp' or 'locl', while 'calt', 'clig' and 'rlig' form fi) and controls 5, 6; "Rule observed for Q5" ("ccmp and locl also stay inside one syllable"). 'rvrn' goes with the stage it is applied in: decision, untested.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs, src/Chuvadi.Text.Shaping/Engine/LookupApplier.cs
+
+## R-TS-0126
+- Rule: Under the Indic engine the 'liga' feature is not applied, whether by default or asked for with a feature setting. Its lookups still apply under the default engine.
+- Source: statement. inputs/phase3-blackbox-statement-12.md Q5 3, 4 and controls 4, 10, 11 ("a liga lookup never runs in this setup, even with liga switched on explicitly"), the feature table's 'liga' row (forms under Latn only). Ignoring an explicit setting too: following the statement; listed for approval.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicPlan.cs
+
+## R-TS-0127
+- Rule: Supersedes R-TS-0017 in part (its default list). 'clig' is on by default in both engines, with ccmp, locl, calt, liga, cpsp, kern, mark and mkmk, and a setting with value 0 switches it off. In the Indic engine it applies with the discretionary features (not limited to a syllable; its ligatures look past a ZWJ).
+- Source: spec + statement. OpenType 1.9.1 feature registry, 'clig' ("UI suggestion: This feature should be active by default"); inputs/phase3-blackbox-statement-12.md Q5 feature table ('clig' forms under Latn and under Telu, past a ZWJ, and across f and i).
+- Code: src/Chuvadi.Text.Shaping/Engine/ShapePlan.cs
+
+## R-TS-0110
+- Rule: Supersedes R-TS-0083 (the same rule; its source is now a statement, not a decision). The dot reph U+0D4E (Consonant_Preceding_Repha) is the reph of the consonant, independent vowel or placeholder that follows it, as Ra + Halant is, and is placed as the reph is (AfterMain, steps a to f). Followed by anything else, or by nothing, it starts a broken syllable whose dotted circle goes after it, and it is that circle's reph: with a halant after the circle, it goes after the halant and a joiner after it.
+- Source: Unicode + statement. The Unicode Standard 18.0, chapter 12, Malayalam "Dot Reph"; MS-MLYM "Reorder reph" step b; inputs/phase3-blackbox-statement-9.md P3-A3 1 to 11 and controls 1 to 11 (over a consonant, conjunct, chillu, typed circle, NBSP, independent vowel or digit; on an inserted circle before a joiner, a space, a virama, another dot reph or nothing, after the virama and its joiner; both Malayalam fonts).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs, src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0111
+- Rule: Supersedes R-TS-0084 (the same rule; its "two reverse" is now a statement, not a decision). In Malayalam and Tamil (reorder class BeforeMain), final reordering moves each pre-base matra glyph in turn immediately before the main consonant, after any half forms and after a halant + ZWJ before it. Two pre-base matras end up in reverse order.
+- Source: spec + statement. MS-MLYM and MS-TAML "Character reordering Classes" (BeforeMain), "Reorder matras"; inputs/phase3-blackbox-statement-9.md P3-A1 1 to 8 and controls 1 to 9 (two or three pre-base signs always reversed, on a consonant, independent vowel, chillu, typed or inserted circle, conjunct, after a half form or a visible virama; both Malayalam fonts); the corpus (one Malayalam line, two Tamil lines).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs, src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0112
+- Rule: Supersedes R-TS-0085 (the same rule; Malayalam now rests on a statement). Supersedes R-TS-0068 in part (its 'blwf' mask outside Devanagari), as R-TS-0085 did. Under an old script tag, 'blwf' applies to the glyphs before the base too (the half mask bit) in Devanagari only. In the other scripts it applies to the glyphs after the base (the post mask bit), so a consonant before the base takes its half form.
+- Source: statement + decision. inputs/phase2-blackbox-statement-4.md F1 (Devanagari); inputs/phase3-blackbox-statement-9.md P3-A1 5 and P3-A2 12 (mlym: La or Ra + Virama before the base gives its half form, 150 or 148, not a below-base form). The other scripts: decision, as before.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicPlan.cs
+
+## R-TS-0113
+- Rule: Supersedes R-TS-0086 (the same rule; its position is now a statement, not a decision). The Malayalam pure killers U+0D3B and U+0D3C (Pure_Killer) are vowel signs for the syllable: they take the vowel sign's slot, a vowel sign may follow, and an avagraha takes none. They go after the below-base consonants and before the post-base ones (BeforePost), so before U+0D3E and U+0D57 too.
+- Source: UCD + statement. UCD 18.0.0 IndicSyllabicCategory (Pure_Killer); inputs/phase3-blackbox-statement-9.md P3-A2 1 to 14 and controls 1 to 13 (straight after the base or its conjunct and below-base forms, before post-base forms and every vowel sign after the base, whatever the input order; on a circle after an anusvara or visarga and on an avagraha; on a chillu with no circle; two killers in typed order; both Malayalam fonts).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs
+
+## R-TS-0114
+- Rule: Supersedes R-TS-0050 in part (its "vedic signs go to the end", for the Gurmukhi udaat). The Gurmukhi udaat U+0A51 goes after the base and its below-base forms and before a post-base consonant (BeforePost), but not ahead of a sign typed before it (it then keeps that sign's position, after it).
+- Source: statement + corpus. inputs/phase2-blackbox-statement-7.md K3 control 6 (Ka + Halant + Ya + udaat: udaat before the post-base Ya), controls 15, 16 (after the below-base Ra and Va); inputs/phase2-blackbox-statement-4.md H6 (the udaat with the nasal signs, unchanged); the corpus (words 2162 and 2882: Ka + yakash + udaat keeps the typed order). Every Gurmukhi row of statements 3 to 7 matches (102 of 102).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0128
+- Rule: Supersedes R-TS-0098 (U+0CF3 no longer ends the modifiers). A Kannada syllable takes at most two syllable modifiers after its signs (anusvara U+0C82, visarga U+0C83, candrabindu U+0C81, U+0CF3), in any order, repeated or not. A third starts a broken syllable with its dotted circle. A vowel sign or nukta after a modifier still starts one (as before).
+- Source: statement. inputs/phase3-blackbox-statement-13.md Q6 1 to 6 and controls 1 to 12 (U+0CF3 followed by an anusvara, visarga, candrabindu or U+0CF3: no circle; the third modifier always on a circle, whichever it is); statement 10 P3-A8 4 (the candrabindu there is the third). Kannada only: the statement tests Kannada; other scripts unchanged (decision, the narrowest reading).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0129
+- Rule: After a vowel sign, a ZWNJ followed by a syllable modifier stays in the syllable, and the modifiers follow it there (no dotted circle). The ZWNJ takes the position of the sign before it (R-TS-0050), and opens its own cluster with the mark after it (R-TS-0047).
+- Source: statement. inputs/phase3-blackbox-statement-13.md Q7 controls 9 and 10 (Devanagari Ka + i or u + ZWNJ + candrabindu: no circle, the ZWNJ and candrabindu in cluster 2, the ZWNJ before Ka with the i).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0130
+- Rule: Supersedes R-TS-0097 (its grouping by syllable). The merge for a glyph that moved (R-TS-0047) is a union over source clusters again, except for a ZWNJ in the stretch: it takes the merged cluster on its own, and the glyphs that share its source cluster (the mark after it, in its syllable or the next) keep theirs. When the ZWNJ's cluster is the smallest of the stretch, it is joined as before.
+- Source: statement. inputs/phase3-blackbox-statement-10.md P3-A8 1, 2 and control 6; inputs/phase3-blackbox-statement-13.md Q7 1 to 4 (Devanagari, Bengali, Telugu: the circle and mark after a moved ZWNJ keep its index) and controls 9, 10 (in the same syllable, the candrabindu after a moved ZWNJ keeps 2); the Bengali and Odia reph lines of the corpus (a vowel sign sharing the base's cluster joins the merge), which ruled out a merge by position only.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0115
+- Rule: Supersedes R-TS-0093 in part (its "on a dotted circle, on a typed circle or on a placeholder"). A Bindu that is a letter (R-TS-0091: U+09FC, U+0C80, U+0D04) also takes each further halant + consonant with such a form, as a consonant base does; an avagraha still takes none (R-TS-0096).
+- Source: statement. inputs/phase3-blackbox-statement-14.md P3-A10 11 and control 5 (U+0C80 + halant + Ssa + halant + Ka: both consonants subscript, one cluster, no circle); P3-A10 10, 12 (U+09FC and U+0D04: the consonant has no such form, so it stands alone, unchanged); P3-A10 1 to 7 (avagraha: unchanged).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0116
+- Rule: Supersedes R-TS-0093 in part (its "a below-base form, or a post-base form"). A consonant with a pre-base form (the pre-base Ra, 'pref') also joins a dotted circle, a typed circle or a placeholder, and then goes in front of it, as it goes in front of a consonant base; where the font makes the Ra post-base instead (mlym, 'pstf'), it stays after it.
+- Source: statement. inputs/phase3-blackbox-statement-14.md P3-A15 3 (mlm2: Ra 162 in front of the inserted circle; mlym: after it, one cluster) and controls 3 to 6 (Ka and the typed circle the same way), P3-A15 1, 2, 4 to 8 (post-base and below-base forms, unchanged).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0131
+- Rule: Supersedes R-TS-0061 in part (its "a run that mixes scripts is shaped as its first script") and supersedes R-TS-0124 (MixedScriptRun is withdrawn; value 7 is left unused). Under `Script.Detect` the run is split into script runs by `ScriptItemizer` (R-TS-0101, UAX #24), and each run is shaped with its own script and engine into the one buffer, its clusters the UTF-16 indices of the whole text. The diagnostics are checked per run, each kind still at most once per call (R-TS-0014). A run with no letter of a specific script is one Latin run, as before. With an explicit script nothing is split.
+- Source: decision + spec. D-520 (Arun, the stage-7 triage question 1, option (a)); UAX #24 section 5 through R-TS-0101; the D-514 stage 7 audit TS-04 ("Dr. रमेश" in one run).
+- Code: src/Chuvadi.Text.Shaping/TextShaper.cs
+
+## R-TS-0132
+- Rule: The local gate takes Bench's black-box regression pack (`--regression <folder>`, with `--mods <folder>` for the test-only font copies): every row of regression-rows.json is shaped with its font (checked against the pack's source SHA-256), script, features (D-68 is the default features with cpsp off, then each listed feature off) and input, and compared with the expected output, glyph ids or glyph names (from a version 2.0 'post' table) as the row gives them. A row that doesn't match fails the gate; rows that can't run are counted as skipped.
+- Source: decision. D-520 (add the pack to the gate); the pack's README (row fields, the D-68 feature set, the names format).
+- Code: tools/Chuvadi.Text.Shaping.Gate/Program.cs
+
+## R-TS-0133
+- Rule: Supersedes R-TS-0022 in part (in Indic text). A ligature that takes in the base consonant is the base (as before) and also takes the base's feature mask, so the features meant for glyphs before the base (half) don't apply to it.
+- Source: statement. inputs/phase2-blackbox-statement.md Q1 13 (Ka + Halant + Ssa + Halant: the KSSA conjunct 90 and a visible halant 103, not the half form of the conjunct); Bench regression pack row R0039.
+- Code: src/Chuvadi.Text.Shaping/Engine/LookupApplier.cs
+
+## R-TS-0134
+- Rule: Supersedes R-TS-0129 in part (ZWNJ only). After a vowel sign, a joiner (ZWJ or ZWNJ) followed by a syllable modifier or by a second joiner stays in the syllable; the modifiers after it join it, and a second joiner starts a broken syllable with its dotted circle before it. A ZWJ stays in the cluster before it (level 0); a ZWNJ opens its own (R-TS-0047).
+- Source: statement. inputs/phase3-blackbox-statement-16.md Q9 1 to 5 and controls 1 to 10 (ZWJ or ZWNJ: no circle; two ZWNJs or two ZWJs: a circle after the first; the clusters).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0135
+- Rule: Supersedes R-TS-0128 in part (its "Kannada only"). Every Indic script's syllable takes at most two syllable modifiers (candrabindu, anusvara, visarga, Kannada U+0CF3, Gurmukhi adak bindi and bindi, the nasal signs after the udaat counted too); the third starts a broken syllable with its dotted circle, which takes the fourth as well. The Tamil visarga U+0B83 isn't a modifier there (unchanged: it stands on its own).
+- Source: statement. inputs/phase3-blackbox-statement-16.md Q8 1 to 11 and controls 1 to 12 (Devanagari, Bengali, Gujarati, Odia, Gurmukhi, Telugu, Malayalam in both fonts, Tamil, Kannada; control 8, Tamil visarga).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0136
+- Rule: Supersedes R-TS-0027 in part (its advance zeroing, in the default engine). After GPOS (and before attachment offsets are resolved), the default engine sets the advance of every glyph the font's GDEF classes as a mark to 0, attached or not, whatever lookups ran. The Indic engine keeps mark advances (R-TS-0103, confirmed).
+- Source: statement. inputs/phase3-blackbox-statement-15.md Q3 9 and controls 6 to 8 (Tamil text as Latn: the anusvara's 352 is 0 with dist, mark, abvm and kern off; the copy with the anusvara unclassified keeps 352), Q3 1 to 5 and controls 1 to 5, 9 to 12 (Indic shaping keeps it; only 'dist' takes it back). Zeroing after GPOS rather than before: decision, the rows can't tell them apart.
+- Code: src/Chuvadi.Text.Shaping/Engine/DefaultShaper.cs
+
+## R-TS-0137
+- Rule: Supersedes R-TS-0027 in part (its advance zeroing at attachment, E9 b, now removed in both engines) and R-TS-0103 in part (its condition). Attaching a glyph by a mark-attachment lookup never changes its advance; the default engine's zeroing of every GDEF mark after GPOS (R-TS-0136) is the only rule that sets a mark's advance to 0, so a glyph the font doesn't class as a mark keeps its advance when attached. The Indic engine keeps mark advances (R-TS-0103) only when the font declares the script, by its new or its old tag (for example tml2 or taml), in GSUB or GPOS; DFLT doesn't count. When it doesn't, every GDEF mark ends at advance 0, as in the default engine.
+- Source: statement + spec. inputs/phase3-blackbox-statement-15-latin-rows.md (the Latin rows restated, D-615): rows 6 and 7 (U+0323, glyph 1775, a GDEF mark, ends at 0 under Latn attached or not), row 10 (shaped as Tamil or Devanagari in a font that declares neither, it ends at 0, not 495), the copy with the mark class removed (it keeps 495 under both scripts, attached by the same lookup), the copies declaring tml2 or taml (row 10 keeps 495). OpenType 1.9.1 GPOS "Lookup Type 4" ("Placement of the base glyph and advances of both glyphs are not affected"). Counting a declaration in GSUB or GPOS alone: decision, Bench didn't test one table alone (asked, D-623).
+- Code: src/Chuvadi.Text.Shaping/Engine/LookupApplier.cs, src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs, src/Chuvadi.Text.Shaping/Engine/Indic/IndicPlan.cs
+
+## R-TS-0138
+- Rule: Supersedes R-TS-0137 in part (which tables count). The Indic engine keeps mark advances only when the font's GSUB script list has one of the script's tags, new or old (for example tml2 or taml, dev2 or deva); GPOS's script list makes no difference, and DFLT doesn't count. A font with the tag in GPOS only, or with no GSUB, has its GDEF marks end at advance 0 under that script, as in the default engine. A GSUB script record with the tag counts whatever features it lists.
+- Source: statement + decision. inputs/phase3-blackbox-statement-19.md (D-633): the Latin font with tml2, taml or dev2 added to GSUB only keeps the dot below's 495 under Tamil or Devanagari, attached or not (rows 1, 2, 5, 6, 9, 10); added to GPOS only, it ends at 0, as with neither (rows 3, 4, 7, 8, 11, 12; controls 1 to 4); in both, 495 (controls 5 to 8); the attachment is the same in every case. A record with no features counting: decision (statement 19 "Not tested"; Rule 5 item 167).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicPlan.cs, src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+
+## R-TS-0117
+- Rule: Supersedes R-TS-0111 in part (its "two pre-base matras end up in reverse order", for joiners). In Malayalam and Tamil, when final reordering moves the pre-base matra glyphs before the main consonant and reverses them, a joiner (ZWJ or ZWNJ) right after a matra glyph stays right after that glyph: the matra glyphs swap, each with the joiners that follow it.
+- Source: statement. inputs/phase3-blackbox-statement-17.md P3-A16 4 (both Malayalam fonts), 8 and control 16 (Tamil), P3-A17 5, 6 (both fonts), P3-A19 4 (the joiner right after the pre-base e, in front of the base); the rule observed for P3-A16 ("the joiner follows the last part of the vowel sign"). The other scripts already matched (P3-A16 1, 9, 13; P3-A17 1 to 4).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0118
+- Rule: Supersedes R-TS-0130 in part (its "the glyphs that share the ZWNJ's source cluster keep theirs", under the old model). Under the old model (mlym), a syllable whose final order has a pre-base matra in front of its base takes everything from that matra to the syllable's end into one cluster, the smallest; a ZWNJ and the mark after it are included. Glyphs in front of the matra (a Ra + virama) keep their cluster. The new model (mlm2) is unchanged.
+- Source: statement. inputs/phase3-blackbox-statement-17.md P3-A16 4, 5, P3-A17 5, P3-A18 3 (mlym: all cluster 0; mlm2: the ZWNJ and the anusvara keep the ZWNJ's index) and P3-A17 6 (mlym: the Ra + virama in front keeps cluster 0, the rest cluster 2); the rule observed for P3-A19 (the mlym exception). From the matra to the syllable's end: the narrowest reading of what was observed (every mlym row has the ZWNJ after the matra).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0119
+- Rule: Supersedes R-TS-0109 in part (its "contexts still do", for a context's input glyphs). In the Indic basic and presentation stages (LigatureStopsAtZwj), a context lookup's input glyphs don't look past a ZWJ, as a ligature's components don't; its backtrack and lookahead still look past one, and elsewhere nothing changes.
+- Source: statement + font. inputs/phase3-blackbox-statement-17.md P3-A16 3 against control 3 (Bengali aa + ZWJ + candrabindu: the candrabindu stays after the aa-part and the ZWJ, at (−150, 0); without the ZWJ it comes between Ka and the aa-part). The Bengali font's 'abvs' lookup 160 (LookupFlag 0, a context with input aa + candrabindu that swaps them through lookup 13): read from the font's GSUB. Input only: the narrowest reading; R-TS-0109's sources (statement 11 Q2) are unchanged.
+- Code: src/Chuvadi.Text.Shaping/Engine/LookupApplier.cs
+
+## R-TS-0139
+- Rule: (Number confirmed by Shaping, D-656: Shaping's next free number, given to the D-415 author.) Supersedes R-TS-0134 in part (its "after a vowel sign", for a broken syllable). In a broken syllable that starts with a vowel sign, a joiner (ZWJ or ZWNJ) followed by a syllable modifier stays in the syllable, and the modifiers after it join it: one dotted circle, inserted as the base, with the vowel sign and the joiner placed as on any base. A second joiner there is not covered (not observed).
+- Source: statement. inputs/phase3-blackbox-statement-17.md P3-A18 control 5 (Devanagari i + ZWJ + candrabindu with no base: one circle, the i and the ZWJ in front of it, all cluster 0).
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicShaper.cs
+
+## R-TS-0140
+- Rule: Supersedes R-TS-0079 in part (its source: the decision for U+0D44, U+0D62 and U+0D63 is now a statement; the rule is unchanged). Malayalam U+0D44, U+0D62 and U+0D63, which the MS-MLYM table doesn't list, take the class of the other below signs: after the post-base consonants (AfterPost).
+- Source: statement. inputs/phase3-blackbox-statement-14.md P3-A13 6 to 9 and controls 14, 15, 20, 21 (both Malayalam fonts: U+0D44 and U+0D62 after the post-base Ya and Va; after a killer; in input order with aa), and P3-A13 10 with controls 4 to 13 (the mlm2 difference there is the font's Ka + La conjunct, not the class); the rule observed for P3-A13.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs
+
+## R-TS-0141
+- Rule: Supersedes R-TS-0088 in part (its source: the decision for Telugu U+0C62 and U+0C63 is now a statement; the rule is unchanged). Telugu U+0C62 and U+0C63, which MS-TELU doesn't list, take the class MS-KNDA gives U+0CE2 and U+0CE3: after the base and before the below-base consonants (BeforeSub).
+- Source: statement. inputs/phase3-blackbox-statement-14.md P3-A13 1 to 5 and controls 1 to 3, 16 to 19 (U+0C62 goes where the u goes, in front of a post-base Va form, while the vocalic r goes after it; Kannada U+0CE2 the same, control 19); the rule observed for P3-A13. The reading of MS-TELU's cut-off "BeforeSubscript/" cell stays R-TS-0088's.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs
+
+## R-TS-0142
+- Rule: Supersedes R-TS-0089 (its source: the decision is now a statement; the rule is unchanged). In Telugu and Kannada, 'blwf' applies only to the glyphs after the base (the post mask bit), not to the whole syllable: a consonant before the base keeps its halant form even when it has a below-base form.
+- Source: statement. inputs/phase3-blackbox-statement-14.md P3-A12 1 to 8 and controls 1 to 13 (Telugu and Kannada: a consonant after a halant with no below-base form starts a new syllable, the consonants before it keep their 'haln' forms, and the reph goes between the two parts; only an 'akhn' conjunct holds together); the rule observed for P3-A12 ("This confirms R-TS-0089"). The corpus lines of R-TS-0089 still agree.
+- Code: src/Chuvadi.Text.Shaping/Engine/Indic/IndicCategories.cs

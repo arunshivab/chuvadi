@@ -26,17 +26,20 @@ public enum VariationSequenceKind
 /// platform 3 with encoding 1 or 10) in a format this reader maps; among them a
 /// 32-bit format (10, 12, 13) beats a 16-bit one, then platform 3 beats platform 0,
 /// then the higher encoding ID, then the earlier record. Without a Unicode
-/// subtable, (3, 0) Symbol is used with code points looked up as they are, then
-/// (1, 0) Mac Roman with code points converted to Mac Roman bytes.
+/// subtable, (3, 0) Symbol is used with code points looked up as they are, and U+0020 to U+00FF that have no glyph
+/// also tried at OS/2.usFirstCharIndex + (code point − 0x20), the single-byte mapping the OpenType spec describes for
+/// symbol fonts (0xF020 when the font has no OS/2 table); then (1, 0) Mac Roman with code points converted to Mac Roman
+/// bytes.
 /// </remarks>
 public sealed class CharacterMap
 {
     private readonly CmapSubtable[] _subtables;
     private readonly CmapSubtable? _variation;
     private readonly bool _macRoman;
+    private readonly int _symbolBase;
 
     // TRACE R-OT-0016
-    internal CharacterMap(ReadOnlyMemory<byte> table, int glyphCount)
+    internal CharacterMap(ReadOnlyMemory<byte> table, int glyphCount, int symbolFirstChar = 0xF020)
     {
         ReadOnlySpan<byte> s = table.Span;
         int count = BigEndian.U16(s, 2);
@@ -102,6 +105,11 @@ public sealed class CharacterMap
         Selected = best;
         _macRoman = best is not null && best.PlatformId == 1;
 
+        // TRACE R-OT-0060
+        // A Windows Symbol subtable: single-byte text (U+0020 to U+00FF) maps to the code points from
+        // OS/2.usFirstCharIndex on, when the code point itself has no glyph (OT cmap, Symbol encoding).
+        _symbolBase = best is not null && best.PlatformId == 3 && best.EncodingId == 0 ? symbolFirstChar : -1;
+
         foreach (CmapSubtable sub in _subtables)
         {
             if (sub.Format == 14 && sub.PlatformId == 0 && sub.EncodingId == 5)
@@ -137,7 +145,13 @@ public sealed class CharacterMap
             return b < 0 ? 0 : Selected.GetGlyph(b);
         }
 
-        return Selected.GetGlyph(codePoint);
+        int glyph = Selected.GetGlyph(codePoint);
+        if (glyph == 0 && _symbolBase >= 0 && codePoint is >= 0x20 and <= 0xFF)
+        {
+            glyph = Selected.GetGlyph(_symbolBase + codePoint - 0x20);
+        }
+
+        return glyph;
     }
 
     /// <summary>Returns whether the font maps a code point to a glyph other than .notdef.</summary>

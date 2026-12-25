@@ -155,3 +155,36 @@ the paths given and writes their SHA-256 into the generated file's header.
 Not used (C8, D-386): third-party write-ups of Indic shaping, because they are written from knowledge of a shaper's
 source. Behaviour the specs leave open comes from black-box statements (docs/Chuvadi.Text.Shaping/inputs/), asked in
 inputs/phase2-blackbox-questions.md.
+
+## Phase 3 (Text.Shaping, from 2026-12-13)
+
+Unicode:
+- UAX #24 Unicode Script Property, revision 41, https://www.unicode.org/reports/tr24/ (fetched 2026-12-13), section 5
+  "Implementation Notes", for R-TS-0101 :
+  009e2e6db21ac136223966d3fb8d146c527e7f7714a22231ad3b812ad7827ded
+- UCD 18.0.0 BidiBrackets.txt, https://www.unicode.org/Public/18.0.0/ucd/BidiBrackets.txt (fetched 2026-12-13), pinned in
+  tools/ucd/18.0.0/ for R-TS-0101 :
+  4b3b62e4a14b84ee752808c810c602534921c09a4a1bf78cfbee566d66c125b3
+- UCD 18.0.0 ScriptExtensions.txt, already pinned in tools/ucd/18.0.0/, now read by the generator for R-TS-0101.
+- UAX #9 Unicode Bidirectional Algorithm, https://www.unicode.org/reports/tr9/ (fetched 2026-12-13), BD16 only (a
+  63-element bracket stack; U+3009 and U+232A compared as equivalent), for R-TS-0101 :
+  3c281b38800bad85b16bf3a169b8cb693d8a2dbceb60903feb26e68a2659ee8a
+
+Microsoft script development specs for the south Indic scripts (fetched 2026-12-13 from
+https://learn.microsoft.com/en-us/typography/script-development/<script>; given to the D-415 author chat in
+shaping-phase3-handover.zip):
+- tamil 70c2eae96c4cf4dc8625f13d7d72775107ba81d222f9c512bc0e4741e3ad6dbf
+- telugu a25430cd795a49ce69bfc5ba08517c4e4d2daf6a4c8d64ab5b46b4524bc6d7ec
+- kannada 2fe59887579fb5ece318bdcd03ff907b0af4dee651802a0cd8d22eea940a5139
+- malayalam 74df36aac5f86808cd3af23ae9157e9101bb32556beeb3515dce242a5a9d9f5c
+
+D-514 stage 7 audit (Text.Shaping chat, 14 December 2026):
+- OpenType cmap, "Windows platform (platform ID = 3)", the Symbol encoding paragraph ("A format 4 subtable would be
+  used, typically with up to 224 graphic characters assigned at code positions beginning with 0xF020 ... some
+  applications would represent the symbol characters in text using a single-byte encoding, and then map 0x20 to the
+  OS/2.usFirstCharIndex value in the font"), https://learn.microsoft.com/en-us/typography/opentype/spec/cmap (read
+  for the TS-06 question; nothing built from it yet).
+- For R-OT-0059 and R-TS-0121 to R-TS-0124: only sources already listed (the OpenType table directory, common table
+  formats, GSUB, GPOS, GDEF and cmap headers; UCD 18.0.0 Scripts.txt, ScriptExtensions.txt, IndicPositionalCategory.txt,
+  IndicSyllabicCategory.txt and UnicodeData.txt's Bidi_Class; UAX #9, #24, #44). No shaper source; the audit report
+  and its probe kit (Chuvadi's own tests, no shaper used) are the inputs.

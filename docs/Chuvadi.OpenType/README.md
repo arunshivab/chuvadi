@@ -3,7 +3,8 @@
 Reads OpenType and TrueType fonts in pure .NET with no dependencies (D-75 / S2 boundary B3: the shared
 font reader under Chuvadi.Text.Shaping, for Layout, Print and later Pdf). Tag: `opentype-vX.Y.Z`.
 
-Status: 0.1.0 (tag `opentype-v0.1.0`, D-206 P13(a), D-316). Phase 1 of design note v1: the font reader with layout views.
+Status: 0.2.0, unreleased (D-520; tag `opentype-v0.2.0`, with Text.Shaping 0.1.0). 0.1.0 was the first release (tag
+`opentype-v0.1.0`, D-206 P13(a), D-316): phase 1 of design note v1, the font reader with layout views.
 
 ## What it reads
 
@@ -17,7 +18,9 @@ Status: 0.1.0 (tag `opentype-v0.1.0`, D-206 P13(a), D-316). Phase 1 of design no
 - 'head', 'maxp', 'hhea' (always read), 'OS/2', 'post' header, 'name', 'kern' (read on first use).
 - 'cmap': formats 0, 2, 4, 6, 10, 12, 13 and 14 (`CharacterMap`, `CmapSubtable`), with a fixed choice of
   the Unicode subtable, variation-sequence lookups and enumeration, `HasGlyph` and `HasSymbolSubtable`. A sequence a
-  font lists both as a default and with its own glyph is enumerated twice; the lookups give its own glyph.
+  font lists both as a default and with its own glyph is enumerated twice; the lookups give its own glyph. With a
+  (3, 0) Symbol subtable, single-byte text U+0020 to U+00FF that has no glyph is looked up again in the font's
+  U+F0xx range (from OS/2.usFirstCharIndex).
 - 'hmtx' advances and left side bearings.
 - Glyph bounds: from 'glyf' headers (TrueType) or by running the Type 2 charstrings of 'CFF ' (curve
   extremes included, CID-keyed fonts supported).
@@ -44,7 +47,8 @@ CFF endchar.
 
 Loading throws `OpenTypeFormatException` only when the container header, the table directory, 'head' or
 'maxp' is unusable. After that nothing throws: a table record pointing outside the data counts as absent,
-and reads past the end of a table return 0.
+and reads past the end of a table return 0. `OpenTypeFont.Damage` lists what was found damaged: records outside
+the data, and structural problems in 'GSUB', 'GPOS', 'GDEF' and 'cmap' (empty for an intact font).
 
 ## Trimming and AOT
 

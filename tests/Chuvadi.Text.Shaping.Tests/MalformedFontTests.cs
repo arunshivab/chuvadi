@@ -66,19 +66,36 @@ public class MalformedFontTests
 
         ShapedRun run = ShapeTimed(data, expected[1], expected[2]);
         Assert.NotEmpty(run);
-        if (expected[3] != "glyphs" && !IsPendingTamilShaping(expected[1]))
+        if (expected[3] != "glyphs")
         {
             Assert.Equal(expected[3], Format(run));
         }
     }
 
-    [Fact(Skip = "Exact Tamil glyphs need the Tamil shaping of phase 3 (design note v1); load, no-exception and time are checked now.")]
+    // Phase 3 (Tamil, R-TS-0087): the exact glyphs of the d.6 Tamil fixtures.
+    [Fact]
     public void TamilFixturesGiveTheExactExpectedGlyphs()
     {
         foreach (string[] expected in DataLines("expected.tsv").Where(f => f[1] == "Taml" && f[3] != "glyphs" && f[3] != "load-fails"))
         {
             Assert.Equal(expected[3], Format(ShapeTimed(Build(expected[0]), expected[1], expected[2])));
         }
+    }
+
+    // TRACE R-TS-0123
+    // D-514 stage 7 audit, TS-05: the fixtures whose GSUB is cut short, points past the end or has length 0 still shape
+    // (above), and say so; the base font and the renamed table (absent, not damaged) don't.
+    [Fact]
+    public void DamagedGsubFixturesReportIt()
+    {
+        foreach (string fixture in new[] { "M5-tamil-gsub-past-eof.ttf", "M6-tamil-gsub-zero-length.ttf" })
+        {
+            Assert.Contains(ShapeTimed(Build(fixture), "Taml", "0B95 0BC6").Diagnostics, d => d.Kind == ShapingDiagnosticKind.FontTableDamaged);
+        }
+
+        byte[] intact = File.ReadAllBytes(Path.Combine(Folder, "M3-base-LiPi-Sans-Tamil.ttf"));
+        Assert.DoesNotContain(ShapeTimed(intact, "Taml", "0B95 0BC6").Diagnostics, d => d.Kind == ShapingDiagnosticKind.FontTableDamaged);
+        Assert.DoesNotContain(ShapeTimed(Build("M2-tamil-gsub-renamed.ttf"), "Taml", "0B95 0BC6").Diagnostics, d => d.Kind == ShapingDiagnosticKind.FontTableDamaged);
     }
 
     [Fact]
@@ -117,8 +134,6 @@ public class MalformedFontTests
 
         Assert.True(time.Elapsed < TimeSpan.FromSeconds(120), $"took {time.Elapsed}");
     }
-
-    private static bool IsPendingTamilShaping(string script) => script == "Taml";
 
     private static ShapedRun ShapeTimed(byte[] data, string script, string codePoints)
     {

@@ -1,5 +1,14 @@
 # Changelog — Chuvadi.OpenType
 
+## 0.2.0 (2026-12-26, D-520; tag `opentype-v0.2.0` with Text.Shaping 0.1.0)
+
+- `OpenTypeFont.Damage` and `TableDamage` (R-OT-0059): the tables the font lists that can't be read in full, with the
+  reason: directory records outside the data, and structural problems in 'GSUB', 'GPOS', 'GDEF' and 'cmap' (header,
+  lists, lookup subtable offsets, cmap subtable lengths). Reading is unchanged; damaged parts still read as empty.
+- Symbol fonts (R-OT-0060, D-520): with a (3, 0) Symbol subtable, single-byte text U+0020 to U+00FF that has no glyph
+  maps to the font's range from OS/2.usFirstCharIndex (U+F020 without an OS/2 table), as the OpenType spec describes.
+  Wingdings and Symbol text written with plain characters now finds its glyphs.
+
 ## 0.1.0 (2026-11-11)
 
 First release (tag `opentype-v0.1.0`, D-206 P13(a), D-316, D-319).

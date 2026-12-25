@@ -1,8 +1,9 @@
-// PHASE 1. Latin and the other non-complex scripts go through the engine (Engine/DefaultShaper: normalisation, GSUB,
-// GPOS); the Indic scripts keep the phase-0 path (character-to-glyph mapping and default advances) until their
-// phases (E1, D-319).
+// Every script goes through an engine: the nine Indic scripts through Engine/Indic, the rest through Engine/DefaultShaper
+// (normalisation, GSUB, GPOS). Script.Detect splits mixed text into script runs (R-TS-0131). Scripts that need an engine
+// Chuvadi lacks, right-to-left scripts and damaged tables are reported, not refused (R-TS-0120 to R-TS-0123).
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Chuvadi.OpenType;
 using Chuvadi.OpenType.Layout;
@@ -37,44 +38,59 @@ public static class TextShaper
             throw new NotSupportedException("Right-to-left shaping is not supported yet.");
         }
 
-        if (options.Script == Script.Detect)
+        OpenTypeFont f = font.Font;
+        output.Reset(f.UnitsPerEm, start, length);
+        if (font.DamageMessage is string damage)
         {
-            options = options.WithDetectedScript(DetectScript(text, start, start + length));
+            // TRACE R-TS-0123
+            output.AddDiagnostic(ShapingDiagnosticKind.FontTableDamaged, damage);
         }
 
-        OpenTypeFont f = font.Font;
-        CharacterMap cmap = f.CharacterMap;
-        output.Reset(f.UnitsPerEm, length);
-        CheckScript(f, options.Script, output);
+        if (options.Script != Script.Detect)
+        {
+            ShapeRun(font, text, start, length, options, output);
+            return;
+        }
+
+        // TRACE R-TS-0061
+        // TRACE R-TS-0124
+        // TRACE R-TS-0131
+        // Script.Detect splits the run into script runs (ScriptItemizer, UAX #24) and shapes each with its own script
+        // and engine, into the one buffer (D-520). Text with no letter of a specific script is one Latin run.
+        List<ScriptRun> runs = _runs ??= new List<ScriptRun>(4);
+        ScriptItemizer.Split(text.Slice(start, length), runs);
+        if (runs.Count == 0)
+        {
+            ShapeRun(font, text, start, length, options.WithDetectedScript(Script.Latin), output);
+            return;
+        }
+
+        for (int r = 0; r < runs.Count; r++)
+        {
+            ScriptRun run = runs[r];
+            ShapeRun(font, text, start + run.Start, run.Length, options.WithDetectedScript(run.Script), output);
+        }
+    }
+
+    [ThreadStatic]
+    private static List<ScriptRun>? _runs;
+
+    private static void ShapeRun(ShapingFont font, ReadOnlySpan<char> text, int start, int length, ShapeOptions options, GlyphBuffer output)
+    {
+        CheckScript(font.Font, options.Script, output);
+        CheckEngine(options, output);
         // TRACE R-TS-0043
+        // TRACE R-TS-0035
+        // TRACE R-TS-0011
+        // TRACE R-TS-0120
+        // The phase-0 path (R-TS-0011, R-TS-0035) is gone: every Indic script now has the Indic engine.
         if (Engine.Indic.IndicScript.For(options.Script) is not null)
         {
             Engine.Indic.IndicShaper.Shape(font, text, start, length, options, output);
             return;
         }
 
-        if (!IsIndic(options.Script))
-        {
-            Engine.DefaultShaper.Shape(font, text, start, length, options, output);
-            return;
-        }
-
-        int end = start + length;
-        int i = start;
-        while (i < end)
-        {
-            int cluster = i;
-            int cp = NextCodePoint(text, ref i, end);
-            // TRACE R-TS-0011
-            int glyph = cmap.GetGlyph(cp);
-            if (glyph == 0 && !output.HasDiagnostic(ShapingDiagnosticKind.MissingGlyph))
-            {
-                // TRACE R-TS-0014
-                output.AddDiagnostic(ShapingDiagnosticKind.MissingGlyph, string.Create(CultureInfo.InvariantCulture, $"U+{cp:X4} at index {cluster} has no glyph in the font; glyph 0 (.notdef) was used."));
-            }
-
-            output.Add(glyph, cluster, f.GetAdvanceWidth(glyph), 0, 0);
-        }
+        Engine.DefaultShaper.Shape(font, text, start, length, options, output);
     }
 
     /// <summary>Shapes a whole text into a reusable buffer.</summary>
@@ -124,27 +140,23 @@ public static class TextShaper
         output.AddDiagnostic(ShapingDiagnosticKind.ScriptNotInFont, $"The font has no layout data for the script {script}; its default script system was used.");
     }
 
-    // TRACE R-TS-0061
-    /// <summary>The Unicode Script of the run's first character that is not Common, Inherited or Unknown; Latin if none.</summary>
-    private static Script DetectScript(ReadOnlySpan<char> text, int start, int end)
+    // TRACE R-TS-0014
+    // TRACE R-TS-0121
+    // TRACE R-TS-0122
+    // Each kind once per call (R-TS-0014).
+    private static void CheckEngine(ShapeOptions options, GlyphBuffer output)
     {
-        int i = start;
-        while (i < end)
+        Script script = options.Script;
+        if (ScriptClasses.NeedsEngine(script))
         {
-            Script s = Script.FromCodePoint(NextCodePoint(text, ref i, end));
-            if (s != Script.Common && s != Script.Inherited && s != Script.Unknown)
-            {
-                return s;
-            }
+            output.AddDiagnostic(ShapingDiagnosticKind.ScriptNotShaped, "The script " + script.ToString() + " needs a shaping engine this version doesn't have; it was shaped as a simple script, so signs written before a consonant stay after it.");
         }
 
-        return Script.Latin;
+        if (options.Direction == TextDirection.LeftToRight && ScriptClasses.IsRightToLeft(script))
+        {
+            output.AddDiagnostic(ShapingDiagnosticKind.DirectionNotSupported, "The script " + script.ToString() + " is written right to left, but the run was shaped left to right, in logical order and without joining.");
+        }
     }
-
-    // TRACE R-TS-0035
-    private static bool IsIndic(Script s) =>
-        s == Script.Devanagari || s == Script.Bengali || s == Script.Gurmukhi || s == Script.Gujarati || s == Script.Odia
-        || s == Script.Tamil || s == Script.Telugu || s == Script.Kannada || s == Script.Malayalam;
 
     // TRACE R-TS-0012
     private static int NextCodePoint(ReadOnlySpan<char> text, ref int i, int end)

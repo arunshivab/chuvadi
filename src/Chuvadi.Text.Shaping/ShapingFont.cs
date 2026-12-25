@@ -37,6 +37,39 @@ public sealed class ShapingFont
     /// <summary>Gets the per-lookup glyph sets of the font's GPOS, or null when it has none.</summary>
     internal Engine.LookupDigest? GposDigest => _gposDigest ??= Font.Gpos is { } t ? Interlock(ref _gposDigest, new Engine.LookupDigest(t, Font.GlyphCount, positioning: true)) : null;
 
+    private string? _damage;
+    private int _damageRead;
+
+    // TRACE R-TS-0123
+    /// <summary>
+    /// Gets the message for <see cref="ShapingDiagnosticKind.FontTableDamaged"/>, naming the first damaged table the
+    /// shaper reads ('cmap', 'GDEF', 'GSUB', 'GPOS'), or null when they are intact. Built once per font.
+    /// </summary>
+    internal string? DamageMessage
+    {
+        get
+        {
+            if (System.Threading.Volatile.Read(ref _damageRead) == 0)
+            {
+                string? message = null;
+                foreach (TableDamage d in Font.Damage)
+                {
+                    string tag = d.Table.ToString();
+                    if (tag is "cmap" or "GDEF" or "GSUB" or "GPOS")
+                    {
+                        message = "The font's '" + tag + "' table is damaged: " + d.Reason + ". The parts that could not be read were taken as empty, so the text may be shaped as if the font lacked them.";
+                        break;
+                    }
+                }
+
+                System.Threading.Interlocked.CompareExchange(ref _damage, message, null);
+                System.Threading.Volatile.Write(ref _damageRead, 1);
+            }
+
+            return System.Threading.Volatile.Read(ref _damage);
+        }
+    }
+
     /// <summary>Gets the font's units per em.</summary>
     public int UnitsPerEm => Font.UnitsPerEm;
 

@@ -33,6 +33,16 @@ public sealed class GlyphBuffer
     /// <summary>Gets the number of glyphs.</summary>
     public int Count { get; private set; }
 
+    // TRACE R-TS-0100
+    /// <summary>
+    /// Gets the UTF-16 index, in the text passed to the shaper, where the last shaped run starts (0 after
+    /// <see cref="Clear"/>).
+    /// </summary>
+    public int TextStart { get; private set; }
+
+    /// <summary>Gets the length in UTF-16 units of the last shaped run (0 after <see cref="Clear"/>).</summary>
+    public int TextLength { get; private set; }
+
     /// <summary>Gets the units per em of the font the buffer was last shaped with (positions are in these units).</summary>
     public int UnitsPerEm { get; private set; }
 
@@ -77,6 +87,8 @@ public sealed class GlyphBuffer
     public void Clear()
     {
         Count = 0;
+        TextStart = 0;
+        TextLength = 0;
         _diagnostics?.Clear();
     }
 
@@ -91,12 +103,15 @@ public sealed class GlyphBuffer
         }
 
         ShapingDiagnostic[] diagnostics = _diagnostics is { Count: > 0 } ? _diagnostics.ToArray() : Array.Empty<ShapingDiagnostic>();
-        return new ShapedRun(glyphs, UnitsPerEm, diagnostics);
+        return new ShapedRun(glyphs, UnitsPerEm, diagnostics, TextStart, TextLength);
     }
 
-    internal void Reset(int unitsPerEm, int expected)
+    internal void Reset(int unitsPerEm, int textStart, int textLength)
     {
         Count = 0;
+        TextStart = textStart;
+        TextLength = textLength;
+        int expected = textLength;
         _diagnostics?.Clear();
         UnitsPerEm = unitsPerEm;
         EnsureCapacity(expected);
@@ -172,12 +187,21 @@ public sealed class ShapedRun : IReadOnlyList<PositionedGlyph>
 {
     private readonly PositionedGlyph[] _glyphs;
 
-    internal ShapedRun(PositionedGlyph[] glyphs, int unitsPerEm, ShapingDiagnostic[] diagnostics)
+    internal ShapedRun(PositionedGlyph[] glyphs, int unitsPerEm, ShapingDiagnostic[] diagnostics, int textStart, int textLength)
     {
         _glyphs = glyphs;
         UnitsPerEm = unitsPerEm;
         Diagnostics = diagnostics;
+        TextStart = textStart;
+        TextLength = textLength;
     }
+
+    // TRACE R-TS-0100
+    /// <summary>Gets the UTF-16 index, in the text passed to the shaper, where the run starts.</summary>
+    public int TextStart { get; }
+
+    /// <summary>Gets the run's length in UTF-16 units.</summary>
+    public int TextLength { get; }
 
     /// <summary>The diagnostics of the shaping call (D-246), each kind at most once; empty when there were none.</summary>
     public IReadOnlyList<ShapingDiagnostic> Diagnostics { get; }

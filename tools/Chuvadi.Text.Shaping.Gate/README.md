@@ -15,6 +15,10 @@ wrapper) stays the official gate; this one is for daily work and adds:
 - `--bench <rounds>`: microseconds per call, cached font and font loaded from bytes each call;
 - `--fontcheck`: font reader sanity checks on the pack fonts (glyph boxes inside the 'head' box,
   lsb = xMin when head flags bit 1 is set);
+- always: a cluster-map check on every shaped line (`ClusterMap` covers the glyphs and the text with no gap or
+  overlap, and each lookup lands on the right cluster; an inconsistent map fails the gate), with the number of lines
+  whose cluster values go backwards; and, for report only, how many lines `ScriptItemizer.Split` gives as one run of
+  the line's script, listing the others;
 - `--expect-lines <n>`: a phase target (exactly n matching lines of the 29,493 syllables and words) instead of
   the final 100% gate. The cpsp-on and oldtags lines are reported but not counted in it.
 

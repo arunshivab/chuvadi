@@ -31,7 +31,7 @@ internal static class Program
     private static readonly string[] InputFiles =
     {
         "UnicodeData.txt", "IndicSyllabicCategory.txt", "IndicPositionalCategory.txt", "DerivedCoreProperties.txt",
-        "Scripts.txt", "PropertyValueAliases.txt", "CompositionExclusions.txt",
+        "Scripts.txt", "PropertyValueAliases.txt", "CompositionExclusions.txt", "ScriptExtensions.txt", "BidiBrackets.txt",
     };
 
     private static int Main(string[] args)
@@ -60,6 +60,12 @@ internal static class Program
         (string[] scriptCodes, byte[] script) = ReadScripts(Path.Combine(dir, "Scripts.txt"), Path.Combine(dir, "PropertyValueAliases.txt"));
 
         HashSet<int> exclusions = ReadCodePointList(Path.Combine(dir, "CompositionExclusions.txt"));
+
+        // TRACE R-TS-0101
+        List<string> codeList = scriptCodes.ToList();
+        (int[] scxStarts, int[] scxEnds, ushort[] scxOffsets, byte[] scxSets) = ReadScriptExtensions(Path.Combine(dir, "ScriptExtensions.txt"), codeList);
+        scriptCodes = codeList.ToArray();
+        (int[] bracketCodePoints, int[] bracketPairs, byte[] bracketOpen) = ReadBrackets(Path.Combine(dir, "BidiBrackets.txt"));
 
         // Packed property record: gc (5 bits) | ccc (8) | isc (6) | ipc (5) | default ignorable (1).
         uint[] packed = new uint[MaxCodePoint + 1];
@@ -128,15 +134,24 @@ internal static class Program
         AppendArray(sb, "int", "DecompositionSecond", decomp.Select(d => d.B).ToArray());
         AppendArray(sb, "long", "CompositionKeys", compositions.Select(c => c.Key).ToArray());
         AppendArray(sb, "int", "CompositionValues", compositions.Select(c => c.Composite).ToArray());
+        AppendArray(sb, "int", "ScriptExtensionStarts", scxStarts);
+        AppendArray(sb, "int", "ScriptExtensionEnds", scxEnds);
+        AppendArray(sb, "ushort", "ScriptExtensionOffsets", scxOffsets);
+        AppendArray(sb, "byte", "ScriptExtensionSets", scxSets);
+        AppendArray(sb, "int", "BracketCodePoints", bracketCodePoints);
+        AppendArray(sb, "int", "BracketPairs", bracketPairs);
+        AppendArray(sb, "byte", "BracketOpen", bracketOpen);
         sb.Append("}\n");
 
         string text = sb.ToString();
         File.WriteAllText(output, text, new UTF8Encoding(false));
         int dataBytes = (2 * (propStage1.Length + propStage2.Length + scriptStage1.Length + scriptStage2.Length)) + propStage3.Length + scriptStage3.Length +
-                        (4 * propRecords.Length) + (12 * decomp.Count) + (12 * compositions.Count);
+                        (4 * propRecords.Length) + (12 * decomp.Count) + (12 * compositions.Count) +
+                        (10 * scxStarts.Length) + scxSets.Length + (9 * bracketCodePoints.Length);
         Console.WriteLine($"Unicode {version}: {propRecords.Length} property records, {propStage3.Length / BlockSize} property blocks, " +
                           $"{scriptStage3.Length / BlockSize} script blocks, {scriptCodes.Length} scripts, {decomp.Count} decompositions, " +
-                          $"{compositions.Count} compositions, {dataBytes} bytes of table data.");
+                          $"{compositions.Count} compositions, {scxStarts.Length} script-extension ranges, {bracketCodePoints.Length} brackets, " +
+                          $"{dataBytes} bytes of table data.");
         return 0;
     }
 
@@ -306,6 +321,74 @@ internal static class Program
         }
 
         return (codes.ToArray(), values);
+    }
+
+    // TRACE R-TS-0101
+    private static (int[] Starts, int[] Ends, ushort[] Offsets, byte[] Sets) ReadScriptExtensions(string path, List<string> codes)
+    {
+        List<(int From, int To, string Value)> ranges = ReadRanges(path).OrderBy(r => r.From).ToList();
+        List<byte> sets = new List<byte>();
+        Dictionary<string, ushort> setIndex = new Dictionary<string, ushort>(StringComparer.Ordinal);
+        int[] starts = new int[ranges.Count];
+        int[] ends = new int[ranges.Count];
+        ushort[] offsets = new ushort[ranges.Count];
+        for (int i = 0; i < ranges.Count; i++)
+        {
+            (int from, int to, string value) = ranges[i];
+            string[] names = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string key = string.Join(' ', names);
+            if (!setIndex.TryGetValue(key, out ushort offset))
+            {
+                offset = checked((ushort)sets.Count);
+                setIndex[key] = offset;
+                foreach (string name in names)
+                {
+                    int id = codes.IndexOf(name);
+                    if (id < 0)
+                    {
+                        id = codes.Count;
+                        codes.Add(name);
+                    }
+
+                    sets.Add(checked((byte)id));
+                }
+
+                sets.Add(0);
+            }
+
+            if (i > 0 && from <= ends[i - 1])
+            {
+                throw new InvalidDataException("ScriptExtensions.txt ranges overlap.");
+            }
+
+            starts[i] = from;
+            ends[i] = to;
+            offsets[i] = offset;
+        }
+
+        return (starts, ends, offsets, sets.ToArray());
+    }
+
+    // TRACE R-TS-0101
+    private static (int[] CodePoints, int[] Pairs, byte[] Open) ReadBrackets(string path)
+    {
+        List<(int Cp, int Pair, byte Open)> list = new List<(int, int, byte)>();
+        foreach (string raw in File.ReadLines(path))
+        {
+            string line = raw.Split('#')[0].Trim();
+            if (line.Length == 0)
+            {
+                continue;
+            }
+
+            string[] f = line.Split(';').Select(x => x.Trim()).ToArray();
+            list.Add((int.Parse(f[0], NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+                int.Parse(f[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+                f[2] == "o" ? (byte)1 : (byte)0));
+        }
+
+        list.Sort((x, y) => x.Cp.CompareTo(y.Cp));
+        return (list.Select(x => x.Cp).ToArray(), list.Select(x => x.Pair).ToArray(), list.Select(x => x.Open).ToArray());
     }
 
     private static HashSet<int> ReadCodePointList(string path)
