@@ -33,7 +33,7 @@ public enum OutlineFormat
     /// <summary>CFF version 1 outlines ('CFF ').</summary>
     Cff,
 
-    /// <summary>CFF version 2 outlines ('CFF2'). Glyph bounds are not read for CFF2 in this version.</summary>
+    /// <summary>CFF version 2 outlines ('CFF2'). Drawn at the default instance; <see cref="OpenTypeFont.TryGetGlyphBounds"/> doesn't read them, <see cref="OpenTypeFont.TryGetOutlineBounds"/> does.</summary>
     Cff2,
 }
 

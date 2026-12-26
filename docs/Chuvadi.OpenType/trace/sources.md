@@ -188,3 +188,23 @@ D-514 stage 7 audit (Text.Shaping chat, 14 December 2026):
   formats, GSUB, GPOS, GDEF and cmap headers; UCD 18.0.0 Scripts.txt, ScriptExtensions.txt, IndicPositionalCategory.txt,
   IndicSyllabicCategory.txt and UnicodeData.txt's Bidi_Class; UAX #9, #24, #44). No shaper source; the audit report
   and its probe kit (Chuvadi's own tests, no shaper used) are the inputs.
+
+## Glyph outlines, OpenType 0.3.0 (Text.Shaping chat as OpenType owner, 14 December 2026, D-531)
+
+Read for R-OT-0061 to R-OT-0068. Specifications only; no other font reader's or rasterizer's source was read, and no
+other reader's output is used as test data (D-531 item 135).
+- OpenType 1.9.1 'glyf', https://learn.microsoft.com/en-us/typography/opentype/spec/glyf (simple and composite glyph
+  descriptions, component flags, the transform, point matching, scaled and unscaled offsets).
+- OpenType 1.9.1 CFF2, https://learn.microsoft.com/en-us/typography/opentype/spec/cff2 (header, INDEX, DICTs,
+  FontDICTSelect, VariationStore, vsindex, blend).
+- CFF2 CharString format (OpenType 1.8), https://learn.microsoft.com/en-us/typography/opentype/otspec180/cff2charstr
+  (Appendix D changes from Type 2; end of data; maxstack; blend and vsindex; moveto closes the path; subroutine bias).
+- Adobe TN #5177 "The Type 2 Charstring Format" (16 March 2000), Appendix B limits and Appendix C (endchar as seac).
+- Adobe TN #5176 "The Compact Font Format Specification", https://adobe-type-tools.github.io/font-tech-notes/pdfs/5176.CFF.pdf
+  (Table 9 FontMatrix and charset defaults; §13 charsets; Table 22 predefined charsets; Appendix B Standard Encoding,
+  entered by hand into Tables/StandardEncoding.cs from the code and SID table).
+- Adobe Type 1 Font Format, https://adobe-type-tools.github.io/font-tech-notes/pdfs/T1_SPEC.pdf (seac: the accent's
+  origin at (adx, ady) from the base's).
+- PostScript Language Reference, 3rd edition, §5.11.3 CIDFontType 0 (FontMatrix concatenation of the FDArray entry
+  with the CIDFont's).
+- Apple TrueType Reference Manual, chapter 1 "Digitizing Letterform Designs" (implied on-curve points).
