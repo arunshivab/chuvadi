@@ -1,5 +1,37 @@
 # Changelog — Chuvadi.OpenType
 
+## 0.3.0 (2026-12-26, D-531; tag `opentype-v0.3.0`, its own PR after Text.Shaping phase 3)
+
+Glyph outlines, one design for Print and Layout (D-521; Arun approved items 129 to 136, D-531):
+
+- `OpenTypeFont.DrawGlyph` (an `IGlyphOutlineSink`, or a struct sink through `DrawGlyph<TSink>`), `GetGlyphOutline`
+  (a list of `GlyphOutlineCommand`), `TryGetOutlineBounds` (exact, every format) and `HasDrawableOutlines`; new types
+  `IGlyphOutlineSink`, `GlyphOutlineStatus`, `GlyphOutlineOptions`, `GlyphOutlineVerb`, `GlyphOutlineCommand`
+  (R-OT-0061).
+- TrueType: simple glyphs with implied on-curve points (R-OT-0062); composites with every transform, scaled and
+  unscaled offsets and point matching, limited in depth and count, cycles refused (R-OT-0063).
+- CFF: drawn by the same interpreter as the bounds (R-OT-0064); FontMatrix applied and scaled to units per em, with
+  CID Font DICT matrices concatenated (R-OT-0065); seac through the Standard Encoding and the charset (R-OT-0067).
+- CFF2 at the default instance (R-OT-0068).
+- `TryGetOutlineBounds` (R-OT-0066). `TryGetGlyphBounds` is unchanged: TrueType header boxes, CFF charstring units, no
+  CFF2.
+- Nothing is allocated per segment; all or nothing; font data never throws (a bad glyph id is `Malformed`).
+- `GlyphOutlineStatus.Repaired`: a CFF outline drawn after a repair (no endchar at the end, or a segment before the
+  first moveto) is given out with this status, so the repair is never silent (R-OT-0069, D-543).
+- Bounded against hostile fonts (R-OT-0070, D-556): the limit options have ceilings (depths 64, components 65,535,
+  charstring operations 10,000,000); a TrueType glyph of more than 65,535 points or contours is `LimitExceeded`; a
+  coordinate that isn't finite is `Malformed`.
+- A damaged CFF or CFF2 charstring is `Malformed` (R-OT-0085, D-664): a number, hint mask or escape cut off by the end
+  of the data, or an operator with operands its argument format doesn't allow. Before, such a glyph could come back
+  Empty or partly drawn, and so print blank with no warning.
+- A CFF charstring that runs out (or returns) without endchar before drawing anything is `Malformed` (R-OT-0087,
+  D-703). Before, it came back Empty, the status of a genuinely blank glyph. One that drew something stays `Repaired`.
+- Data after a CFF `endchar` (in the charstring, or in a caller after the subroutine that ended the glyph) is no longer
+  ignored silently (R-OT-0089, D-720): the glyph is `Repaired`, drawn up to `endchar`, or `Malformed` if nothing was
+  drawn. Before, it was `Drawn` or `Empty`.
+- Rule 5: item 143 (the limit ceilings) approved as built (D-589); items 168, 169 and 170 (damaged charstrings, a
+  charstring cut off before it draws, data after `endchar`) approved as built (D-752, D-891).
+
 ## 0.2.0 (2026-12-26, D-520; tag `opentype-v0.2.0` with Text.Shaping 0.1.0)
 
 - `OpenTypeFont.Damage` and `TableDamage` (R-OT-0059): the tables the font lists that can't be read in full, with the

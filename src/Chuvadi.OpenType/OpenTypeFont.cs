@@ -18,7 +18,7 @@ namespace Chuvadi.OpenType;
 /// table return zero. Loading throws only when the container header, the table
 /// directory, 'head' or 'maxp' is unusable.
 /// </remarks>
-public sealed class OpenTypeFont
+public sealed partial class OpenTypeFont
 {
     private static readonly Tag HeadTag = new Tag(0x68656164); // head
     private static readonly Tag MaxpTag = new Tag(0x6D617870); // maxp
@@ -49,6 +49,7 @@ public sealed class OpenTypeFont
     private NameTable? _name;
     private KernTable? _kern;
     private CffOutlines? _cff;
+    private CffOutlines? _cff2;
     private byte[]? _faceProgram;
     private readonly bool _fromCollection;
     private int _os2Read;
@@ -503,6 +504,18 @@ public sealed class OpenTypeFont
         {
             c = new CffOutlines(GetTableData(CffTag), GlyphCount);
             c = Interlocked.CompareExchange(ref _cff, c, null) ?? c;
+        }
+
+        return c;
+    }
+
+    private CffOutlines Cff2()
+    {
+        CffOutlines? c = Volatile.Read(ref _cff2);
+        if (c is null)
+        {
+            c = new CffOutlines(GetTableData(Cff2Tag), GlyphCount);
+            c = Interlocked.CompareExchange(ref _cff2, c, null) ?? c;
         }
 
         return c;
