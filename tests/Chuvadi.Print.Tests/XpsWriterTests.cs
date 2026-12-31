@@ -11,7 +11,7 @@ using Chuvadi.Print.Windows;
 
 namespace Chuvadi.Print.Tests
 {
-    public class XpsWriterTests
+    public partial class XpsWriterTests
     {
         private static readonly XNamespace X = XpsWriter.Namespace;
         private static readonly XNamespace Rel = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -444,9 +444,7 @@ namespace Chuvadi.Print.Tests
             var brace = new VectorGlyphRun(font, 10, Solid(0, 0, 0));
             brace.Glyphs.Add(new VectorGlyph(7, 0, 50, 5, "{"));
             page.Elements.Add(brace);
-            var control = new VectorGlyphRun(font, 10, Solid(0, 0, 0));
-            control.Glyphs.Add(new VectorGlyph(7, 0, 70, 5, "\u0001"));
-            page.Elements.Add(control);
+            // Text XPS can't carry (a control character) is refused since 1.0.0 r11 (D-680): see V1NeverAlterR11Tests.
 
             var e = Write(page).Content(1);
             Assert.Equal("(2:1)5,50;6,50", (string)e[0].Attribute("Indices")!);
@@ -454,7 +452,6 @@ namespace Chuvadi.Print.Tests
             Assert.Equal("5,50;6,50", (string)e[1].Attribute("Indices")!);
             Assert.Null(e[1].Attribute("UnicodeString"));
             Assert.Equal("{}{", (string)e[2].Attribute("UnicodeString")!);
-            Assert.Null(e[3].Attribute("UnicodeString"));
         }
 
         [Fact]

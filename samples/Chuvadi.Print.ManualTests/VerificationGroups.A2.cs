@@ -260,7 +260,8 @@ namespace Chuvadi.Print.ManualTests
         public static void PrintToEmitsPlannedImpressionsInOrder()
         {
             var rasterizer = new FakeRasterizer();
-            var target = new RecordingTarget();
+            // A two-sided device: since 1.0.0 (D-514) a target that does not declare SupportsDuplex is planned one-sided.
+            var target = new RecordingTarget { Capabilities = new PrintTargetCapabilities { DpiX = 72, DpiY = 72, SupportsDuplex = true } };
             PrintResult result = FakeJob(FakeDocument.Uniform(3, A4Page), rasterizer)
                 .WithCopies(2, collate: false).WithDuplex(Duplex.Vertical)
                 .PrintTo(target);
@@ -523,7 +524,7 @@ namespace Chuvadi.Print.ManualTests
             settings.PrinterDefaults = PrinterDefault.Paper;
             Require(envelope.ToArray()[4] == 3, "version 3 written with printer defaults");
             settings.Private = true;
-            Require(envelope.ToArray()[4] == SpoolEnvelope.CurrentVersion, "current version (4) written for a private job");
+            Require(envelope.ToArray()[4] == 4, "version 4 written for a private job");
         }
 
         // ------------------------------------------------------------------ conversion + PNG

@@ -15,7 +15,9 @@ PowerShell 5.x: run each command line on its own (no `&&`).
 1. **Code.** The release candidate branches are merged into `main`: A3, A4, A6, A5, Layout docs, rc.1, the D-48 removal,
    the package split, Phase 1 part 1 (rc.2), Phase 4 parts 1 to 3 (rc.3), printer defaults, auto-rotation on the
    as-is route and the printer list (rc.4), private and memory-only jobs (rc.5), the security limits (rc.6), the viewer-like defaults, page warnings and
-   `EnsureSuccess` (rc.7), and honest page counts on every route (rc.8, D-451).
+   `EnsureSuccess` (rc.7), honest page counts on every route (rc.8, D-451), the IPP printer's edge and busy-printer
+   wait (rc.8, D-456), and for 1.0.0 the non-PDF job (G1), annotation and form-field switches on every route (N1),
+   font collections (G3) and searchable clusters (G2) in XPS (D-505).
    Update your clone:
    ```powershell
    cd C:\Users\aruns\Documents\chuvadi-monorepo\chuvadi
@@ -23,7 +25,7 @@ PowerShell 5.x: run each command line on its own (no `&&`).
    git pull
    git log --oneline -3
    ```
-   Expected: `src\Chuvadi.Print\Chuvadi.Print.csproj` says `<Version>1.0.0-rc.8</Version>`.
+   Expected: `src\Chuvadi.Print\Chuvadi.Print.csproj` says `<Version>1.0.0</Version>`.
 2. **Local feed.** Chuvadi.Print.Pdf.Raster takes Chuvadi.Pdf 3.32.0 (the floor of its range) from the local feed: the folder `local-nuget` next to the folder that holds your clones (see
    `staging/README.md`), for example `C:\Users\<you>\Documents\local-nuget`. Chuvadi.Fonts 1.0.0 or later must be
    there too.
@@ -51,7 +53,7 @@ PowerShell 5.x: run each command line on its own (no `&&`).
    dotnet build Chuvadi.slnx -c Release
    dotnet test Chuvadi.slnx -c Release --no-build
    ```
-   Expected: 0 warnings. All Sheets, Docs and Print tests pass (Print: 554). No "Access is denied" from
+   Expected: 0 warnings. All Sheets, Docs and Print tests pass (Print: 777). No "Access is denied" from
    HttpListener: the IPP and hub tests listen on `localhost` without a URL reservation. If Windows Firewall
    asks about "dotnet", choose Cancel; the traffic is loopback only.
 6. **ManualTests.**
@@ -337,7 +339,7 @@ Chuvadi.Print.Pdf.Vector turns PDF pages into vector pages for the Windows queue
     ```powershell
     dotnet test staging/Chuvadi.Print.Pdf.Vector.Tests -c Release
     ```
-    Expected: all pass (0.1.0: 187). Every page is compared with the raster route pixel by pixel.
+    Expected: all pass (0.2.0: 195). Every page is compared with the raster route pixel by pixel.
 11r. **Look at the sample.**
     ```powershell
     explorer artifacts\bin\Chuvadi.Print.Pdf.Vector.Tests\Release\net10.0\print-pdf-vector-preview
@@ -354,35 +356,182 @@ Chuvadi.Print.Pdf.Vector turns PDF pages into vector pages for the Windows queue
     - Page 2 is **landscape** (the page has `/Rotate 90`), the text reading left to right.
     - `report.txt` lists for page 1: CMYK, glyphs drawn as outlines, the stand-in font, the hairline and the sampled
       shading stops; page 2: exact.
-11s. **Through a real queue.** With the "Chuvadi XPS Test" queue from 11g:
+11s. **Through a real queue.** With the "Chuvadi XPS Test" queue from 11g.
+    **Spooler wait (11s, 11v, 11w, 11x and 11y; D-1016).** Each of these tests returns once the queue has taken the
+    job; the spooler writes the port file later, sometimes minutes later (Arun's Windows 11 run: 7 seconds to about
+    6 minutes). So each print records the file's time first (`$before`) and is followed by a wait block that polls
+    until the queue is empty and the file is newer than `$before`, for up to 15 minutes. Open the file only after that;
+    if a job is still listed after 15 minutes, or the time hasn't changed, stop and send the block's output.
+    On a queue's first print the port file doesn't exist yet: the blocks then read its time as empty and wait for it
+    to appear, without an error.
+    Before each print, close every XPS Viewer window and any Edge tab showing a `chuvadi-queue` file (a viewer holding
+    the file stops the spooler writing it), and run the blocks in one PowerShell window.
     ```powershell
     $env:CHUVADI_VECTOR_QUEUE = "Chuvadi XPS Test"
+    ```
+    ```powershell
+    $before = (Get-Item C:\Users\Public\chuvadi-queue.xps -ErrorAction SilentlyContinue).LastWriteTime
     ```
     ```powershell
     dotnet test staging/Chuvadi.Print.Pdf.Vector.Tests -c Release --no-build --filter "FullyQualifiedName~The_sample_prints_through_the_queue"
     ```
     ```powershell
-    Remove-Item Env:CHUVADI_VECTOR_QUEUE
+    $deadline = (Get-Date).AddMinutes(15); do { Start-Sleep -Seconds 5; $q = @(Get-PrintJob -PrinterName "Chuvadi XPS Test"); $f = Get-Item C:\Users\Public\chuvadi-queue.xps -ErrorAction SilentlyContinue } until (($q.Count -eq 0 -and $f.LastWriteTime -gt $before) -or (Get-Date) -gt $deadline); $q | Select-Object Id, DocumentName, JobStatus; $f | Select-Object LastWriteTime, Length
     ```
-    Expected: 1 passed (the test checks `PagesPrinted` is 2: from rc.8 the queue reports the pages it printed, D-451).
-    Open `C:\Users\Public\chuvadi-queue.xps` in XPS Viewer: the same two pages as in 11r, on the
-    queue's paper. Repeat with `"Chuvadi PDF Test"` and open `C:\Users\Public\chuvadi-queue.pdf`: the same pages, the
-    first line selectable. If a real printer is available (the HP Ink Tank), repeat once with its queue name and check
-    the printout looks like the PDF.
-11v. **The queue's counts (rc.8, D-451).** With the "Chuvadi XPS Test" queue from 11g:
+    Expected: 1 passed (the test checks `PagesPrinted` is 2: from rc.8 the queue reports the pages it printed, D-451),
+    then the wait as above. Open `C:\Users\Public\chuvadi-queue.xps` in XPS Viewer: the same two pages as in 11r, on
+    the queue's paper. Close XPS Viewer. Then the PDF queue:
+    ```powershell
+    $env:CHUVADI_VECTOR_QUEUE = "Chuvadi PDF Test"
+    ```
+    ```powershell
+    $before = (Get-Item C:\Users\Public\chuvadi-queue.pdf -ErrorAction SilentlyContinue).LastWriteTime
+    ```
+    ```powershell
+    dotnet test staging/Chuvadi.Print.Pdf.Vector.Tests -c Release --no-build --filter "FullyQualifiedName~The_sample_prints_through_the_queue"
+    ```
+    ```powershell
+    $deadline = (Get-Date).AddMinutes(15); do { Start-Sleep -Seconds 5; $q = @(Get-PrintJob -PrinterName "Chuvadi PDF Test"); $f = Get-Item C:\Users\Public\chuvadi-queue.pdf -ErrorAction SilentlyContinue } until (($q.Count -eq 0 -and $f.LastWriteTime -gt $before) -or (Get-Date) -gt $deadline); $q | Select-Object Id, DocumentName, JobStatus; $f | Select-Object LastWriteTime, Length
+    ```
+    Expected: 1 passed, then the wait. Open `C:\Users\Public\chuvadi-queue.pdf` in Edge: the same pages, the first
+    line selectable. Close the Edge tab. If a real printer is available (the HP Ink Tank), repeat once with its queue
+    name and check the printout looks like the PDF.
+    ```powershell
+    $env:CHUVADI_VECTOR_QUEUE = $null
+    ```
+11v. **The queue's counts (rc.8, D-451).** With the "Chuvadi XPS Test" queue from 11g (the filter names the one
+    test; a shorter one would also run 11x's):
     ```powershell
     $env:CHUVADI_VECTOR_QUEUE = "Chuvadi XPS Test"
     ```
     ```powershell
-    dotnet test tests/Chuvadi.Print.Tests -c Release --no-build --filter "FullyQualifiedName~The_queue_named_in_CHUVADI_VECTOR_QUEUE"
+    $before = (Get-Item C:\Users\Public\chuvadi-queue.xps -ErrorAction SilentlyContinue).LastWriteTime
     ```
     ```powershell
-    Remove-Item Env:CHUVADI_VECTOR_QUEUE
+    dotnet test tests/Chuvadi.Print.Tests -c Release --no-build --filter "FullyQualifiedName~The_queue_named_in_CHUVADI_VECTOR_QUEUE_reports_the_pages_it_printed"
     ```
-    Expected: 1 passed. The test prints pages 1-2 of a three-page document through the Windows queue route and checks
-    2 pages, 2 impressions, 2 sheets and an audit page count of 2. `C:\Users\Public\chuvadi-queue.xps` then holds two A4
-    pages, each with one thin black bar, in a different place on each page. Repeat with `"Chuvadi PDF Test"`:
-    1 passed, and `C:\Users\Public\chuvadi-queue.pdf` holds the same two pages.
+    ```powershell
+    $deadline = (Get-Date).AddMinutes(15); do { Start-Sleep -Seconds 5; $q = @(Get-PrintJob -PrinterName "Chuvadi XPS Test"); $f = Get-Item C:\Users\Public\chuvadi-queue.xps -ErrorAction SilentlyContinue } until (($q.Count -eq 0 -and $f.LastWriteTime -gt $before) -or (Get-Date) -gt $deadline); $q | Select-Object Id, DocumentName, JobStatus; $f | Select-Object LastWriteTime, Length
+    ```
+    Expected: 1 passed, then the wait. The test prints pages 1-2 of a three-page document through the Windows queue
+    route and checks 2 pages, 2 impressions, 2 sheets and an audit page count of 2. `C:\Users\Public\chuvadi-queue.xps`
+    then holds two A4 pages, each with one thin black bar, in a different place on each page. Close XPS Viewer. Then
+    the PDF queue:
+    ```powershell
+    $env:CHUVADI_VECTOR_QUEUE = "Chuvadi PDF Test"
+    ```
+    ```powershell
+    $before = (Get-Item C:\Users\Public\chuvadi-queue.pdf -ErrorAction SilentlyContinue).LastWriteTime
+    ```
+    ```powershell
+    dotnet test tests/Chuvadi.Print.Tests -c Release --no-build --filter "FullyQualifiedName~The_queue_named_in_CHUVADI_VECTOR_QUEUE_reports_the_pages_it_printed"
+    ```
+    ```powershell
+    $deadline = (Get-Date).AddMinutes(15); do { Start-Sleep -Seconds 5; $q = @(Get-PrintJob -PrinterName "Chuvadi PDF Test"); $f = Get-Item C:\Users\Public\chuvadi-queue.pdf -ErrorAction SilentlyContinue } until (($q.Count -eq 0 -and $f.LastWriteTime -gt $before) -or (Get-Date) -gt $deadline); $q | Select-Object Id, DocumentName, JobStatus; $f | Select-Object LastWriteTime, Length
+    ```
+    Expected: 1 passed, then the wait; `C:\Users\Public\chuvadi-queue.pdf` holds the same two pages. Close the Edge tab.
+    ```powershell
+    $env:CHUVADI_VECTOR_QUEUE = $null
+    ```
+
+11w. **Comments left out on the vector route (1.0.0, N1).** With the "Chuvadi XPS Test" queue from 11g:
+    ```powershell
+    $env:CHUVADI_VECTOR_QUEUE = "Chuvadi XPS Test"
+    ```
+    ```powershell
+    $before = (Get-Item C:\Users\Public\chuvadi-queue.xps -ErrorAction SilentlyContinue).LastWriteTime
+    ```
+    ```powershell
+    dotnet test staging/Chuvadi.Print.Pdf.Vector.Tests -c Release --no-build --filter "FullyQualifiedName~A_job_without_comments_prints_without_them"
+    ```
+    ```powershell
+    $deadline = (Get-Date).AddMinutes(15); do { Start-Sleep -Seconds 5; $q = @(Get-PrintJob -PrinterName "Chuvadi XPS Test"); $f = Get-Item C:\Users\Public\chuvadi-queue.xps -ErrorAction SilentlyContinue } until (($q.Count -eq 0 -and $f.LastWriteTime -gt $before) -or (Get-Date) -gt $deadline); $q | Select-Object Id, DocumentName, JobStatus; $f | Select-Object LastWriteTime, Length
+    ```
+    Expected: 1 passed, then the wait. Open `C:\Users\Public\chuvadi-queue.xps` in XPS Viewer: one A4 page with **one
+    blue square** on the left, and **no green square** on the right (the green square is a comment the job left out).
+    Close XPS Viewer.
+
+11x. **Tamil clusters and a font collection in XPS (1.0.0, G2 and G3).** With the same queue still set:
+    ```powershell
+    $before = (Get-Item C:\Users\Public\chuvadi-queue.xps -ErrorAction SilentlyContinue).LastWriteTime
+    ```
+    ```powershell
+    dotnet test tests/Chuvadi.Print.Tests -c Release --no-build --filter "FullyQualifiedName~prints_tamil_clusters_and_a_collection_face"
+    ```
+    ```powershell
+    $deadline = (Get-Date).AddMinutes(15); do { Start-Sleep -Seconds 5; $q = @(Get-PrintJob -PrinterName "Chuvadi XPS Test"); $f = Get-Item C:\Users\Public\chuvadi-queue.xps -ErrorAction SilentlyContinue } until (($q.Count -eq 0 -and $f.LastWriteTime -gt $before) -or (Get-Date) -gt $deadline); $q | Select-Object Id, DocumentName, JobStatus; $f | Select-Object LastWriteTime, Length
+    ```
+    Expected: 1 passed, then the wait. Open `C:\Users\Public\chuvadi-queue.xps` in XPS Viewer:
+    - a heading line, then the Tamil word **கொம்பு** in large type, in LiPi Sans Tamil, drawn as a Tamil reader writes
+      it: the vowel sign ெ before க and ா after it; ம் with its dot above; and **பு with a straight stroke down on the
+      right**, not a loop. The page draws the glyphs the font's own shaping gives (D-1018): கொ is one cluster of three
+      glyphs, ம் and பு are one glyph each for two characters;
+    - then a line of Latin text, then two lines in Cambria: "Face 0 of cambria.ttc…" and "Face 1 of cambria.ttc…"
+      (face 1 is Cambria Math; it looks much like face 0).
+
+    Press Ctrl+F and search for கொம்பு (paste it from this page): **it is found**. Select the Tamil word and copy it
+    into Notepad: Notepad shows கொம்பு, the same six characters. Close XPS Viewer. Then the PDF queue:
+    ```powershell
+    $env:CHUVADI_VECTOR_QUEUE = "Chuvadi PDF Test"
+    ```
+    ```powershell
+    $before = (Get-Item C:\Users\Public\chuvadi-queue.pdf -ErrorAction SilentlyContinue).LastWriteTime
+    ```
+    ```powershell
+    dotnet test tests/Chuvadi.Print.Tests -c Release --no-build --filter "FullyQualifiedName~prints_tamil_clusters_and_a_collection_face"
+    ```
+    ```powershell
+    $deadline = (Get-Date).AddMinutes(15); do { Start-Sleep -Seconds 5; $q = @(Get-PrintJob -PrinterName "Chuvadi PDF Test"); $f = Get-Item C:\Users\Public\chuvadi-queue.pdf -ErrorAction SilentlyContinue } until (($q.Count -eq 0 -and $f.LastWriteTime -gt $before) -or (Get-Date) -gt $deadline); $q | Select-Object Id, DocumentName, JobStatus; $f | Select-Object LastWriteTime, Length
+    ```
+    ```powershell
+    $env:CHUVADI_VECTOR_QUEUE = $null
+    ```
+    Expected: 1 passed, then the wait. Open `C:\Users\Public\chuvadi-queue.pdf` in Edge: **the same page, drawn the
+    same**, பு again with the straight stroke. That is the PDF check: **the XPS above is the reference for the text**.
+
+    **Known Microsoft Print to PDF limitation (D-1037, D-1039, D-1047): Ctrl+F may not find கொம்பு in this PDF.** கொ is
+    one cluster drawn by three glyphs (ெ, க, ா) in a different order from its two characters, and the driver doesn't
+    carry that cluster's text into the PDF intact. Two forms of it are known for the first three code points:
+    - **replaced:** `U+FFFD U+FFFD U+FFFD U+0BAE U+0BCD U+0BAA U+0BC1` (what Windows 11 gave, 27 Dec 2026);
+    - **visual order:** `U+0BC6 U+0B95 U+0BBE U+0BAE U+0BCD U+0BAA U+0BC1` (ெ க ா, each glyph's own character in the
+      font, in drawing order), which a driver may write instead;
+
+    instead of `U+0B95 U+0BCA U+0BAE U+0BCD U+0BAA U+0BC1`. The one-glyph clusters ம் and பு come out right. Chuvadi.Print's
+    XPS is correct (XPS Viewer search and copy pass), and the same XPS printed from XPS Viewer gives the same PDF text,
+    so it's the driver's handling. No change to Chuvadi's output is known to fix it. For comparison, Notepad's own print
+    of கொம்பு gave `U+0BC6 U+0B95 U+0BBE U+0BAE U+0BCD` (visual order, with பு dropped). To see it, select the word in
+    Edge, press Ctrl+C, and list what was copied:
+    ```powershell
+    [int[]][char[]]((Get-Clipboard) -join '') | ForEach-Object { 'U+{0:X4}' -f $_ }
+    ```
+    - **PASS:** the page draws right, and the PDF's text is the six characters, or one of the two lines above (record
+      which, as "driver note: replaced" or "driver note: visual order").
+    - **FAIL:** the page draws wrong; or the text after the first three code points isn't `U+0BAE U+0BCD U+0BAA U+0BC1`
+      (ம்பு); or the XPS above fails search or copy.
+
+    Close the Edge tab.
+
+11y. **Two-sided printing on a one-sided queue (1.0.0, D-514 PR-02).** "Chuvadi PDF Test" (Microsoft Print to PDF)
+    prints one side. The job asks for two-sided printing and 2 uncollated copies of a 3-page document:
+    ```powershell
+    $env:CHUVADI_ONE_SIDED_QUEUE = "Chuvadi PDF Test"
+    ```
+    ```powershell
+    $before = (Get-Item C:\Users\Public\chuvadi-queue.pdf -ErrorAction SilentlyContinue).LastWriteTime
+    ```
+    ```powershell
+    dotnet test tests/Chuvadi.Print.Tests -c Release --no-build --filter "FullyQualifiedName~prints_two_sided_jobs_one_sided_in_page_order"
+    ```
+    ```powershell
+    $deadline = (Get-Date).AddMinutes(15); do { Start-Sleep -Seconds 5; $q = @(Get-PrintJob -PrinterName "Chuvadi PDF Test"); $f = Get-Item C:\Users\Public\chuvadi-queue.pdf -ErrorAction SilentlyContinue } until (($q.Count -eq 0 -and $f.LastWriteTime -gt $before) -or (Get-Date) -gt $deadline); $q | Select-Object Id, DocumentName, JobStatus; $f | Select-Object LastWriteTime, Length
+    ```
+    ```powershell
+    $env:CHUVADI_ONE_SIDED_QUEUE = $null
+    ```
+    Expected: 1 passed, then the wait. Open `C:\Users\Public\chuvadi-queue.pdf` in Edge: **six pages**, with 1, 1, 2,
+    2, 3 and 3 black bars, in that order, and **no blank page**. Before 1.0.0, the order was 1, 2, 1, 2, 3, 3. If the
+    test fails because the driver reports two-sided printing, write that down as a driver note and paste the message.
+    Close the Edge tab.
 
 ## D6. The rc.7 defaults on paper (D-436, Audit B P-01 and P-02)
 
@@ -465,33 +614,11 @@ millimetres.
 
 12. **Record the result.** All steps that apply are PASS on both PCs. Note the PC names and Windows builds
     (`winver`) in the PR description.
-13. **Release commit.** On a branch from `main`:
-    - Set `<Version>1.0.0</Version>` in the four project files: `src\Chuvadi.Print\Chuvadi.Print.csproj`,
-      `src\Chuvadi.Print.Ipp\Chuvadi.Print.Ipp.csproj`, `src\Chuvadi.Print.Remote\Chuvadi.Print.Remote.csproj` and
-      `src\Chuvadi.Print.Windows\Chuvadi.Print.Windows.csproj`.
-    - In `src\Chuvadi.Print\CHANGELOG.md`, add a `## 1.0.0 (<date>)` heading above the latest
-      `## 1.0.0-rc.N` heading, saying what changed since that release candidate.
-    - Build and test:
-      ```powershell
-      dotnet build Chuvadi.slnx -c Release
-      ```
-      ```powershell
-      dotnet test Chuvadi.slnx -c Release --no-build
-      ```
-      Expected: 0 warnings, every test passes.
-    - Commit and push the branch (`feat/print-1.0.0`), then open the PR:
-      ```powershell
-      gh pr create --base main --head feat/print-1.0.0 --title "Chuvadi.Print 1.0.0" --body "Chuvadi.Print 1.0.0: version and changelog."
-      ```
-    - **Wait for CI.** This command waits on its own; let it finish:
-      ```powershell
-      gh pr checks feat/print-1.0.0 --watch
-      ```
-      Expected: every check passes and the prompt returns. **If any check fails, stop here** and send the output.
-    - Only then, merge:
-      ```powershell
-      gh pr merge feat/print-1.0.0 --merge
-      ```
+13. **The 1.0.0 PR.** The version (`1.0.0` in the four project files, Chuvadi.Print.Pdf.Vector `0.2.0`) and the
+    `## 1.0.0` CHANGELOG section are already in the one PR that brings G1, N1, G2, G3 and the guides (D-505). The
+    Integrator dates the heading and gives the PR, CI-wait and merge blocks in its APPLY (D-432: `gh pr checks <PR#>
+    --watch` in its own block before `gh pr merge`). This checklist, last of all the Windows 10 22H2 run, is the PR's
+    final gate: merge only when every step that applies is PASS on both PCs.
 14. **Tag.** After the merge:
     ```powershell
     git checkout main
@@ -515,6 +642,9 @@ millimetres.
     ```
     Expected: the run ends green and the prompt returns; the Release workflow has built, tested, packed and published
     Chuvadi.Print 1.0.0. **If it fails, stop here** and send the output. Only then go on.
+    Then the vector package, which depends on Chuvadi.Print 1.0.0, in the same way (the Integrator's APPLY has the
+    exact blocks): tag `print-pdf-vector-v0.2.0`, push it, then `gh run list --workflow release.yml --limit 1` and
+    `gh run watch <run-id> --exit-status` in their own blocks.
 
 ## Results
 
@@ -528,4 +658,5 @@ millimetres.
 | 11p–11s (Pdf.Vector) | | | |
 | 11t–11u (rc.7 defaults) | | | |
 | 11v (rc.8 counts) | | | |
+| 11w–11y (1.0.0 N1, G2, G3, D-514) | | | |
 | 12–14 | | | |

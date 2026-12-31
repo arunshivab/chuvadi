@@ -1,5 +1,347 @@
 # Chuvadi.Print — Changelog
 
+## 1.0.0 (2026-12-31)
+
+The first stable release of Chuvadi.Print, Chuvadi.Print.Ipp, Chuvadi.Print.Remote and Chuvadi.Print.Windows. The
+public API is frozen for 1.x (additive changes only). This release adds four things before the freeze (D-505): a job
+for documents that aren't PDFs (G1), the annotation and form-field switches on every route (N1), font collections in
+XPS (G3), and searchable clusters of several glyphs in XPS (G2). Two more additions came from Layout's questions
+(D-508): a rasteriser is opened with the job's media type, and a vector element can carry a link. Auditor 2's review
+(D-514) adds typed warnings, so a job reports what it could not do as asked, and carries every page-changing option to
+remote agents; the IPP targets' approximations reach those warnings too (D-516), including what the printer says it
+ignored, and an IPP option the printer doesn't list is left out rather than sent (D-520). The IPP codec never
+replaces a byte, in either direction, and the PWG Raster reader refuses broken or oversized pages (D-625); the same
+holds for PWG Raster header text and numbers, IPP booleans and dateTimes, DNS-SD discovery and the spool envelope
+(D-663), and for the audit log, the agent's token file, XPS glyph text and the hub's JSON (D-680); out-of-band IPP
+values, dateTime precision, printer names and queue paths, and 64-byte PWG text fields follow suit (D-691), as do the
+agent's token, the audit's warnings column and XPS glyph text, which is now reported rather than refused (D-697), and
+a printer's queue path in its URI (D-711). A job the router prints after passing over a route now says so in its
+warnings (D-719). The PWG Raster writer puts "PwgRaster" in every page header, as PWG 5102.4 requires, so CUPS and
+IPP Everywhere printers take its streams for PWG Raster (D-864). It also adds
+the routing, delivery-mode and browser guides (Phase 7).
+
+### Changed (Rule 5)
+
+- **N1: `WithAnnotations(false)` and `WithFormFields(false)` now hold on every route.** Before, only the raster route
+  honoured them, and the Windows queue (vector) and as-is routes printed the comments and fields anyway.
+  - The Windows queue route passes them to the vector page source, and passes over a source that can't honour them.
+  - The IPP PDF and CUPS (as-is) routes skip such a job.
+  - `SubmitTo` to `IppDocumentTarget`, `RawSocketTarget` or `WindowsRawPrinterTarget` fails with
+    `NotSupportedException` for such a job, instead of printing what it left out.
+  - Jobs with both switches on (the default) are unchanged.
+- **G1: `DocumentSubmission.ContentType` is the job's media type** (always `application/pdf` before, and still for
+  every job made from PDF bytes). The router's font inspector runs only on PDFs.
+- **G2: a glyph inside a cluster stays on its cluster's XPS Glyphs element**, with a vertical offset when it sits
+  above or below the line. Before, any change of baseline started a new element. Runs without clusters are written
+  exactly as before.
+- **G3: a font collection's face is embedded.** Before, `CanWrite` refused every `.ttc`. A face index past the end
+  (or above 0 on a single font) is refused with the reason.
+- **D-514 PR-02: two-sided printing asked of a target whose capabilities say it prints one side
+  (`SupportsDuplex` false) is planned one-sided**, with a `DuplexNotSupported` warning.
+  - No blank backs are sent, and `SheetsPrinted` counts real sheets.
+  - Uncollated copies keep page order (1, 1, 2, 2, …). Before, the Windows targets skipped the blank backs, so pages
+    came out as 1, 2, 1, 2, ….
+  - The Windows queue (XPS) route does the same.
+  - `PrintJobContext.Settings` still holds what was asked, so a strict target can still refuse it.
+  - `Plan(capabilities)` plans one-sided too; `Plan()` with no capabilities is unchanged.
+  - **A custom `IPrintTarget` that duplexes but never set `SupportsDuplex` must now set it.** The default has always
+    been false.
+- **D-514 PR-01, PR-06 and PR-04: `PrintResult.Warnings` and the audit's warnings gain entries:**
+  - a page cut off by the printable area (by 0.05 pt or more);
+  - colour asked of a grey-only target;
+  - a page source's notes.
+
+  The existing "past the last page" text is unchanged.
+- **D-514 PR-03: the spool envelope carries the job options that change the printed page**: `MarginReference`,
+  `RenderDpiX`/`RenderDpiY`, `Monochrome`, `MonochromeThreshold`, `AntiAlias`, `CopyHandling` and `DocumentFonts`.
+  Before, an agent printed with its own defaults. A job with any of them off its default is written as v5, which agents
+  before 1.0.0 refuse rather than print a different page.
+- **D-516 I1: IPP approximations reach the result and the audit.** What an IPP printer takes differently from what
+  was asked (sides, colour mode, collation, media, scaling, alignment, margins, page ranges, borderless) was kept only
+  in `IppPrinterTarget.LastApproximations` and `IppDocumentTarget.LastApproximations`. Each is now also a warning in
+  `PrintResult.Warnings`/`WarningDetails` and the audit.
+  - Two-sided and colour keep the job's own codes (`DuplexNotSupported`, `ColorNotSupported`). When the job has already
+    raised one of these codes itself, the printer's copy is left out, so nothing is reported twice.
+  - Every other note is `SettingApproximated`.
+  - `LastApproximations` is unchanged.
+- **D-525 PR-A: the job's user reaches an IPP printer.** Both IPP targets now send `PrintJob.UserName` as
+  `requesting-user-name`. Before, they always sent `IppClientOptions.UserName`, which defaults to the operating
+  system's user, so a server sent its service account for every job, whatever `WithUser` said.
+  - When the job names no user, the client's user name is sent, as before; set it to null to send none.
+  - `PrintJob.UserName` is now documented. The Windows spooler and a raw socket have no field for it, so there it is
+    recorded in the audit only (as before).
+  - New: `PrintJobContext.UserName`, and the `requestingUserName` parameter of `IppClient.PrintJobWithReply` (new in
+    this release).
+  - With `WaitForCompletion`, the IPP targets also poll the job's state (Get-Job-Attributes) as the job's user, so
+    a printer that shows a job only to its owner answers (D-527, N-1). Before, the poll went as the client's user.
+- **D-529 PR-B (Arun's decision): a private job's user stays in the audit but never reaches the printer.** The IPP
+  targets send no `requesting-user-name` for a private job: neither the job's user nor `IppClientOptions.UserName` (so
+  not the service account either). The status poll with `WaitForCompletion` goes the same way. The audit, the spool
+  envelope and the hub keep the user, as before.
+  - A printer that uses the user for accounting, held-job release or cancelling treats a private job as anonymous, and
+    may refuse it.
+  - The Windows spooler still records the process's account as the job's owner; that is the operating system's own.
+- **D-525 PR-C: rendering options a document target can't apply are warned.** A document target gets the document,
+  never rendered pages. So a changed `RenderDpiX`/`RenderDpiY`, `AntiAlias = false`, and, for a black-and-white job,
+  a changed `Monochrome` method or `MonochromeThreshold` each add a `SettingApproximated` warning ("Turning
+  anti-aliasing off (AntiAlias) is not applied: the document goes to the target as it is, …"). Before, they were
+  ignored silently. Options left at their defaults are not reported.
+  - `SettingApproximated` warnings a target reports are now kept beside the job's own: they are dropped only when the
+    same message is already held. Other codes are still dropped when the job already raised them.
+- **D-525 PR-D: a page selection that picks no page fails.** A range entirely past the end ("5-9" on 3 pages) used to
+  return `Printed` with nothing printed. When the page count is known, the job now fails before anything is sent:
+  "The page selection picks no page of the document (3 pages), so there is nothing to print." The `PagesMissing`
+  warning is kept. A range partly past the end prints what exists, as before.
+  - `PageSelection.None` is refused on every route, also when the page count isn't known (D-527, N-2). Before, an IPP
+    document target with no rasteriser sent the whole document with a warning.
+- **D-525: the XPS vector route reports pages past the end.** `WindowsXpsPrinterTarget` now adds the same
+  `PagesMissing` warning as the raster route, from its own page count. New: `PrintWarningCollector.AddMissingPages`.
+- **D-520 IPP-02: an IPP tray, media type or print quality the printer doesn't list is left out.** Before, the ticket
+  sent `MediaSource`, `MediaType` and `Quality` as asked, even when the printer's `media-source-supported`,
+  `media-type-supported` or `print-quality-supported` did not list them, so the printer could substitute or refuse
+  silently.
+  - Each one is now checked against its list. An unlisted value is not sent; the printer uses its default, and the job
+    gets a `SettingApproximated` warning ("media-source tray-2 is not listed by the printer; its default is used").
+  - With `IppJobOptions.Strict`, the job is refused before anything is sent, as for every other approximation.
+  - A printer that lists nothing for an option gets it as asked, as before.
+- **D-520 IPP-01: what the printer says it ignored is reported.** A Print-Job answered with status 0x0001
+  (successful-ok-ignored-or-substituted-attributes) was taken as plain success. Each attribute in the reply's
+  unsupported-attributes group is now a note in `LastApproximations` ("the printer ignored or substituted
+  print-quality"), and a `SettingApproximated` warning in the result and the audit. `Strict` cannot refuse here,
+  because the printer has already taken the job.
+- **D-520 IPP-04: raster pages agree with the sides the ticket sends.**
+  - `IppPrinterTarget` now reports two-sided support for the asked mode, decided as the ticket decides it. Short-edge
+    on a printer that lists only long-edge is now planned one-sided, with no blank backs, and the job warns
+    `DuplexNotSupported`. Before, the pages were planned two-sided while the ticket sent one-sided.
+  - A printer that lists no `sides-supported` gets two-sided as asked, and now the pages are planned two-sided too.
+  - Each PWG page header's `Duplex`, `Tumble`, `PrintQuality` and `MediaType` (and the back-side transform) now come
+    from what the ticket sends, not from what was asked.
+- **D-520 RM-01: the hub's job record keeps the job's warnings.** `StoredJob.Warnings` and `StoredJob.WarningCodes`
+  are now set when the agent finishes the job, so `GetJob`, `ListJobs` and the status API show them (null when there
+  are none). `HubJobFinishedEventArgs.Audit` already carried them.
+- **D-625 P3: the IPP codec never replaces a byte, in either direction.** Before, text that wasn't valid was decoded
+  with replacement: a name's invalid UTF-8 became U+FFFD, a keyword's byte at 0x80 or above became "?", and two
+  different wire names ("jos" + 0xE9 and "jos" + 0xE8) compared equal. Writing went the same way: a keyword or URI with
+  "é" went out with "?", and a lone surrogate as U+FFFD.
+  - **Reading:** a string-typed value keeps its exact bytes. When they are valid text for the type (UTF-8 for text and
+    name, US-ASCII for keyword, uri, uriScheme, charset, naturalLanguage and mimeMediaType), `Value` is the string as
+    before. When they aren't, `IsValidText` is false, `Value` is the `byte[]`, and `AsString()` throws
+    `InvalidOperationException` naming the type and length (use `TryGetString` or `GetBytes`). A message re-encodes
+    byte for byte, and string-typed values compare by tag and bytes.
+  - **Strict reading:** `IppReadOptions.RejectInvalidText` refuses such a value with `IppFormatException`, naming the
+    attribute and the byte offset (for a server).
+  - **Names:** an attribute or collection-member name that isn't US-ASCII is refused with `IppFormatException` when
+    read, in every mode, and with `ArgumentException` when an `IppAttribute` is built (also an empty name). IPP names
+    are keywords.
+  - **Writing:** a string factory refuses what its type can't carry exactly, with `ArgumentException` naming the
+    character and index: a character above U+007F in a US-ASCII type, and a lone surrogate in text or a name. So an IPP
+    job whose `IppJobOptions.MediaSource` (or another sent keyword) isn't US-ASCII now fails before anything is sent,
+    when the printer lists no values to check it against. Likewise a job name or user name holding a lone surrogate
+    (`PrintJob.WithTitle`, `WithUser`) fails the job before anything is sent, instead of sending U+FFFD. Valid text,
+    Tamil included, is sent exactly as before.
+  - **Printer data:** `IppPrinterCapabilities` and `CupsQueue` leave such values out of their typed lists, as they
+    already did for values of the wrong type, and name them in the new `InvalidTextAttributes`. A `status-message` that
+    isn't valid text is reported as "(status-message is not valid text, N bytes)".
+- **D-625 P4: the PWG Raster reader refuses broken or oversized pages before allocating.** Before, a 1,880-byte stream
+  could allocate 300 MB, a header could describe a page of 536,870,912 × 4 pixels with no pixels behind it, and a large
+  height threw `OverflowException`. Every refusal is now `InvalidDataException`:
+  - width, height and both resolutions must be 1 to 2,147,483,647;
+  - cupsBitsPerColor, cupsBitsPerPixel, cupsNumColors and cupsColorOrder (0) must agree with the colour space, and
+    cupsBytesPerLine must match, computed without wrapping;
+  - a page larger than `PwgRasterReader.MaxPagePixelBytes` (default 1 GiB) is refused before its pixels are allocated;
+  - a line repeat past the page's last line is refused. Before, it was clipped silently.
+
+  Pages written by `PwgRasterWriter` (so every IPP raster job Print sends) read as before. `PwgPageHeader.BytesPerLine`
+  throws `OverflowException` for a width too large for one line, instead of wrapping.
+- **D-663 (Audit B's re-check of r9): the rest of the PWG Raster header, and IPP booleans and dateTimes.**
+  - **`ReadAll` has a total:** `PwgRasterReader.MaxTotalPixelBytes` (default 2 GiB) limits the pixel bytes `ReadAll`
+    holds for all pages together, checked before each page is allocated. Before, there was no total at all. **The
+    default stops at 2 GiB, which a few hundred kilobytes of white pages can still reach** (Audit B's 71 KB file of
+    forty 16 MiB pages still allocates 640 MiB at the default; it is refused only with a total of 640 MiB or less). For
+    input you don't trust, set a lower total, or better, read with `ReadPage`, which keeps nothing.
+  - **Header text is kept byte for byte:** `MediaType` and `PageSizeName` were written with '?' for non-ASCII and read
+    with '?' for bytes at 0x80 or above. Now writing refuses non-ASCII text, a NUL and more than 63 bytes
+    (`ArgumentException`); reading keeps the bytes (`MediaTypeBytes`, `PageSizeNameBytes`), and a field that isn't
+    US-ASCII reads as null and is named in `InvalidTextFields`. Such a header writes back its exact bytes.
+  - **Header numbers never wrap:** `NumCopies`, `TotalPageCount`, `PageSize` and `PrintQuality` above 2,147,483,647
+    were read as negative numbers; `Duplex` and `Tumble` of 2 or more were read as true. Both are now refused
+    (`InvalidDataException`). Writing a negative count, size or quality, or a resolution below 1, is refused
+    (`ArgumentException`).
+  - **IPP booleans and dateTimes keep their bytes:** a value read from the wire writes back exactly as it came. Before,
+    a boolean byte 0x02 went back as 0x01, a dateTime "-00:00" as "+00:00", and a dateTime with a bad direction byte
+    was written as '+'.
+    - A boolean other than 0x00 or 0x01, or a dateTime out of range (RFC 2579) or not a real date, is kept as its
+      `byte[]` and flagged (`IppValue.IsWellFormed`, `IppAttributeGroup.MalformedAttributes()`), instead of being
+      read as true, or failing the whole message with `IppFormatException`.
+    - A leap second (seconds = 60) is valid: it no longer fails the message; its `Value` is the instant one second
+      after :59, and its bytes are kept.
+    - `IppReadOptions.RejectMalformedValues` refuses all of these (and invalid text) with `IppFormatException`.
+    - Booleans and dateTimes compare by their bytes, like text: "+00:00" and "-00:00" are different values, and a
+      built dateTime equals another only with the same wall time and offset.
+    - `IppPrinterCapabilities` and `CupsQueue` leave such values out, as if not sent (`printer-is-accepting-jobs`
+      then defaults to true, as when missing), and name them in `MalformedAttributes`.
+  - **`IppValue.Raw` is for tags this library doesn't interpret:** for any other tag it throws `ArgumentException`,
+    pointing to the tag's factory or `FromBytes`. Before, `Raw(IppTag.Keyword, …)` made a value that wasn't
+    string-typed and never equalled its own read-back.
+  - **DNS-SD discovery never replaces bytes:** names and TXT strings were decoded with U+FFFD, so two printers whose
+    names differed only in such bytes became one.
+    - `DiscoveredPrinter.InstanceName` shows a byte that isn't valid UTF-8 as `\DDD` (DNS presentation form), and
+      `HostName` is in presentation form (`\.`, `\\`, `\DDD`). The follow-up queries name the exact bytes.
+    - A TXT value that isn't valid UTF-8 is left out of `Txt`; every value's exact bytes are in `TxtBytes`.
+    - What wasn't valid is named in `DiscoveredPrinter.InvalidTextFields`.
+  - **The spool envelope never replaces bytes:** a title, user name, tenant, paper name or media type holding a lone
+    surrogate is refused when the envelope is written (`InvalidOperationException`, naming the field), instead of
+    being written as U+FFFD; text that isn't UTF-8 makes the envelope corrupt (`InvalidDataException`) instead of
+    reading as U+FFFD. Valid text, surrogate pairs included, is written exactly as before.
+- **D-691 (Audit B's re-check of r10): seven smaller "kept or flagged" gaps.**
+  - **Out-of-band IPP values that carry data keep it.** A no-value, unknown or unsupported value with bytes (RFC 8010
+    says they are empty) read as empty and was written back with 0 bytes. It now keeps its bytes, writes them back, and
+    is flagged (`IsWellFormed` false, `MalformedAttributes`, refused by `RejectMalformedValues`). Empty ones are as
+    before.
+  - **`IppValue.DateTime(...)` refuses what it can't carry.** A value finer than a tenth of a second (10:00:00.123)
+    was sent as 10:00:00.1 without a word; it is now refused (`ArgumentException`); round it first. To echo a value
+    read from the wire (a leap second included), reuse it or use `FromBytes`.
+  - **One form for every printer name.** A name holding the text "\255X" and one holding the byte 255 then "X" both
+    showed as `\255X`. `InstanceName` now always writes a backslash as `\\`, so the first shows as `\\255X` and the
+    second as `\255X`. A name with no backslash is shown as before.
+  - **A queue path that isn't UTF-8 keeps its bytes in the URI.** When TXT `rp` wasn't UTF-8, `Uri` used "/", the
+    wrong queue, and `ToSavedPrinter` saved it. `Uri` now uses rp's exact bytes, percent-encoded (lossless), for
+    example `ipp://10.0.0.8:631/q%FF/`. (D-711 applies the same encoding to a text path: see above.)
+  - **Names that differ only in non-ASCII case stay two printers.** Names were matched with `ToLowerInvariant`, so
+    "Café" and "CAFÉ" became one printer. Like DNS (RFC 4343), only A-Z are now matched without case; "Lab" and "LAB"
+    are still one. TXT keys are lowered the same way: "TY" is "ty", and "ÉTAT" is "État".
+  - **A 64-byte PWG text field with no NUL is flagged, and written back.** It read as a valid 64-character string but
+    couldn't be written back (at most 63). It isn't a valid C string, so it now reads as null, named in
+    `InvalidTextFields`, and is written back with the same 64 bytes. A string built in code still has at most 63.
+  - **Wording:** the PWG writer's refusal now says "A PWG Raster MediaType is US-ASCII…" (it said "An IPP PWG
+    Raster…"), and the `ReadAll` total entry above now says what the default does and doesn't stop.
+- **D-778 (Audit B's re-check of r16): wording only.** The D-749 text said the warning comes on printers that list "only
+  PWG Raster or URF". It comes on printers that list PWG Raster but not application/pdf. A printer that lists only URF
+  gets a failed job, not a warning: Print has no URF route (see D-749 below, now corrected).
+- **D-749 (Audit B's re-check of r15): wording only.**
+  - The fallback warning begins "Sent to the … route", not "Printed by", so it stays true when that route then fails.
+  - **It is routine on many IPP printers, not only for a damaged glyph.** With `IppRoutes.CreateRouter` the PDF route
+    is passed over whenever the printer lists PWG Raster but not application/pdf (as many IPP Everywhere and AirPrint
+    printers do), the fonts aren't known to be embedded, or the document isn't a PDF. On such a printer every job carries
+    "Sent to the Raster route; the earlier route couldn't print the job: PdfAsIs: the printer does not list
+    application/pdf." That is true each time; it never fails a job, and a caller can filter it by its code.
+    A printer that lists only URF (some AirPrint-only devices) is different: Print has no URF route, so both IPP
+    routes are passed over and the job fails with "No print route can print this job: …", naming both reasons; no
+    warning is raised, because nothing is sent (D-778).
+  - **Two edge cases, now documented** (Print's own routes do neither): a route that runs a router of its own reports
+    the inner fallback, not the outer one; and a route whose own result already holds a `RouteFallback` warning keeps
+    it, and the router doesn't add another.
+  - **No nuget.org (D-728):** the Print docs no longer name nuget.org as a future home for Chuvadi.Pdf. Releases stay
+    GitHub release assets, taken through a local feed.
+- **D-719 (the coordinator's lean, for Arun): a route fallback is a warning.** When `PrintRouter` passes over a route
+  and prints on a later one (for example the Raster route after the Windows queue's XPS check refused a page), the job
+  now carries a `RouteFallback` warning, first in `PrintResult.Warnings`/`WarningDetails`, the audit event and the
+  hub's record: "Sent to the Raster route; the earlier route couldn't print the job: PageDescription: Page 2: …".
+  A private job names the routes only, as its audit route column does. Before, the fallback was only in
+  `PrintRouteResult.Decision` and the audit's route column, so a caller reading the warnings never learned of it. A
+  job printed on the first route, or printed directly, is unchanged. A hub or agent before r15 that reads a record
+  with this code keeps the warning's message and drops the typed details, as for any code it doesn't know.
+- **D-711 (Audit B's re-check of r12): one form for every queue path in a printer's URI.** r12 percent-encoded rp
+  only when its bytes weren't UTF-8, so the text "q%FF" and the bytes q FF both gave `/q%FF`, and a text path with a
+  space or "#" went in raw (not a valid URI). `DiscoveredPrinter.Uri` (and `ToSavedPrinter`) now always uses rp's
+  exact bytes, percent-encoded: printable ASCII path characters as they are, every other byte as %XX. The text "q%FF"
+  is `/q%25FF`, "a b" is `/a%20b`, "Büro" is `/B%C3%BCro`; an ordinary queue such as `ipp/print` is unchanged.
+- **D-697 (Audit B's re-check of r11, and Rule 5 item 15 (b), the coordinator's lean, for Arun).**
+  - **XPS glyph text it can't carry no longer refuses the page; the page prints as vector and the job says so.** r11
+    refused such a page, which sent it to raster with all its searchable text lost, and showed only in the route, not
+    in `Warnings`. Now the glyphs print, only that line's text is left out, and the job warns `ContentApproximated`
+    ("Page 2: the searchable text of glyph run 3 is left out of the XPS …"), naming pages and runs, never the text.
+    The new `XpsWriter.TextLeftOut(page)` says which runs and why.
+  - **A glyph without text beside glyphs with text is reported the same way.** Such a line was written without its
+    known text without a word (by design since G2); it still is, but the job now warns. A run with no text at all
+    isn't reported: there is nothing to lose.
+  - **A token can't start with U+FEFF.** `SetToken` accepted it, and it read back without that character (as a byte
+    order mark). It is now refused, like whitespace at either end; inside a token it is fine.
+  - **The audit's warnings column splits back exactly.** Warnings were joined with "; ", so `["a; b", "c"]` and
+    `["a", "b; c"]` were written the same. A ";" inside a warning is now written `\u003B`, and the new
+    `FileAuditSink.UnescapeWarnings(column)` gives back the exact list. Warnings without ";" are written as before.
+- **D-680 (the coordinator's lean, for Arun): the rest of Print's text writers never replace a character.**
+  - **The audit log keeps every character.** `FileAuditSink` turned tab, CR and LF into spaces and wrote a lone
+    surrogate as U+FFFD. It now escapes each text column reversibly: a backslash is `\\`, a tab `\t`, CR `\r`, LF
+    `\n`, and a lone surrogate `\uD800` (its code). The new `FileAuditSink.Unescape(column)` gives back the exact
+    text. Text without these characters is written as before. **A backslash is now doubled**, so a Windows user
+    "DOMAIN\user" appears as "DOMAIN\\user" in the file.
+  - **The agent's token file is read strictly.** `FileAgentCredentialStore.GetToken` refuses a file whose bytes
+    aren't UTF-8, with `InvalidDataException` naming the file and the offset, instead of reading U+FFFD; a leading BOM
+    and whitespace around the token are still fine. `SetToken` refuses a token holding a lone surrogate, or whitespace at
+    either end (it wouldn't read back the same). `TokenAgentAuthenticator.Hash` refuses a lone surrogate
+    (`ArgumentException`), and `Authenticate` fails such a token instead of hashing it through U+FFFD.
+  - **The XPS writer refuses glyph text it can't carry, up front.** Text holding a lone surrogate or a character XML
+    can't hold (a control character other than tab, CR and LF, U+FFFE, U+FFFF) made the writer leave that run's
+    `UnicodeString` out without a word, so the page printed but its text couldn't be found or copied. `CanWrite` now
+    refuses such a page with the reason ("glyph text that holds a lone surrogate (U+D800 at index 2) …"), so the
+    Windows queue route passes over it with that reason, as for anything else XPS can't hold. Tab, CR and LF in glyph
+    text, which were left out too, are now kept. (D-697 replaces the refusal: see above.)
+  - **The hub's and agent's JSON never writes U+FFFD.** A job title, user, tenant or any other string holding a lone
+    surrogate is refused with `JsonException` when written (System.Text.Json would write U+FFFD, and no strict reader
+    reads an escaped lone surrogate back). Every other string is written exactly as before.
+- **Spool envelope format v5** for a non-PDF job, a job with a switch off, or a job with a page-changing option off its
+  default; agents before 1.0.0 refuse it. Every other job is written as before (v2, v3 or v4), byte for byte.
+
+- **Every PWG Raster page header starts with "PwgRaster" (D-864).** PWG 5102.4 §4.3.2.1 requires bytes 0-63 of each
+  page header to hold "PwgRaster", NUL-padded; `PwgRasterWriter` left them zero. A real CUPS 2.4.7 queue then took the
+  stream for CUPS Raster, and its filters failed ("Unsupported raster data"), and an IPP Everywhere printer may refuse
+  it the same way. `IppPrinterTarget` sends this writer's output, so raster jobs to IPP printers carry the field now.
+  Every other header byte is unchanged. `PwgRasterReader` reads a stream with or without it, as before.
+
+### Added
+
+- G1: `PrintJob.FromDocument(bytes | stream | path, mediaType[, settings])`, `PrintJob.MediaType`, `DocumentBytes` and
+  `IsPdf`; the `MediaTypes` helper; `IPageRasterizer.CanOpen(mediaType)` and `IVectorPageSource.CanOpen(mediaType)`
+  (default interface members: true for PDF only); `RasterRoute.RasterSkip(job)`; `SpoolEnvelope.MediaType`.
+- N1: `DocumentSubmission.IncludeAnnotations`, `IncludeFormFields`, `VectorOpenOptions` and `RequireAllContent`;
+  `VectorOpenOptions`; `IVectorPageSource.SupportsContentOptions` and `Open(document, options)` (default interface
+  members); `WindowsXpsPrinterTarget.CanPrint` and `SaveXps` overloads with options;
+  `SpoolEnvelope.IncludeAnnotations` and `IncludeFormFields`.
+- G2: `VectorGlyph(glyphId, x, y, advance, text, clusterGlyphCount)` and `VectorGlyph.ClusterGlyphCount`.
+- **D-514 typed warnings:**
+  - `PrintWarning` (`Code`, `Severity`, `Message`, `Pages`), with the factories `DuplexNotSupported` and
+    `ColorNotSupported`.
+  - `PrintWarningCode`: `PagesMissing`, `PageClipped`, `DuplexNotSupported`, `ColorNotSupported`,
+    `ContentApproximated`, `ContentLeftOut` and `SettingApproximated` (D-516). Names are stable; values are only added
+    at the end.
+  - `PrintWarningSeverity`: `ContentLoss` and `Approximation`.
+  - `PrintWarningCollector`, the folding every route uses.
+  - `PrintResult.WarningDetails` and `PrintAuditEvent.WarningDetails`, in the same order as `Warnings`.
+  - `DocumentSubmission.ReportWarning` and `ReportedWarnings`; `PrintJobContext.ReportWarning` and `ReportedWarnings`
+    (D-516), so a raster target can report too; `PrintWarningCollector.AddReported`, which leaves out a target's
+    warning whose code the job already raised.
+  - `IVectorDocument.GetPageWarnings` and `IRasterDocument.GetPageWarnings` (default interface members, reporting
+    nothing).
+  - The remote audit record's `WarningCodes` and `WarningPages`.
+  - `SpoolEnvelope.MarginReference`, `RenderDpiX`, `RenderDpiY`, `Monochrome`, `MonochromeThreshold`, `AntiAlias`,
+    `CopyHandling` and `DocumentFonts`.
+- D-525: `PrintJobContext.UserName`, `PrintWarningCollector.AddMissingPages(...)`, and `requestingUserName` on
+  `IppClient.PrintJobWithReply(...)`.
+- D-520: `IppClient.PrintJobWithReply(...)`, which returns `IppJobReply` (`JobId`, `Status`,
+  `UnsupportedAttributes`); `PrintJob(...)` is unchanged. `StoredJob.Warnings` and `StoredJob.WarningCodes`.
+- D-625: `IppValue.IsValidText`, `IsStringTyped`, `TryGetString(out string?)`, `GetBytes()`, `GetLanguageBytes()`,
+  `FromBytes(tag, bytes)` and `FromBytes(tag, languageBytes, textBytes)` (to echo a value exactly);
+  `IppReadOptions` (`RejectInvalidText`), with `IppMessage.Parse(data, options, out length)` and
+  `IppMessage.ReadFrom(stream, maxBytes, options, out trailingData)`; `IppAttributeGroup.InvalidTextAttributes()`,
+  `IppPrinterCapabilities.InvalidTextAttributes` and `CupsQueue.InvalidTextAttributes`;
+  `PwgRasterReader.MaxPagePixelBytes` and `DefaultMaxPagePixelBytes`.
+- D-680: `FileAuditSink.Unescape(column)`.
+- D-697: `FileAuditSink.UnescapeWarnings(column)` and `XpsWriter.TextLeftOut(page)`.
+- D-719: `PrintWarningCode.RouteFallback` (added at the end; earlier values unchanged).
+- D-663: `PwgRasterReader.MaxTotalPixelBytes` and `DefaultMaxTotalPixelBytes`; `PwgPageHeader.MediaTypeBytes`,
+  `PageSizeNameBytes` and `InvalidTextFields`; `IppValue.IsWellFormed`; `IppValue.GetBytes()` and
+  `FromBytes(tag, bytes)` for boolean and dateTime; `IppReadOptions.RejectMalformedValues`;
+  `IppAttributeGroup.MalformedAttributes()`, `IppPrinterCapabilities.MalformedAttributes` and
+  `CupsQueue.MalformedAttributes`; `DiscoveredPrinter.TxtBytes` and `InvalidTextFields`.
+- G3: `VectorFont(data, name, faceIndex)`, `VectorFont.FaceIndex`, `GetFaceData()` and `TryGetFaceData(...)`.
+- D-508: `IPageRasterizer.Open(document, mediaType)` (a default interface member: it opens what `CanOpen` accepts
+  through `Open(document)`). The job now opens its rasteriser with its media type, so one rasteriser can open several
+  formats.
+- D-508: `VectorElement.NavigateUri` (an absolute `Uri`, or null), written as `FixedPage.NavigateUri` in XPS, so links
+  stay clickable in an XPS file. Paper and rasters cannot hold a link.
+- Docs: ROUTING.md, DELIVERY-MODES.md and BROWSER-PRINTING.md in `docs/Chuvadi.Print` (Phase 7).
+
 ## 1.0.0-rc.8 (2026-12-08)
 
 All four packages move to 1.0.0-rc.8. Every route reports the pages, impressions and sheets it really sent, and

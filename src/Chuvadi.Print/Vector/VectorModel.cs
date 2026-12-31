@@ -349,6 +349,23 @@ namespace Chuvadi.Print
 
         /// <summary>How the element is composited with what is under it.</summary>
         public VectorBlendMode BlendMode { get; set; }
+
+        private Uri? _navigateUri;
+
+        /// <summary>
+        /// A hyperlink the element's area opens, or null (1.0.0, D-508). It is kept where the output can hold it: an XPS
+        /// file (<c>FixedPage.NavigateUri</c>) keeps it; paper and rasters cannot. Must be an absolute URI. For a link
+        /// over text, set it on the glyph run, or on a path filled with a fully transparent brush laid over the area; a
+        /// link on a group covers all its children.
+        /// </summary>
+        /// <exception cref="ArgumentException">The URI is relative.</exception>
+        public Uri? NavigateUri
+        {
+            get => _navigateUri;
+            set => _navigateUri = value is null || value.IsAbsoluteUri
+                ? value
+                : throw new ArgumentException("A link must be an absolute URI: '" + value.OriginalString + "'.", nameof(value));
+        }
     }
 
     public enum VectorLineCap
@@ -411,30 +428,97 @@ namespace Chuvadi.Print
     /// </summary>
     public sealed class VectorFont
     {
-        public VectorFont(byte[] data, string? name = null)
+        private readonly object _faceGate = new();
+        private bool _faceRead;
+        private byte[]? _face;
+        private string? _faceReason;
+
+        public VectorFont(byte[] data, string? name = null) : this(data, name, 0)
         {
-            Data = data ?? throw new ArgumentNullException(nameof(data));
-            Name = name;
         }
 
-        /// <summary>The font file (an sfnt: TrueType or OpenType).</summary>
+        /// <summary>
+        /// A font that is one face of a font file (1.0.0, G3): <paramref name="faceIndex"/> picks the face of a font
+        /// collection (<c>.ttc</c>/<c>.otc</c>), 0-based. For a single font it must be 0.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="faceIndex"/> is negative.</exception>
+        public VectorFont(byte[] data, string? name, int faceIndex)
+        {
+            Data = data ?? throw new ArgumentNullException(nameof(data));
+            if (faceIndex < 0) throw new ArgumentOutOfRangeException(nameof(faceIndex));
+            Name = name;
+            FaceIndex = faceIndex;
+        }
+
+        /// <summary>The font file (an sfnt: TrueType or OpenType, or a collection of them).</summary>
         public byte[] Data { get; }
 
         /// <summary>A name for messages (for example the PDF BaseFont), or null.</summary>
         public string? Name { get; }
+
+        /// <summary>The face of a font collection this font is; 0 for a single font (1.0.0, G3).</summary>
+        public int FaceIndex { get; }
+
+        /// <summary>
+        /// The font file of this one face: <see cref="Data"/> itself for a single font, or face <see cref="FaceIndex"/>
+        /// copied out of a collection into a standalone font, which is what the XPS writer embeds (1.0.0, G3). Worked out
+        /// once per instance.
+        /// </summary>
+        /// <exception cref="System.IO.InvalidDataException">The face does not exist or the collection is damaged.</exception>
+        public byte[] GetFaceData()
+            => TryGetFaceData(out byte[]? face, out string? reason) ? face! : throw new System.IO.InvalidDataException("The font " + reason + ".");
+
+        /// <summary>As <see cref="GetFaceData"/>, without throwing: false with the reason ("is a single font, so it has no face 2").</summary>
+        public bool TryGetFaceData(out byte[]? face, out string? reason)
+        {
+            lock (_faceGate)
+            {
+                if (!_faceRead)
+                {
+                    SfntFaces.TryExtract(Data, FaceIndex, out _face, out _faceReason);
+                    _faceRead = true;
+                }
+                face = _face;
+                reason = _faceReason;
+                return _face is not null;
+            }
+        }
     }
 
     /// <summary>One glyph of a run.</summary>
     public readonly struct VectorGlyph
     {
+        private readonly int _clusterGlyphCount;
+
         public VectorGlyph(ushort glyphId, double x, double y, double advance, string? text = null)
+            : this(glyphId, x, y, advance, text, 1)
         {
+        }
+
+        /// <summary>
+        /// A glyph that starts a cluster of <paramref name="clusterGlyphCount"/> glyphs which together stand for
+        /// <paramref name="text"/> (1.0.0, G2): for example Tamil "கொ" (two characters) drawn as three glyphs, where the
+        /// first glyph carries "கொ" and 3, and the next two glyphs of the run carry null text. Search and copy then find
+        /// the cluster's text in logical order, whatever order its glyphs are drawn in.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="clusterGlyphCount"/> is less than 1.</exception>
+        public VectorGlyph(ushort glyphId, double x, double y, double advance, string? text, int clusterGlyphCount)
+        {
+            if (clusterGlyphCount < 1) throw new ArgumentOutOfRangeException(nameof(clusterGlyphCount));
             GlyphId = glyphId;
             X = x;
             Y = y;
             Advance = advance;
             Text = text;
+            _clusterGlyphCount = clusterGlyphCount;
         }
+
+        /// <summary>
+        /// How many glyphs, starting with this one, <see cref="Text"/> stands for (1.0.0, G2). 1 for a glyph made with the
+        /// five-argument constructor (and for <c>default</c>). The glyphs after it that belong to the cluster have null
+        /// <see cref="Text"/>; a glyph inside a cluster may sit above or below the line (a vowel sign or mark).
+        /// </summary>
+        public int ClusterGlyphCount => _clusterGlyphCount < 1 ? 1 : _clusterGlyphCount;
 
         /// <summary>The glyph index in the font.</summary>
         public ushort GlyphId { get; }
@@ -447,7 +531,10 @@ namespace Chuvadi.Print
         /// <summary>The horizontal advance in the run's coordinates (used for the last glyph of a line).</summary>
         public double Advance { get; }
 
-        /// <summary>The characters this glyph stands for (for search and copy), or null when unknown.</summary>
+        /// <summary>
+        /// The characters this glyph stands for (for search and copy), or null when unknown. For a glyph that starts a
+        /// cluster (<see cref="ClusterGlyphCount"/> above 1), the characters of the whole cluster.
+        /// </summary>
         public string? Text { get; }
     }
 

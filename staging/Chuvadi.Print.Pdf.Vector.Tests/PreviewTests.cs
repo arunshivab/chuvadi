@@ -69,6 +69,28 @@ public class PreviewTests
     }
 
     /// <summary>
+    /// 1.0.0 N1 (Pdf.Vector 0.2.0): a page with a blue square and a green square comment, printed through the queue in
+    /// CHUVADI_VECTOR_QUEUE with the job's annotations turned off. The vector route takes it (the source honours the
+    /// switch) and the printout shows the blue square only. Runs only on Windows with the variable set.
+    /// </summary>
+    [Fact]
+    public void A_job_without_comments_prints_without_them_through_the_queue_in_CHUVADI_VECTOR_QUEUE()
+    {
+        string? queue = Environment.GetEnvironmentVariable("CHUVADI_VECTOR_QUEUE");
+        if (string.IsNullOrEmpty(queue) || !OperatingSystem.IsWindows()) return;
+        var pdf = new TestPdf();
+        int ap = pdf.Stream("/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << >>", "0 0.6 0 rg 0 0 200 200 re f\n");
+        int annot = pdf.Add("<< /Type /Annot /Subtype /Square /F 4 /Rect [320 500 520 700] /AP << /N " + ap + " 0 R >> >>");
+        pdf.Page(595, 842, "0 0 1 rg 80 500 200 200 re f\n", "", "/Annots [" + annot + " 0 R]");
+        var job = new PrintJob(pdf.ToArray()).WithTitle("Chuvadi 1.0.0 N1: no comments").WithAnnotations(false);
+        using var router = new PrintRouter(new WindowsQueueRoute(new WindowsXpsPrinterTarget(queue, new PdfVectorPageSource())));
+        PrintRouteResult result = router.Print(job);
+        Assert.Equal(PrintRouteKind.WindowsQueue, result.Route);
+        Assert.Null(result.Result.Error);
+        Assert.Equal(1, result.Result.PagesPrinted);
+    }
+
+    /// <summary>
     /// Prints the sample through a real Windows queue with the vector route first and raster as the fallback. Runs only
     /// on Windows with CHUVADI_VECTOR_QUEUE set to a queue name; otherwise it does nothing.
     /// </summary>

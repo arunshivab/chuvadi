@@ -44,7 +44,7 @@ namespace Chuvadi.Print.Pdf.Vector
     /// knockout groups, luminosity soft masks) is kept, and the writer's check gives the reason.</para>
     /// <para>What was approximated on each page is listed in its <see cref="PdfVectorPageReport"/>. Reports never hold
     /// document text.</para>
-    /// <para>The settings are read when <see cref="Open"/> is called; later changes do not affect documents already
+    /// <para>The settings are read when <see cref="Open(ReadOnlyMemory{byte})"/> is called; later changes do not affect documents already
     /// open. An opened document converts on one thread at a time.</para>
     /// </remarks>
     public sealed class PdfVectorPageSource : IVectorPageSource
@@ -111,7 +111,24 @@ namespace Chuvadi.Print.Pdf.Vector
         /// <summary>Opens a PDF. Throws when the PDF cannot be read (or the password is wrong), with Chuvadi.Pdf's error.</summary>
         /// <exception cref="ArgumentException">The document is empty.</exception>
         /// <exception cref="InvalidOperationException">A setting is out of range.</exception>
-        public PdfVectorDocument Open(ReadOnlyMemory<byte> document)
+        public PdfVectorDocument Open(ReadOnlyMemory<byte> document) => Open(document, includeAnnotations: true, includeFormFields: true);
+
+        /// <summary>
+        /// Opens a PDF with a print job's options (0.2.0, Chuvadi.Print N1): annotations and form fields are drawn only when
+        /// both this source's <see cref="IncludeAnnotations"/> / <see cref="IncludeFormFields"/> and the job allow them, so
+        /// the source's properties act as site defaults and a job can only leave more out.
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+        /// <exception cref="NotSupportedException">The options' media type is not <c>application/pdf</c>.</exception>
+        public PdfVectorDocument Open(ReadOnlyMemory<byte> document, VectorOpenOptions options)
+        {
+            if (options is null) throw new ArgumentNullException(nameof(options));
+            if (!MediaTypes.IsPdf(options.MediaType))
+                throw new NotSupportedException("PdfVectorPageSource opens PDFs only, not " + options.MediaType + ".");
+            return Open(document, options.IncludeAnnotations, options.IncludeFormFields);
+        }
+
+        private PdfVectorDocument Open(ReadOnlyMemory<byte> document, bool includeAnnotations, bool includeFormFields)
         {
             if (!Enum.IsDefined(PageBox)) throw new InvalidOperationException("PageBox is not a PdfPageBox value.");
             if (!(HairlineWidth > 0) || double.IsInfinity(HairlineWidth))
@@ -121,12 +138,18 @@ namespace Chuvadi.Print.Pdf.Vector
                 throw new InvalidOperationException("MaxNestingDepth must be 1.." + MaxNestingDepthLimit + ".");
 
             var settings = new ConversionSettings(
-                PageBox, IgnoreOptionalContent, LayerVisibility, IncludeAnnotations, IncludeFormFields,
+                PageBox, IgnoreOptionalContent, LayerVisibility, IncludeAnnotations && includeAnnotations,
+                IncludeFormFields && includeFormFields,
                 HairlineWidth, MaxElements, MaxNestingDepth, PageReported);
             return new PdfVectorDocument(new PdfSource(document, Password), settings);
         }
 
         IVectorDocument IVectorPageSource.Open(ReadOnlyMemory<byte> document) => Open(document);
+
+        /// <summary>True: this source honours a job's annotation and form-field switches (0.2.0).</summary>
+        public bool SupportsContentOptions => true;
+
+        IVectorDocument IVectorPageSource.Open(ReadOnlyMemory<byte> document, VectorOpenOptions options) => Open(document, options);
     }
 
     /// <summary>The settings a document was opened with (a snapshot of the source's properties).</summary>

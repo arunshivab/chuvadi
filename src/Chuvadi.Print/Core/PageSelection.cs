@@ -113,6 +113,9 @@ namespace Chuvadi.Print
             return result;
         }
 
+        /// <summary>True for <see cref="None"/>: it picks no page of any document, so no page count is needed to know (D-527).</summary>
+        internal bool SelectsNothing => _kind == Kind.None;
+
         /// <summary>
         /// The pages this selection names that are past the last page of a <paramref name="pageCount"/>-page document,
         /// as a warning ("Pages 4, 7 are past the last page (3) and were not printed."), or null when it names none

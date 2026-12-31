@@ -206,15 +206,45 @@ namespace Chuvadi.Print.Windows
         /// <param name="reason">Why not (no source, no pages, or the first page and item XPS cannot express); null when it can.</param>
         /// <param name="cancellationToken">Checked before each page.</param>
         public bool CanPrint(ReadOnlyMemory<byte> document, PrintSettings settings, out string? reason, CancellationToken cancellationToken = default)
+            => CanPrint(document, settings, new VectorOpenOptions(), out reason, cancellationToken);
+
+        /// <summary>
+        /// As <see cref="CanPrint(ReadOnlyMemory{byte}, PrintSettings, out string?, CancellationToken)"/>, opening the document
+        /// with a job's options (its media type and annotation and form-field switches; 1.0.0, G1 and N1). False, with the
+        /// reason, when <see cref="Source"/> cannot open that media type or cannot leave out what the options leave out.
+        /// </summary>
+        public bool CanPrint(ReadOnlyMemory<byte> document, PrintSettings settings, VectorOpenOptions options, out string? reason,
+                             CancellationToken cancellationToken = default)
         {
             if (settings is null) throw new ArgumentNullException(nameof(settings));
+            if (options is null) throw new ArgumentNullException(nameof(options));
             if (Source is null)
             {
                 reason = "no vector page source is set";
                 return false;
             }
-            using IVectorDocument opened = Source.Open(document) ?? throw new InvalidOperationException("The vector source returned no document.");
+            if (CannotOpen(Source, options) is string why)
+            {
+                reason = why;
+                return false;
+            }
+            using IVectorDocument opened = Source.Open(document, options) ?? throw new InvalidOperationException("The vector source returned no document.");
             return CanPrint(opened, settings, out reason, cancellationToken);
+        }
+
+        /// <summary>Why <paramref name="source"/> cannot open a document with <paramref name="options"/>, or null when it can.</summary>
+        internal static string? CannotOpen(IVectorPageSource source, VectorOpenOptions options)
+        {
+            if (!source.CanOpen(options.MediaType)) return "the vector page source cannot open " + options.MediaType + " documents";
+            if (options.LeavesContentOut && !source.SupportsContentOptions)
+                return "the vector page source cannot leave out annotations or form fields";
+            return null;
+        }
+
+        private static IVectorDocument OpenWith(IVectorPageSource source, ReadOnlyMemory<byte> document, VectorOpenOptions options)
+        {
+            if (CannotOpen(source, options) is string why) throw new NotSupportedException(char.ToUpperInvariant(why[0]) + why.Substring(1) + ".");
+            return source.Open(document, options) ?? throw new InvalidOperationException("The vector source returned no document.");
         }
 
         /// <summary>Whether <see cref="PrintPages"/> could print these pages with these settings.</summary>
@@ -268,11 +298,12 @@ namespace Chuvadi.Print.Windows
             WindowsPrinters.EnsureWindows();
             IVectorPageSource source = Source ?? throw new InvalidOperationException(
                 "WindowsXpsPrinterTarget needs a vector page source (Source) to print a document.");
-            using IVectorDocument document = source.Open(submission.Document)
-                ?? throw new InvalidOperationException("The vector source returned no document.");
+            // The job's media type and annotation and form-field switches reach the source (G1, N1).
+            using IVectorDocument document = OpenWith(source, submission.Document, submission.VectorOpenOptions);
             Prepared prepared = Print(document, submission.Settings, submission.DocumentTitle, cancellationToken);
             // Counted from the same plan that built the XPS (D-451).
             submission.ReportPrinted(prepared.Pages, prepared.Impressions, prepared.PhysicalSheets);
+            foreach (PrintWarning warning in prepared.Warnings) submission.ReportWarning(warning);
         }
 
         /// <summary>
@@ -296,12 +327,21 @@ namespace Chuvadi.Print.Windows
         /// copies. Reads the queue's capabilities (hard margins, copies, duplex), so the queue must exist.
         /// </summary>
         public void SaveXps(ReadOnlyMemory<byte> document, PrintSettings settings, Stream output, CancellationToken cancellationToken = default)
+            => SaveXps(document, settings, new VectorOpenOptions(), output, cancellationToken);
+
+        /// <summary>
+        /// As <see cref="SaveXps(ReadOnlyMemory{byte}, PrintSettings, Stream, CancellationToken)"/>, opening the document with
+        /// a job's options (1.0.0, G1 and N1).
+        /// </summary>
+        public void SaveXps(ReadOnlyMemory<byte> document, PrintSettings settings, VectorOpenOptions options, Stream output,
+                            CancellationToken cancellationToken = default)
         {
             if (settings is null) throw new ArgumentNullException(nameof(settings));
+            if (options is null) throw new ArgumentNullException(nameof(options));
             if (output is null) throw new ArgumentNullException(nameof(output));
             WindowsPrinters.EnsureWindows();
             IVectorPageSource source = Source ?? throw new InvalidOperationException("No vector page source (Source) is set.");
-            using IVectorDocument opened = source.Open(document) ?? throw new InvalidOperationException("The vector source returned no document.");
+            using IVectorDocument opened = OpenWith(source, document, options);
             Prepared prepared = Prepare(opened, settings, cancellationToken);
             XpsWriter.Write(prepared.Sheets, output);
         }
@@ -361,8 +401,9 @@ namespace Chuvadi.Print.Windows
 
         private sealed class Prepared
         {
-            public Prepared(XpsSheetSet set, bool targetMakesCopies, PrintSettings settings)
+            public Prepared(XpsSheetSet set, bool targetMakesCopies, PrintSettings settings, PrintWarning[] warnings)
             {
+                Warnings = warnings;
                 Sheets = set.Sheets;
                 Pages = set.Pages;
                 Impressions = set.Impressions;
@@ -376,6 +417,9 @@ namespace Chuvadi.Print.Windows
             public int Impressions { get; }
             public int PhysicalSheets { get; }
             public bool TargetMakesCopies { get; }
+
+            /// <summary>What the job reports (D-514): one-sided, grey, cut-off pages and the source's notes.</summary>
+            public PrintWarning[] Warnings { get; }
 
             /// <summary>The settings the sheets were laid out with (printer defaults resolved).</summary>
             public PrintSettings Settings { get; }
@@ -397,11 +441,21 @@ namespace Chuvadi.Print.Windows
                                                 + " instead of the requested " + planned + ".");
 
             bool targetCopies = PrintJob.TargetMakesCopies(settings, capabilities, CopyHandling);
-            XpsSheetSet set = XpsSheetBuilder.BuildCounted(document, settings, capabilities, MarginReference, targetCopies,
-                                                          skipBlankSides: duplexRequested && !capabilities.SupportsDuplex,
-                                                          cancellationToken);
+            // Two-sided printing on a queue that prints one side is laid out one-sided (D-514), as the raster route does it:
+            // no blank backs, and uncollated copies stay in page order (1, 1, 2, 2, …). The PrintTicket keeps what was asked.
+            var warnings = new PrintWarningCollector();
+            PrintSettings layout = settings;
+            if (duplexRequested && !capabilities.SupportsDuplex)
+            {
+                warnings.Add(PrintWarning.DuplexNotSupported(settings.Duplex));
+                layout = settings.Clone();
+                layout.Duplex = Duplex.Simplex;
+            }
+            if (settings.Color == ColorMode.Color && !capabilities.SupportsColor) warnings.Add(PrintWarning.ColorNotSupported());
+            XpsSheetSet set = XpsSheetBuilder.BuildCounted(document, layout, capabilities, MarginReference, targetCopies,
+                                                          skipBlankSides: false, cancellationToken, warnings);
             if (!XpsWriter.CanWrite(set.Sheets, out string? reason)) throw new NotSupportedException(reason);
-            return new Prepared(set, targetCopies, settings);
+            return new Prepared(set, targetCopies, settings, warnings.ToArray());
         }
 
         /// <summary>The driver-merged DEVMODE for these settings, as <see cref="WindowsPrinterTarget"/> makes it.</summary>

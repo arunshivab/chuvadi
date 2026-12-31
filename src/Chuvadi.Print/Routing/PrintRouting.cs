@@ -164,6 +164,25 @@ namespace Chuvadi.Print
         public string AuditText => AuditTextFor(isPrivate: false);
 
         /// <summary>
+        /// The <see cref="PrintWarningCode.RouteFallback"/> warning for a job printed after a fallback, or null when no route
+        /// was passed over or none could print (1.0.0, D-719). For a private job only the route kinds are named, as in the
+        /// audit route text.
+        /// </summary>
+        internal PrintWarning? FallbackWarningFor(bool isPrivate)
+        {
+            if (!IsFallback) return null;
+            var parts = new string[Skipped.Count];
+            for (int i = 0; i < Skipped.Count; i++) parts[i] = isPrivate ? Skipped[i].Kind.ToString() : Skipped[i].ToString();
+            string earlier = Skipped.Count == 1 ? "the earlier route " : "the earlier routes ";
+            // "Sent to", not "Printed by": true whether or not the chosen route then prints (1.0.0, D-749).
+            string message = "Sent to the " + Route!.Kind + " route; " + earlier
+                + (isPrivate
+                    ? string.Join(", ", parts) + " couldn't print the job (the reasons are withheld for a private job)."
+                    : "couldn't print the job: " + string.Join("; ", parts) + ".");
+            return new PrintWarning(PrintWarningCode.RouteFallback, message);
+        }
+
+        /// <summary>
         /// The audit route text; for a private job only the route kinds, without the skip reasons (which can quote
         /// printer replies and error messages, D-375).
         /// </summary>
@@ -227,7 +246,19 @@ namespace Chuvadi.Print
         public PrintRouteCheck Check(PrintRouteContext context, CancellationToken cancellationToken)
         {
             if (context is null) throw new ArgumentNullException(nameof(context));
-            return context.Job.Options.Rasterizer is null ? PrintRouteCheck.Skip("no rasteriser is configured") : PrintRouteCheck.Usable;
+            return RasterSkip(context.Job) is string reason ? PrintRouteCheck.Skip(reason) : PrintRouteCheck.Usable;
+        }
+
+        /// <summary>
+        /// Why a raster route cannot print <paramref name="job"/>: no rasteriser, or one that cannot open its media type
+        /// (G1). Null when it can. Used by every raster route.
+        /// </summary>
+        public static string? RasterSkip(PrintJob job)
+        {
+            if (job is null) throw new ArgumentNullException(nameof(job));
+            if (job.Options.Rasterizer is null) return "no rasteriser is configured";
+            if (!job.Options.Rasterizer.CanOpen(job.MediaType)) return "the rasteriser cannot open " + job.MediaType + " documents";
+            return null;
         }
 
         /// <inheritdoc />
@@ -244,7 +275,12 @@ namespace Chuvadi.Print
     /// Chooses how to print each job (D-96): it asks each route in <see cref="PrintRouteKind"/> order whether it can
     /// print the job and uses the first that can. The chosen route and every skipped route, with the reason, are
     /// written to the job's audit event (<see cref="PrintAuditEvent.Route"/>), so a raster fallback is always on
-    /// record. A route that fails while printing is not retried on another route: the printer may already have
+    /// record, and a fallback is the job's first warning, <see cref="PrintWarningCode.RouteFallback"/> (1.0.0, D-719).
+    /// With <c>IppRoutes.CreateRouter</c> that warning is routine for many jobs: the PDF route is passed over whenever the
+    /// printer lists PWG Raster but not application/pdf (as many IPP Everywhere and AirPrint printers do), the fonts
+    /// aren't known to be embedded, or the document isn't a PDF, and the job then truthfully carries it (D-749). A printer
+    /// that lists only URF gets a failed job naming both routes' reasons, not a warning: Print has no URF route (D-778).
+    /// A route that fails while printing is not retried on another route: the printer may already have
     /// printed part of the job, and a second route would print it twice.
     /// </summary>
     /// <remarks>
@@ -304,7 +340,8 @@ namespace Chuvadi.Print
         {
             if (job is null) throw new ArgumentNullException(nameof(job));
             FontEmbedding fonts = job.Options.DocumentFonts;
-            if (fonts == FontEmbedding.Unknown && FontInspector is not null)
+            // The font inspector reads PDFs only (G1).
+            if (fonts == FontEmbedding.Unknown && FontInspector is not null && job.IsPdf)
             {
                 try { fonts = FontInspector.Inspect(job.PdfBytes); }
                 catch (Exception ex) when (ex is not OperationCanceledException) { fonts = FontEmbedding.Unknown; }
@@ -376,16 +413,21 @@ namespace Chuvadi.Print
             }
 
             string? previous = job.RouteLabel;
+            PrintWarning? previousWarning = job.RouteWarning;
+            PrintWarning? fallback = decision.FallbackWarningFor(job.Settings.Private);
             job.RouteLabel = decision.AuditTextFor(job.Settings.Private);
+            // A fallback is a warning too (1.0.0, D-719): PrintTo and SubmitTo put it first in the result and the audit event.
+            job.RouteWarning = fallback;
             try
             {
                 PrintResult result = decision.Route.Print(job, cancellationToken)
                                      ?? throw new InvalidOperationException("The print route returned no result.");
-                return new PrintRouteResult(result, decision);
+                return new PrintRouteResult(WithFallback(result, fallback), decision);
             }
             finally
             {
                 job.RouteLabel = previous;
+                job.RouteWarning = previousWarning;
             }
         }
 
@@ -393,6 +435,32 @@ namespace Chuvadi.Print
         {
             if (!_ownsRoutes) return;
             foreach (IPrintRoute route in _routes) (route as IDisposable)?.Dispose();
+        }
+
+        /// <summary>
+        /// The result with the fallback warning first, for a route that printed without <see cref="PrintJob.PrintTo"/> or
+        /// <see cref="PrintJob.SubmitTo"/> (which add it themselves); unchanged when it holds the warning or there is none.
+        /// </summary>
+        private static PrintResult WithFallback(PrintResult result, PrintWarning? fallback)
+        {
+            if (fallback is null) return result;
+            foreach (PrintWarning held in result.WarningDetails)
+                if (held.Code == PrintWarningCode.RouteFallback) return result;
+            var details = new List<PrintWarning>(result.WarningDetails.Count + 1) { fallback };
+            details.AddRange(result.WarningDetails);
+            var messages = new List<string>(result.Warnings.Count + 1) { fallback.Message };
+            messages.AddRange(result.Warnings);
+            return new PrintResult
+            {
+                JobId = result.JobId,
+                Status = result.Status,
+                PagesPrinted = result.PagesPrinted,
+                ImpressionsPrinted = result.ImpressionsPrinted,
+                SheetsPrinted = result.SheetsPrinted,
+                Error = result.Error,
+                Warnings = messages,
+                WarningDetails = details
+            };
         }
 
         /// <summary>The audit error for a private job no route could print (the reasons are withheld).</summary>

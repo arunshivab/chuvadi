@@ -70,7 +70,7 @@ Invariants the packages must always satisfy. Changes to these are deliberate, do
   `PdfFontInspector` (`IPdfFontInspector` over Chuvadi.Pdf's font report). It consumes the Chuvadi.Pdf
   packages from the local feed through `staging/nuget.config`; it never references a source clone (D-29).
   It stays outside `Chuvadi.slnx` and CI, and outside the `src/` scanned by the pure-BCL check, until
-  Chuvadi.Pdf moves into the monorepo or is on nuget.org (D-28). (0.1.0)
+  Chuvadi.Pdf moves into the monorepo (D-28); nothing is published to nuget.org (D-728). (0.1.0)
 - **System-wide virtual printer**: none. The "Chuvadi PDF" product (decision D-11) was withdrawn and removed
   (D-48); any future system-wide printer is a separate decision pending with the maintainer.
 - **A6** — `Chuvadi.Print.Remote` (decision D-26): `PrintHub`, a host-agnostic hub protocol
@@ -83,9 +83,28 @@ Invariants the packages must always satisfy. Changes to these are deliberate, do
 
 - **1.0.0-rc.1**: A1–A6 complete, public API frozen for 1.x (additive changes only); the D-48 removal and the
   package split (D-107).
-- **1.0.0-rc.2 (this release)**: Phase 1 (D-96, D-132, D-134): the route chooser, the route in the audit
+- **1.0.0-rc.2**: Phase 1 (D-96, D-132, D-134): the route chooser, the route in the audit
   trail, the IPP capability cache, IPPS certificate pinning, raw delivery (TCP 9100 and the Windows RAW datatype),
   saved printers, network discovery, CUPS queue listing, and the PWG back-side table. Additive API only.
+- **1.0.0-rc.3**: Phase 4 parts 1 to 3 (D-189, D-223, D-238): the vector page model, the XPS writer, and vector
+  printing to Windows queues (`WindowsXpsPrinterTarget`, `WindowsQueueRoute`); `PrintAgent.RunOnceAsync` reports a
+  cancellation as `OperationCanceledException` (D-189).
+- **1.0.0-rc.4**: printer defaults (`PrinterDefaults`; D-235, D-257), auto-rotation left to the printer on the as-is
+  IPP and CUPS route (D-288, D-289), and one printer list for local and remote CUPS servers (D-326).
+- **1.0.0-rc.5**: two opt-in privacy settings (D-349, D-355): memory-only agent jobs (`AgentJobStorage.Memory`) and
+  private jobs (`PrintSettings.Private`).
+- **1.0.0-rc.6**: a security release (D-406, D-410): four kinds of input that could crash a process or fill its memory
+  now fail with an ordinary exception; valid input prints as in rc.5.
+- **1.0.0-rc.7** (not released; shipped in rc.8): Audit B's re-check (D-436): the defaults print like a PDF viewer's
+  "Fit" (`Margins.None`, `AutoRotate` true), a page range past the last page is reported, and `EnsureSuccess` turns a
+  failed print into an exception.
+- **1.0.0-rc.8**: every route reports the pages, impressions and sheets it really sent, and a count it doesn't know as
+  `null`, never 0 (D-451); the IPP printer's own edge and a bounded wait for a busy printer (D-456).
+- **1.0.0**: the first stable release; the public API is frozen for 1.x (additive changes only). It adds jobs for
+  documents that aren't PDFs (G1), the annotation and form-field switches on every route (N1), font collections (G3)
+  and searchable glyph clusters (G2) in XPS (D-505), typed warnings (D-514, D-516, D-520, D-719), and values kept
+  exactly or refused, never replaced, across IPP, PWG Raster, discovery, the spool envelope, the audit log and the hub
+  (D-625, D-663, D-680, D-691, D-697, D-711, D-864). Pdf.Vector 0.2.0 ships with it.
   User guide: [GUIDE.md](GUIDE.md). Release gate: [WINDOWS-VERIFICATION.md](WINDOWS-VERIFICATION.md), then the
   tag `print-v1.0.0`.
 

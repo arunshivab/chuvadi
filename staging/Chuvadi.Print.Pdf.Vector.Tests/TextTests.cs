@@ -4,7 +4,7 @@ using Chuvadi.Print.Windows;
 namespace Chuvadi.Print.Pdf.Vector.Tests;
 
 /// <summary>Stage 2: text (V-10, V-11, V-12, C-5, D-419).</summary>
-public class TextTests
+public partial class TextTests
 {
     private static byte[] WithFont(Func<TestPdf, int> font, string content, double width = 300, double height = 120, string extraResources = "")
     {

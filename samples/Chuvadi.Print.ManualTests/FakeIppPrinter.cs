@@ -38,6 +38,15 @@ namespace Chuvadi.Print.ManualTests
         /// <summary>When set, the next Print-Job is answered with this status (then cleared).</summary>
         public IppStatusCode? FailNextJobWith { get; set; }
 
+        /// <summary>The status-message sent with <see cref="FailNextJobWith"/> (1.0.0, D-625: settable, so a test can send bytes that aren't valid text).</summary>
+        public IppValue FailureMessage { get; set; } = IppValue.Text("simulated failure");
+
+        /// <summary>
+        /// Job attributes the next Print-Job accepts but ignores (1.0.0, D-520): the reply is status 0x0001
+        /// (successful-ok-ignored-or-substituted-attributes) with them in an unsupported-attributes group, as RFC 8011 4.1.7.
+        /// </summary>
+        public List<string> IgnoreInNextJob { get; } = new();
+
         /// <summary>
         /// When set, called for each Get-Printer-Attributes with its 1-based number and a copy of
         /// <see cref="PrinterAttributes"/> that it may change before it is sent (for a printer whose state changes, D-456).
@@ -114,6 +123,9 @@ namespace Chuvadi.Print.ManualTests
                 try { context = _listener.GetContext(); }
                 catch (HttpListenerException) { return; }
                 catch (ObjectDisposedException) { return; }
+                // Stopped between the IsListening check and GetContext: "Please call the Start() method ...". This is
+                // the fake's own thread, so an exception escaping here would end the whole test process (N-5's kind).
+                catch (InvalidOperationException) { return; }
                 try { Handle(context); }
                 catch (Exception ex)
                 {
@@ -153,11 +165,19 @@ namespace Chuvadi.Print.ManualTests
                     if (FailNextJobWith.HasValue)
                     {
                         response.Code = (short)FailNextJobWith.Value;
-                        op.Add("status-message", IppValue.Text("simulated failure"));
+                        op.Add("status-message", FailureMessage);
                         FailNextJobWith = null;
                         break;
                     }
                     AddJob(response, Interlocked.Increment(ref _nextJobId), IppJobState.Pending);
+                    if (IgnoreInNextJob.Count > 0)
+                    {
+                        response.Code = 0x0001;
+                        IppAttributeGroup unsupported = response.AddGroup(IppTag.UnsupportedAttributes);
+                        foreach (string name in IgnoreInNextJob)
+                            if (request.Group(IppTag.JobAttributes)?[name] is IppAttribute sent) unsupported.Add(sent);
+                        IgnoreInNextJob.Clear();
+                    }
                     break;
                 case IppOperation.ValidateJob:
                     break;

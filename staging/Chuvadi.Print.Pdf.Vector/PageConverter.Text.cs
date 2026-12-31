@@ -96,7 +96,14 @@ namespace Chuvadi.Print.Pdf.Vector
                 int gid = font.GetGlyphId(g.GlyphId);
                 if (gid < 0) throw new NotVectorException("text in an embedded font whose program cannot be read");
                 GraphicsPath? outline = font.GetGlyphOutline(gid)?.Outline;
-                if (outline is null || outline.IsEmpty || !(unitsPerEm > 0)) continue;
+                if (outline is null || outline.IsEmpty)
+                {
+                    // The raster route leaves such a glyph out too, so both routes print the same page; a visible
+                    // character is reported rather than lost silently (D-514 PR-05).
+                    if (!IsBlank(g.Unicode)) Note(GlyphLeftOutNote);
+                    continue;
+                }
+                if (!(unitsPerEm > 0)) continue;
                 Append(geometry, outline, Placement(text, g, unitsPerEm));
             }
             return geometry;

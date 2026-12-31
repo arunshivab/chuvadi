@@ -28,6 +28,7 @@ namespace Chuvadi.Print
     public sealed class PrintJob
     {
         private readonly byte[] _pdf;
+        private readonly string _mediaType = MediaTypes.Pdf;
         private PrintSettings _settings;
         private PrintJobOptions _options = new();
 
@@ -57,6 +58,34 @@ namespace Chuvadi.Print
         {
         }
 
+        private PrintJob(byte[] document, string mediaType, PrintSettings settings) : this(document, settings)
+            => _mediaType = MediaTypes.Require(mediaType, nameof(mediaType));
+
+        /// <summary>
+        /// Creates a job for a document of any media type (1.0.0, G1), for example <c>text/html</c> for a rasteriser or
+        /// vector source that opens HTML. The media type is kept as given and decides which routes can print the job: the
+        /// as-is PDF routes take only PDFs, and the raster and vector routes need a rasteriser or source whose
+        /// <c>CanOpen</c> accepts it. The array is used as-is, not copied.
+        /// </summary>
+        /// <exception cref="ArgumentException"><paramref name="mediaType"/> is not of the form type/subtype.</exception>
+        public static PrintJob FromDocument(byte[] document, string mediaType)
+            => FromDocument(document, mediaType, new PrintSettings());
+
+        /// <summary>As <see cref="FromDocument(byte[], string)"/>, with settings. Neither is copied.</summary>
+        public static PrintJob FromDocument(byte[] document, string mediaType, PrintSettings settings)
+            => new(document ?? throw new ArgumentNullException(nameof(document)), mediaType, settings ?? throw new ArgumentNullException(nameof(settings)));
+
+        /// <summary>As <see cref="FromDocument(byte[], string)"/>, reading the stream to its end. The stream is not closed.</summary>
+        public static PrintJob FromDocument(Stream document, string mediaType) => FromDocument(ReadAll(document), mediaType);
+
+        /// <summary>As <see cref="FromDocument(byte[], string)"/>, from a file. <see cref="DocumentTitle"/> defaults to the file name.</summary>
+        public static PrintJob FromDocument(string path, string mediaType)
+        {
+            PrintJob job = FromDocument(File.ReadAllBytes(path ?? throw new ArgumentNullException(nameof(path))), mediaType);
+            job.DocumentTitle = Path.GetFileName(path);
+            return job;
+        }
+
         /// <summary>Recreates a job from a spool file written by <see cref="SaveSpoolTo(string)"/>.</summary>
         public static PrintJob LoadSpool(string path)
         {
@@ -75,13 +104,24 @@ namespace Chuvadi.Print
         public static PrintJob FromEnvelope(SpoolEnvelope envelope)
         {
             if (envelope is null) throw new ArgumentNullException(nameof(envelope));
-            var job = new PrintJob(envelope.PdfBytes, envelope.Settings.Clone())
+            var job = new PrintJob(envelope.PdfBytes, envelope.MediaType, envelope.Settings.Clone())
             {
                 DocumentTitle = envelope.DocumentTitle,
                 UserName = envelope.UserName,
                 TenantId = envelope.TenantId
             };
             if (envelope.JobId.HasValue) job.JobId = envelope.JobId.Value;
+            job._options.IncludeAnnotations = envelope.IncludeAnnotations;
+            job._options.IncludeFormFields = envelope.IncludeFormFields;
+            // The page-changing options travel too (D-514); the host-only ones stay with whoever prints.
+            job._options.MarginReference = envelope.MarginReference;
+            job._options.RenderDpiX = envelope.RenderDpiX;
+            job._options.RenderDpiY = envelope.RenderDpiY;
+            job._options.Monochrome = envelope.Monochrome;
+            job._options.MonochromeThreshold = envelope.MonochromeThreshold;
+            job._options.AntiAlias = envelope.AntiAlias;
+            job._options.CopyHandling = envelope.CopyHandling;
+            job._options.DocumentFonts = envelope.DocumentFonts;
             return job;
         }
 
@@ -93,8 +133,26 @@ namespace Chuvadi.Print
         /// <summary>Set by <see cref="PrintRouter"/> for the duration of one routed print; replaces the default audit route.</summary>
         internal string? RouteLabel { get; set; }
 
-        /// <summary>The document bytes.</summary>
+        /// <summary>Set by <see cref="PrintRouter"/> with <see cref="RouteLabel"/> when it falls back (D-719): the job's first warning.</summary>
+        internal PrintWarning? RouteWarning { get; set; }
+
+        /// <summary>
+        /// The document bytes: the same array as <see cref="DocumentBytes"/>. Despite the name (kept for 1.x), it holds
+        /// whatever <see cref="MediaType"/> says the document is.
+        /// </summary>
         public byte[] PdfBytes => _pdf;
+
+        /// <summary>The document bytes, as given (not copied).</summary>
+        public byte[] DocumentBytes => _pdf;
+
+        /// <summary>
+        /// The document's media type, as given to <see cref="FromDocument(byte[], string)"/>; <c>application/pdf</c> for
+        /// a job built from PDF bytes (1.0.0, G1).
+        /// </summary>
+        public string MediaType => _mediaType;
+
+        /// <summary>True when <see cref="MediaType"/> is <c>application/pdf</c>.</summary>
+        public bool IsPdf => MediaTypes.IsPdf(_mediaType);
 
         /// <summary>What to print. Never null.</summary>
         public PrintSettings Settings
@@ -111,6 +169,20 @@ namespace Chuvadi.Print
         }
 
         public string? DocumentTitle { get; set; }
+
+        /// <summary>
+        /// Who the job is printed for (1.0.0, D-525). Recorded in every audit event (<see cref="PrintAuditEvent.UserName"/>)
+        /// and carried in the spool envelope to a print hub and its agents, for a <see cref="PrintSettings.Private"/> job
+        /// too; a private job's user is never sent to the printer (D-529).
+        /// </summary>
+        /// <remarks>
+        /// <para>It reaches the printer where the protocol has a place for it: the IPP targets send it as
+        /// <c>requesting-user-name</c>, in place of <c>IppClientOptions.UserName</c> (which, by default, is the operating
+        /// system's user). When it is null, the IPP client's own user name is sent, as before; to send none, leave this
+        /// null and set <c>IppClientOptions.UserName</c> to null. For a private job no user name is sent at all.</para>
+        /// <para>The Windows spooler records the account that runs the process as the job's owner, and a raw socket has no
+        /// user at all; on those targets it is recorded in the audit only.</para>
+        /// </remarks>
         public string? UserName { get; set; }
         public string? TenantId { get; set; }
 
@@ -172,6 +244,53 @@ namespace Chuvadi.Print
 
         /// <summary>Keeps the title out of job names, audit events and spool envelopes (see <see cref="PrintSettings.Private"/>).</summary>
         public PrintJob WithPrivate(bool isPrivate = true) { _settings.Private = isPrivate; return this; }
+
+        /// <summary>
+        /// Refuses a job whose page selection picks none of the document's pages (1.0.0, D-525, PR-D): nothing would be
+        /// printed, so the job fails before anything is sent rather than reporting Printed for nothing. The
+        /// <see cref="PrintWarningCode.PagesMissing"/> warning says which pages were missing.
+        /// </summary>
+        /// <remarks>With no page count (null), only a selection that picks nothing on any document (<see cref="PageSelection.None"/>)
+        /// is refused (D-527).</remarks>
+        private static void RequireSomePage(PrintSettings settings, int? count)
+        {
+            if (count is not int pageCount)
+            {
+                if (settings.Pages.SelectsNothing)
+                    throw new InvalidOperationException("The page selection picks no page (PageSelection.None), so there is nothing to print.");
+                return;
+            }
+            if (settings.Pages.Resolve(pageCount).Count > 0) return;
+            throw new InvalidOperationException("The page selection picks no page of the document ("
+                + pageCount.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + (pageCount == 1 ? " page" : " pages") + "), so there is nothing to print.");
+        }
+
+        /// <summary>
+        /// The rendering options a document target can't apply, each as a <see cref="PrintWarningCode.SettingApproximated"/>
+        /// warning (1.0.0, D-525, PR-C). A document target gets the document itself, never rendered pages, so the
+        /// resolution, anti-aliasing and black-and-white conversion are the printer's or its driver's. Only options moved
+        /// off their defaults are reported; the monochrome ones only for a <see cref="ColorMode.Monochrome"/> job, the only
+        /// kind they affect.
+        /// </summary>
+        internal static IEnumerable<PrintWarning> RenderingOptionsNotApplied(PrintJobOptions options, PrintSettings settings)
+        {
+            const string Why = " is not applied: the document goes to the target as it is, so the printer or its driver renders it.";
+            if (options.RenderDpiX.HasValue || options.RenderDpiY.HasValue)
+                yield return new PrintWarning(PrintWarningCode.SettingApproximated, "The render resolution (RenderDpiX, RenderDpiY)" + Why);
+            if (!options.AntiAlias)
+                yield return new PrintWarning(PrintWarningCode.SettingApproximated, "Turning anti-aliasing off (AntiAlias)" + Why);
+            if (settings.Color == ColorMode.Monochrome)
+            {
+                if (options.Monochrome != MonochromeConversion.Threshold)
+                    yield return new PrintWarning(PrintWarningCode.SettingApproximated,
+                        "The black-and-white conversion " + options.Monochrome + " (Monochrome)" + Why);
+                else if (options.MonochromeThreshold != 128)
+                    yield return new PrintWarning(PrintWarningCode.SettingApproximated,
+                        "The black-and-white threshold " + options.MonochromeThreshold.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + " (MonochromeThreshold)" + Why);
+            }
+        }
 
         /// <summary>The name targets give the job: <see cref="PrintSettings.PrivateJobName"/> for a private job, else the title.</summary>
         private string? JobName(PrintSettings settings) => settings.Private ? PrintSettings.PrivateJobName : DocumentTitle;
@@ -264,12 +383,45 @@ namespace Chuvadi.Print
         public PrintPlan Plan(PrintTargetCapabilities? capabilities = null)
         {
             IPageRasterizer rasterizer = RequireRasterizer(_options);
+            RequireCanOpen(rasterizer);
             int pageCount;
-            using (IRasterDocument document = rasterizer.Open(_pdf))
+            using (IRasterDocument document = rasterizer.Open(_pdf, _mediaType))
                 pageCount = document.PageCount;
+            bool known = capabilities is not null;
             capabilities ??= PrintTargetCapabilities.Default;
             PrintSettings settings = _settings.ResolvePrinterDefaults(capabilities);
-            return PrintPlan.Create(pageCount, settings, TargetMakesCopies(settings, capabilities, _options.CopyHandling));
+            // With real capabilities, two-sided printing on a one-sided device is planned one-sided, as PrintTo prints it (D-514).
+            PrintSettings planned = known ? SidesFor(settings, capabilities, null) : settings;
+            return PrintPlan.Create(pageCount, planned, TargetMakesCopies(settings, capabilities, _options.CopyHandling));
+        }
+
+        /// <summary>
+        /// The settings to plan with (D-514): two-sided printing asked of a device that prints one side only is planned
+        /// one-sided (no blank backs, true sheet counts), with a <see cref="PrintWarningCode.DuplexNotSupported"/> warning.
+        /// </summary>
+        private static PrintSettings SidesFor(PrintSettings settings, PrintTargetCapabilities capabilities, PrintWarningCollector? warnings)
+        {
+            if (settings.Duplex == Duplex.Simplex || capabilities.SupportsDuplex) return settings;
+            warnings?.Add(PrintWarning.DuplexNotSupported(settings.Duplex));
+            PrintSettings simplex = settings.Clone();
+            simplex.Duplex = Duplex.Simplex;
+            return simplex;
+        }
+
+
+        /// <summary>
+        /// Colour asked of a device that prints grey only (D-514): <see cref="PrintWarningCode.ColorNotSupported"/>, as the IPP
+        /// route notes it. A job that leaves the colour to the printer (<see cref="PrinterDefault.Color"/>) resolves to the
+        /// printer's own mode first, so it is not warned.
+        /// </summary>
+        internal static PrintWarning? ColorWarning(PrintSettings settings, PrintTargetCapabilities capabilities)
+            => settings.Color == ColorMode.Color && !capabilities.SupportsColor ? PrintWarning.ColorNotSupported() : null;
+
+        /// <summary>Throws when the rasteriser cannot open this job's media type (G1).</summary>
+        private void RequireCanOpen(IPageRasterizer rasterizer)
+        {
+            if (!rasterizer.CanOpen(_mediaType))
+                throw new NotSupportedException("The rasteriser cannot open " + _mediaType + " documents.");
         }
 
         /// <summary>Decides whether the device, rather than the job, should make the copies.</summary>
@@ -333,8 +485,11 @@ namespace Chuvadi.Print
             Exception? failure = null;
 
             IRasterDocument? document = null;
+            PrintJobContext? context = null;
             var defaultNotes = new List<string>();
-            var warnings = new List<string>();
+            var warnings = new PrintWarningCollector();
+            // A router fallback is reported first (1.0.0, D-719): the job went to a later route, never silently.
+            if (RouteWarning is PrintWarning routeWarning) warnings.Add(routeWarning);
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -342,13 +497,19 @@ namespace Chuvadi.Print
                     ?? throw new InvalidOperationException("The print target returned no capabilities.");
                 settings = settings.ResolvePrinterDefaults(capabilities, defaultNotes);
 
-                document = rasterizer.Open(_pdf)
+                RequireCanOpen(rasterizer);
+                document = rasterizer.Open(_pdf, _mediaType)
                     ?? throw new InvalidOperationException("The rasteriser returned no document.");
-                if (settings.Pages.DescribeMissing(document.PageCount) is string missing) warnings.Add(missing);
-                plan = PrintPlan.Create(document.PageCount, settings,
+                warnings.AddMissingPages(settings.Pages, document.PageCount);
+                RequireSomePage(settings, document.PageCount);
+                plan = PrintPlan.Create(document.PageCount, SidesFor(settings, capabilities, warnings),
                     TargetMakesCopies(settings, capabilities, options.CopyHandling));
+                if (ColorWarning(settings, capabilities) is PrintWarning grey) warnings.Add(grey);
                 RasterPixelFormat outputFormat = OutputPixelFormatFor(settings, capabilities);
-                var context = new PrintJobContext(jobId, JobName(settings), settings, plan, capabilities, outputFormat, cancellationToken);
+                context = new PrintJobContext(jobId, JobName(settings), settings, plan, capabilities, outputFormat, cancellationToken)
+                {
+                    UserName = UserName
+                };
 
                 target.StartJob(context);
                 jobStarted = true;
@@ -379,6 +540,9 @@ namespace Chuvadi.Print
                                                                       capabilities, options.MarginReference);
                                 current = RenderPage(document, currentPage, currentPlacement, capabilities,
                                                      outputFormat, options, cancellationToken);
+                                warnings.AddPlacement(currentPage, currentPlacement);
+                                foreach (PrintWarning note in document.GetPageWarnings(currentPage) ?? Array.Empty<PrintWarning>())
+                                    if (note is not null) warnings.AddPageNote(currentPage, note);
                             }
                             target.PrintPage(new PrintedPage(impression, i, currentPlacement, current));
                             impressionsPrinted++;
@@ -414,6 +578,10 @@ namespace Chuvadi.Print
                 document?.Dispose();
             }
 
+            // What the target reported (1.0.0, D-516) follows the job's own warnings.
+            if (context is not null)
+                foreach (PrintWarning reported in context.ReportedWarnings) warnings.AddReported(reported);
+            PrintWarning[] built = warnings.ToArray();
             string? error = status == PrintJobStatus.Failed ? failure!.Message : null;
             // A private job's audit keeps only the error's type and code (D-375); the result keeps the message.
             string? auditError = status == PrintJobStatus.Failed && settings.Private ? PrintAuditEvent.ErrorCode(failure!) : error;
@@ -434,7 +602,8 @@ namespace Chuvadi.Print
                 Error = auditError,
                 Route = RouteLabel ?? AuditRoutes.Raster,
                 PrinterDefaults = defaultNotes.Count == 0 ? null : string.Join("; ", defaultNotes),
-                Warnings = warnings.ToArray()
+                Warnings = PrintWarningCollector.Messages(built),
+                WarningDetails = built
             });
 
             if (failure is not null && options.ThrowOnFailure)
@@ -448,7 +617,8 @@ namespace Chuvadi.Print
                 ImpressionsPrinted = impressionsPrinted,
                 SheetsPrinted = sheetsPrinted,
                 Error = error,
-                Warnings = warnings.ToArray()
+                Warnings = PrintWarningCollector.Messages(built),
+                WarningDetails = built
             };
         }
 
@@ -482,23 +652,31 @@ namespace Chuvadi.Print
             PrintJobStatus status;
             Exception? failure = null;
             var defaultNotes = new List<string>();
-            var warnings = new List<string>();
+            var warnings = new PrintWarningCollector();
+            // A router fallback is reported first (1.0.0, D-719): the job went to a later route, never silently.
+            if (RouteWarning is PrintWarning routeWarning) warnings.Add(routeWarning);
             PrintSettings.DescribeDocumentDefaults(settings.PrinterDefaults, defaultNotes);
 
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (settings.Copies < 1) throw new InvalidOperationException("PrintSettings.Copies must be at least 1.");
-                if (options.Rasterizer is not null)
+                // A selection that picks nothing on any document is refused without a page count too (D-527, N-2).
+                RequireSomePage(settings, null);
+                // The rasteriser counts pages only when it can open the document (G1); otherwise the count is not known.
+                if (options.Rasterizer is not null && options.Rasterizer.CanOpen(_mediaType))
                 {
-                    using IRasterDocument document = options.Rasterizer.Open(_pdf)
+                    using IRasterDocument document = options.Rasterizer.Open(_pdf, _mediaType)
                         ?? throw new InvalidOperationException("The rasteriser returned no document.");
                     pageCount = document.PageCount;
                     selected = settings.Pages.Resolve(pageCount.Value).Count;
-                    if (settings.Pages.DescribeMissing(pageCount.Value) is string missing) warnings.Add(missing);
+                    warnings.AddMissingPages(settings.Pages, pageCount.Value);
+                    RequireSomePage(settings, pageCount.Value);
                 }
+                // The target gets the document, not rendered pages, so the rendering options can't reach it (D-525, PR-C).
+                foreach (PrintWarning unused in RenderingOptionsNotApplied(options, settings)) warnings.Add(unused);
                 submission = new DocumentSubmission(jobId, JobName(settings), UserName, TenantId, settings, _pdf,
-                                                    "application/pdf", pageCount);
+                                                    _mediaType, pageCount, options.IncludeAnnotations, options.IncludeFormFields);
                 target.Submit(submission, cancellationToken);
                 status = PrintJobStatus.Printed;
             }
@@ -512,6 +690,10 @@ namespace Chuvadi.Print
                 status = PrintJobStatus.Failed;
                 failure = ex;
             }
+
+            // What the target reported (D-514) follows the job's own warnings.
+            if (submission is not null)
+                foreach (PrintWarning reported in submission.ReportedWarnings) warnings.AddReported(reported);
 
             // What was sent (D-451): the target's own report wins; a target that stays silent leaves the selected pages
             // when they were counted; nothing reached the target = a known 0; anything else is not known.
@@ -535,6 +717,7 @@ namespace Chuvadi.Print
                 sheets = null;
             }
 
+            PrintWarning[] built = warnings.ToArray();
             string? error = status == PrintJobStatus.Failed ? failure!.Message : null;
             // A private job's audit keeps only the error's type and code (D-375); the result keeps the message.
             string? auditError = status == PrintJobStatus.Failed && settings.Private ? PrintAuditEvent.ErrorCode(failure!) : error;
@@ -554,7 +737,8 @@ namespace Chuvadi.Print
                 Error = auditError,
                 Route = RouteLabel ?? AuditRoutes.Document,
                 PrinterDefaults = defaultNotes.Count == 0 ? null : string.Join("; ", defaultNotes),
-                Warnings = warnings.ToArray()
+                Warnings = PrintWarningCollector.Messages(built),
+                WarningDetails = built
             });
 
             if (failure is not null && options.ThrowOnFailure)
@@ -568,7 +752,8 @@ namespace Chuvadi.Print
                 ImpressionsPrinted = impressions,
                 SheetsPrinted = sheets,
                 Error = error,
-                Warnings = warnings.ToArray()
+                Warnings = PrintWarningCollector.Messages(built),
+                WarningDetails = built
             };
         }
 
@@ -583,7 +768,18 @@ namespace Chuvadi.Print
             JobId = JobId,
             DocumentTitle = AuditTitle(_settings),
             UserName = UserName,
-            TenantId = TenantId
+            TenantId = TenantId,
+            MediaType = _mediaType,
+            IncludeAnnotations = _options.IncludeAnnotations,
+            IncludeFormFields = _options.IncludeFormFields,
+            MarginReference = _options.MarginReference,
+            RenderDpiX = _options.RenderDpiX,
+            RenderDpiY = _options.RenderDpiY,
+            Monochrome = _options.Monochrome,
+            MonochromeThreshold = _options.MonochromeThreshold,
+            AntiAlias = _options.AntiAlias,
+            CopyHandling = _options.CopyHandling,
+            DocumentFonts = _options.DocumentFonts
         };
 
         public void SaveSpoolTo(string path)

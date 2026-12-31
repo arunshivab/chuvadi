@@ -26,8 +26,11 @@ namespace Chuvadi.Print.Ipp
         public IppPrintQuality? Quality { get; set; }
 
         /// <summary>
-        /// When true, settings the printer cannot honour fail the job. When false (default) the closest
-        /// supported value is used and the substitution is listed in the target's LastApproximations.
+        /// When true, settings the printer's capabilities say it cannot honour fail the job before anything is sent. When
+        /// false (default) the closest supported value is used, or the printer's default when the printer doesn't list the
+        /// value (D-520), and the substitution is listed in the target's LastApproximations and the job's warnings. What a
+        /// printer answers it ignored or substituted after taking the job (status 0x0001) is reported the same way; it
+        /// can't be refused, because the job has already been accepted.
         /// </summary>
         public bool Strict { get; set; }
 
@@ -67,6 +70,18 @@ namespace Chuvadi.Print.Ipp
 
             PrinterDefault keep = settings.PrinterDefaults;
 
+            // Tray, media type and quality (D-520, IPP-02): checked against the printer's -supported lists when it gives
+            // them. One it doesn't list is left out, so the printer's default applies, and noted (refused with Strict).
+            string? mediaSource = Listed(options.MediaSource, capabilities.MediaSources, "media-source", approximations);
+            string? mediaType = Listed(options.MediaType, capabilities.MediaTypes, "media-type", approximations);
+            IppPrintQuality? quality = options.Quality;
+            if (quality.HasValue && capabilities.PrintQualities.Count > 0 && !capabilities.PrintQualities.Contains((int)quality.Value))
+            {
+                approximations.Add("print-quality " + quality.Value.ToString().ToLowerInvariant() + " (" + (int)quality.Value
+                                   + ") is not listed by the printer; its default is used");
+                quality = null;
+            }
+
             // copies + collation
             if ((keep & PrinterDefault.Copies) == 0 && printerMakesCopies && settings.Copies > 1)
             {
@@ -95,7 +110,7 @@ namespace Chuvadi.Print.Ipp
                 };
                 if (capabilities.Sides.Count > 0 && !IppPrinterCapabilities.Contains(capabilities.Sides, sides))
                 {
-                    approximations.Add("sides " + sides + " not supported; printing one-sided");
+                    approximations.Add(IppApproximations.SidesNote + sides + " not supported; printing one-sided");
                     sides = "one-sided";
                 }
                 job.Add("sides", IppValue.Keyword(sides));
@@ -124,8 +139,8 @@ namespace Chuvadi.Print.Ipp
                         .Add("y-dimension", IppValue.Integer(HundredthsMm(Math.Max(settings.Paper.WidthPoints, settings.Paper.HeightPoints))));
                     col.Add("media-size", IppValue.Collection(size)).Add("media-size-name", IppValue.Keyword(media));
                 }
-                if (options.MediaSource is not null) col.Add("media-source", IppValue.Keyword(options.MediaSource));
-                if (options.MediaType is not null) col.Add("media-type", IppValue.Keyword(options.MediaType));
+                if (mediaSource is not null) col.Add("media-source", IppValue.Keyword(mediaSource));
+                if (mediaType is not null) col.Add("media-type", IppValue.Keyword(mediaType));
                 if (margins is not null)
                 {
                     col.Add("media-left-margin", IppValue.Integer(margins.Left));
@@ -143,7 +158,7 @@ namespace Chuvadi.Print.Ipp
             // colour (left out with PrinterDefault.Color: the printer's print-color-mode-default applies)
             if ((keep & PrinterDefault.Color) == 0) AddColorMode(settings, capabilities, job, approximations);
 
-            if (options.Quality.HasValue) job.Add("print-quality", IppValue.Enum((int)options.Quality.Value));
+            if (quality.HasValue) job.Add("print-quality", IppValue.Enum((int)quality.Value));
             if (!documentMode && rasterResolution.HasValue) job.Add("printer-resolution", IppValue.Resolution(rasterResolution.Value));
 
             if (documentMode) AddDocumentLayout(settings, capabilities, job, pageCount, approximations);
@@ -153,6 +168,24 @@ namespace Chuvadi.Print.Ipp
             if (options.Strict && approximations.Count > 0)
                 throw new NotSupportedException("The printer cannot honour the print settings: " + string.Join("; ", approximations));
             return job;
+        }
+
+        /// <summary>The keyword when the printer lists it (or lists nothing); otherwise null, with a note.</summary>
+        private static string? Listed(string? value, IReadOnlyList<string> supported, string name, IList<string> approximations)
+        {
+            if (value is null || supported.Count == 0 || IppPrinterCapabilities.Contains(supported, value)) return value;
+            approximations.Add(name + " " + value + " is not listed by the printer; its default is used");
+            return null;
+        }
+
+        /// <summary>What a built ticket sends for an attribute, or null: <c>sides</c>, <c>print-quality</c>, or a media-col member.</summary>
+        internal static IppValue? Sent(IppAttributeGroup ticket, string name)
+        {
+            if (ticket[name] is IppAttribute direct && direct.Values.Count > 0) return direct.Values[0];
+            if (ticket["media-col"] is IppAttribute col && col.Values.Count > 0 && col.Values[0].AsCollection()[name] is IppAttribute member
+                && member.Values.Count > 0)
+                return member.Values[0];
+            return null;
         }
 
         private static void AddColorMode(PrintSettings settings, IppPrinterCapabilities capabilities, IppAttributeGroup job,
@@ -166,7 +199,7 @@ namespace Chuvadi.Print.Ipp
             };
             if (capabilities.ColorModes.Count > 0 && !IppPrinterCapabilities.Contains(capabilities.ColorModes, colorMode))
             {
-                approximations.Add("print-color-mode " + colorMode + " not supported; using monochrome");
+                approximations.Add(IppApproximations.ColorNote + colorMode + " not supported; using monochrome");
                 colorMode = "monochrome";
             }
             job.Add("print-color-mode", IppValue.Keyword(colorMode));
@@ -287,6 +320,8 @@ namespace Chuvadi.Print.Ipp
         private static IReadOnlyList<int>? ResolvePages(PageSelection selection, string canonical, int? pageCount)
         {
             if (pageCount.HasValue) return selection.Resolve(pageCount.Value);
+            // None picks nothing, with or without a page count (D-527): refused below, never sent as "all pages".
+            if (canonical == "none") return Array.Empty<int>();
             // Without a page count only selections with explicit page numbers can be expressed.
             if (canonical.StartsWith("range:", StringComparison.Ordinal) || canonical.StartsWith("list:", StringComparison.Ordinal)
                 || canonical.StartsWith("current:", StringComparison.Ordinal) || canonical.StartsWith("first:", StringComparison.Ordinal))

@@ -38,6 +38,12 @@ namespace Chuvadi.Print
         public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
 
         /// <summary>
+        /// The same warnings with a stable <see cref="PrintWarning.Code"/>, a severity and the pages each concerns (1.0.0,
+        /// D-514), in the same order as <see cref="Warnings"/>, whose entries are their messages.
+        /// </summary>
+        public IReadOnlyList<PrintWarning> WarningDetails { get; init; } = Array.Empty<PrintWarning>();
+
+        /// <summary>
         /// Returns this result when the job printed, and throws otherwise, for callers who want a failure as an
         /// exception (Audit B P-05): <see cref="PrintFailedException"/> when <see cref="Status"/> is
         /// <see cref="PrintJobStatus.Failed"/> (or the job never reached the printer), and

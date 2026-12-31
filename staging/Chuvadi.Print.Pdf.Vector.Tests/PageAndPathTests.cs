@@ -294,6 +294,39 @@ public class PageAndPathTests
     public void With_annotations_off_markup_is_left_out()
         => Assert.Single(Harness.All(Harness.Convert(Annotated(), configure: s => s.IncludeAnnotations = false)).OfType<VectorPath>());
 
+    // ------------------------------------------------------------------ a job's switches (0.2.0, Chuvadi.Print N1)
+
+    private static VectorPage ConvertWithOptions(byte[] pdf, VectorOpenOptions options, Action<PdfVectorPageSource>? configure = null)
+    {
+        var source = new PdfVectorPageSource();
+        configure?.Invoke(source);
+        Assert.True(((IVectorPageSource)source).SupportsContentOptions);
+        using IVectorDocument doc = ((IVectorPageSource)source).Open(pdf, options);
+        return doc.GetPage(1, CancellationToken.None);
+    }
+
+    [Fact]
+    public void A_jobs_switches_leave_annotations_out()
+    {
+        Assert.Equal(2, Harness.All(ConvertWithOptions(Annotated(), new VectorOpenOptions())).OfType<VectorPath>().Count());
+        Assert.Single(Harness.All(ConvertWithOptions(Annotated(), new VectorOpenOptions { IncludeAnnotations = false })).OfType<VectorPath>());
+        Assert.Single(Harness.All(ConvertWithOptions(Annotated(), new VectorOpenOptions { IncludeAnnotations = false, IncludeFormFields = false }))
+                         .OfType<VectorPath>());
+    }
+
+    [Fact]
+    public void A_job_cannot_turn_back_on_what_the_source_leaves_out()
+        => Assert.Single(Harness.All(ConvertWithOptions(Annotated(), new VectorOpenOptions(), s => s.IncludeAnnotations = false)).OfType<VectorPath>());
+
+    [Fact]
+    public void Only_pdfs_are_opened()
+    {
+        var source = new PdfVectorPageSource();
+        Assert.True(((IVectorPageSource)source).CanOpen("application/PDF"));
+        Assert.False(((IVectorPageSource)source).CanOpen("text/html"));
+        Assert.Throws<NotSupportedException>(() => source.Open(Annotated(), new VectorOpenOptions { MediaType = "text/html" }));
+    }
+
     // ------------------------------------------------------------------ paths and strokes (V-7)
 
     [Fact]

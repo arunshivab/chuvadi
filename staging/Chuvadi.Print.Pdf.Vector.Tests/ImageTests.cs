@@ -4,7 +4,7 @@ using Chuvadi.Print.Windows;
 namespace Chuvadi.Print.Pdf.Vector.Tests;
 
 /// <summary>Stage 3: images (V-13, D-391, D-419 2(iii)), checked against the raster route's own pixels.</summary>
-public class ImageTests
+public partial class ImageTests
 {
     private static byte[] Bytes(params int[] v) => v.Select(x => (byte)x).ToArray();
 

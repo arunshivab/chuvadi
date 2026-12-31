@@ -34,6 +34,7 @@ namespace Chuvadi.Print.Pdf.Vector
         internal const string StandInNote = "fonts that are not embedded drawn with the raster route's stand-in font";
         internal const string StopsNote = "shadings drawn from sampled colour stops";
         internal const string ImageLeftOutNote = "images the raster route does not draw were left out";
+        internal const string GlyphLeftOutNote = "characters whose glyph in the embedded font has no outline were left out, as on the raster route";
 
         // A square this far out stands for "everywhere" in a sub-list (a pattern cell, a soft mask, a Type 3 glyph).
         private const double Far = 100_000;

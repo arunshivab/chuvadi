@@ -11,6 +11,8 @@ packages.
   another box), clipped to the media box, with the page's `/Rotate` applied.
 - Annotations and form fields are flattened into the page first, exactly as Chuvadi.Print.Pdf.Raster does
   (`IncludeAnnotations`, `IncludeFormFields`).
+  A print job's own switches (`WithAnnotations(false)`, `WithFormFields(false)`) are honoured too (0.2.0): content is
+  drawn only when both the source and the job allow it.
 - A page it cannot express exactly is **refused with its reason**, and the print router takes the next route, normally
   the raster route. It never prints a page wrong.
 
@@ -127,5 +129,5 @@ dotnet test staging/Chuvadi.Print.Pdf.Vector.Tests -c Release
 dotnet pack staging/Chuvadi.Print.Pdf.Vector -c Release -o artifacts\pdf-vector
 ```
 
-The package depends on Chuvadi.Print (the version in the same tree: 1.0.0-rc.8) and on the Chuvadi.Pdf range above.
+The package depends on Chuvadi.Print (the version in the same tree: 1.0.0) and on the Chuvadi.Pdf range above.
 It does not depend on Chuvadi.Print.Pdf.Raster; an application adds both to have the raster fallback.
