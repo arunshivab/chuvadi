@@ -726,6 +726,7 @@ Chuvadi.Markup.MarkupWarningCode :: value DuplicateLinkDefinition = 2
 Chuvadi.Markup.MarkupWarningCode :: value FootnoteNotSupported = 14
 Chuvadi.Markup.MarkupWarningCode :: value FormattingNotExpressible = 23
 Chuvadi.Markup.MarkupWarningCode :: value HardBreakFlattened = 0
+Chuvadi.Markup.MarkupWarningCode :: value InvalidBytesReplaced = 27
 Chuvadi.Markup.MarkupWarningCode :: value InvalidCssDeclaration = 8
 Chuvadi.Markup.MarkupWarningCode :: value InvalidEscape = 19
 Chuvadi.Markup.MarkupWarningCode :: value LikelyUtf16 = 18
@@ -740,6 +741,7 @@ Chuvadi.Markup.MarkupWarningCode :: value TableLimitReached = 11
 Chuvadi.Markup.MarkupWarningCode :: value TableRowsLeaveTable = 24
 Chuvadi.Markup.MarkupWarningCode :: value TaskStateNotExpressible = 17
 Chuvadi.Markup.MarkupWarningCode :: value TextReadsAsLink = 21
+Chuvadi.Markup.MarkupWarningCode :: value TextTruncated = 28
 Chuvadi.Markup.MarkupWarningCode :: value UnsafeUrlRemoved = 5
 Chuvadi.Markup.MarkupWarningCode :: value UnusedFootnoteDefinition = 16
 Chuvadi.Markup.MarkupWarningCode | enum | System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
@@ -906,21 +908,53 @@ Chuvadi.Markup.Text.PlainText :: static Chuvadi.Markup.Text.PlainTextDocument Re
 Chuvadi.Markup.Text.PlainText :: static Chuvadi.Markup.Text.PlainTextDocument Read(System.ReadOnlySpan<System.Byte> bytes, Chuvadi.Markup.Text.PlainTextReadOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Text.PlainText :: static System.String ToHtml(System.String text, Chuvadi.Markup.Text.TextToHtmlOptions options = null, System.Threading.CancellationToken cancellationToken = null)
 Chuvadi.Markup.Text.PlainText | static class
+Chuvadi.Markup.Text.PlainTextDocument :: property Chuvadi.Markup.Text.PlainTextLineEndings LineEndings { get; }
+Chuvadi.Markup.Text.PlainTextDocument :: property Chuvadi.Markup.Text.PlainTextTruncation Truncation { get; }
 Chuvadi.Markup.Text.PlainTextDocument :: property Chuvadi.Markup.Text.TextEncodingSource EncodingSource { get; }
 Chuvadi.Markup.Text.PlainTextDocument :: property System.Collections.Generic.IReadOnlyList<Chuvadi.Markup.MarkupWarning> Warnings { get; }
 Chuvadi.Markup.Text.PlainTextDocument :: property System.Int32 BomLength { get; }
 Chuvadi.Markup.Text.PlainTextDocument :: property System.Int32 LineCount { get; }
 Chuvadi.Markup.Text.PlainTextDocument :: property System.Int32 LongestLineChars { get; }
+Chuvadi.Markup.Text.PlainTextDocument :: property System.Int32 NulCount { get; }
 Chuvadi.Markup.Text.PlainTextDocument :: property System.Int32 ReplacementCount { get; }
+Chuvadi.Markup.Text.PlainTextDocument :: property System.Nullable<System.Byte> FirstInvalidUtf8Byte { get; }
+Chuvadi.Markup.Text.PlainTextDocument :: property System.Nullable<System.Int64> FirstInvalidUtf8Offset { get; }
 Chuvadi.Markup.Text.PlainTextDocument :: property System.String Text { get; }
 Chuvadi.Markup.Text.PlainTextDocument :: property System.Text.Encoding Encoding { get; }
 Chuvadi.Markup.Text.PlainTextDocument | sealed class
+Chuvadi.Markup.Text.PlainTextLimit :: value InputBytes = 0
+Chuvadi.Markup.Text.PlainTextLimit :: value LineChars = 2
+Chuvadi.Markup.Text.PlainTextLimit :: value Lines = 1
+Chuvadi.Markup.Text.PlainTextLimit | enum | System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+Chuvadi.Markup.Text.PlainTextLimitAction :: value Throw = 0
+Chuvadi.Markup.Text.PlainTextLimitAction :: value Truncate = 1
+Chuvadi.Markup.Text.PlainTextLimitAction | enum | System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+Chuvadi.Markup.Text.PlainTextLineEndingStyle :: value Cr = 3
+Chuvadi.Markup.Text.PlainTextLineEndingStyle :: value CrLf = 2
+Chuvadi.Markup.Text.PlainTextLineEndingStyle :: value Lf = 1
+Chuvadi.Markup.Text.PlainTextLineEndingStyle :: value Mixed = 4
+Chuvadi.Markup.Text.PlainTextLineEndingStyle :: value None = 0
+Chuvadi.Markup.Text.PlainTextLineEndingStyle | enum | System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+Chuvadi.Markup.Text.PlainTextLineEndings :: override System.Boolean Equals(System.Object obj)
+Chuvadi.Markup.Text.PlainTextLineEndings :: override System.Int32 GetHashCode()
+Chuvadi.Markup.Text.PlainTextLineEndings :: property Chuvadi.Markup.Text.PlainTextLineEndingStyle Style { get; }
+Chuvadi.Markup.Text.PlainTextLineEndings :: property System.Int32 Cr { get; }
+Chuvadi.Markup.Text.PlainTextLineEndings :: property System.Int32 CrLf { get; }
+Chuvadi.Markup.Text.PlainTextLineEndings :: property System.Int32 Lf { get; }
+Chuvadi.Markup.Text.PlainTextLineEndings :: virtual System.Boolean Equals(Chuvadi.Markup.Text.PlainTextLineEndings other)
+Chuvadi.Markup.Text.PlainTextLineEndings | struct | System.IEquatable<Chuvadi.Markup.Text.PlainTextLineEndings>
 Chuvadi.Markup.Text.PlainTextReadOptions :: .ctor()
 Chuvadi.Markup.Text.PlainTextReadOptions :: property Chuvadi.Markup.MarkupLimits Limits { get; set; }
+Chuvadi.Markup.Text.PlainTextReadOptions :: property Chuvadi.Markup.Text.PlainTextLimitAction OnLimit { get; set; }
 Chuvadi.Markup.Text.PlainTextReadOptions :: property System.Boolean DetectUtf16WithoutBom { get; set; }
 Chuvadi.Markup.Text.PlainTextReadOptions :: property System.Text.Encoding Encoding { get; set; }
 Chuvadi.Markup.Text.PlainTextReadOptions :: property System.Text.Encoding FallbackEncoding { get; set; }
 Chuvadi.Markup.Text.PlainTextReadOptions | sealed class
+Chuvadi.Markup.Text.PlainTextTruncation :: property Chuvadi.Markup.Text.PlainTextLimit Limit { get; }
+Chuvadi.Markup.Text.PlainTextTruncation :: property System.Int64 BytesRead { get; }
+Chuvadi.Markup.Text.PlainTextTruncation :: property System.Int64 LimitValue { get; }
+Chuvadi.Markup.Text.PlainTextTruncation :: property System.Nullable<System.Int64> TotalBytes { get; }
+Chuvadi.Markup.Text.PlainTextTruncation | sealed class
 Chuvadi.Markup.Text.TextEncodingSource :: value ByteOrderMark = 0
 Chuvadi.Markup.Text.TextEncodingSource :: value Caller = 1
 Chuvadi.Markup.Text.TextEncodingSource :: value Fallback = 3

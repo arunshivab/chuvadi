@@ -93,3 +93,9 @@ Frozen test data for the Chuvadi.Markup clean-room gate.
   and the code gained the closing fence). 2 writer outputs changed (fuzz-3126 and fuzz-3978, writer/P-GFM/W-Alt); no
   other output changed. Proved against the outputs above under H-Spec: both now give the original document's HTML
   exactly; 0 outputs that were right before are wrong now.
+- D-1318 data (Markup 2.3.0): Arun accepted the clean-room author's footnote rule-5 cases R5-0035 to R5-0049 as built, so
+  the five footnote cases (ext-0023, ext-0024, ext-0025, doc-0027, doc-0028) get back every check of their sets taken
+  with footnotes on: 27 each, 135 in all, computed from the current build (clean-room revision 11) by the gate's own
+  GateCore. No other case or output changed (their other 7 outputs each, and all 10,443 other cases, are byte for
+  byte as before). The spec score for the GFM extensions now includes the 3 footnote examples: 29 / 29.
+  10,448 cases, 353,694 outputs.

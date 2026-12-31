@@ -87,7 +87,10 @@ invariant checker that re-parses with scripting on and off.
 - Place the output inside an element that limits overflow (`contain: content; overflow: auto`) so
   sanitized but large content cannot cover the host UI.
 - Handle clicks on `[data-chuvadi-href]` in the host (confirm, then open externally).
-- Treat `BlockedResources` as the list for a "show remote content" prompt; to honour it, re-sanitize
+- Treat the `Image`, `Media` and `Font` entries of `BlockedResources` as the list for a "show remote content"
+  prompt (since 2.3.0 the list also holds `Link` and `Other` entries: dropped addresses such as a `javascript:` link,
+  `cite`, `ping`, or an `iframe`'s `src`, which are never loaded and are listed so nothing vanishes unreported); to honour
+  it, re-sanitize
   with a resolver that returns the fetched content as `data:` URIs (fetched by the host, under its own
   rules), never by loosening the policy.
 - Keep the policy objects per request or immutable after setup; `Clone()` before changing a shared one.

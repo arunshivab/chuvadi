@@ -1,5 +1,78 @@
 # Chuvadi.Markup — Changelog
 
+## 2.3.0 (2027-01-01)
+
+The bounded plain-text reader, finished for viewers (D-899, D-943; Arun approved the reader on 27 Nov and these four
+additions on 26 Dec). Additive only: the public API listing gains 34 lines and loses none. `PlainText.Read`'s text is
+still exactly what the bytes say: nothing is normalised, trimmed or rewritten.
+
+- **Truncation with a report (opt-in).** `PlainTextReadOptions.OnLimit = PlainTextLimitAction.Truncate` returns the
+  first part instead of throwing.
+  - The text is always an exact prefix of the whole text and ends on a whole character, in any encoding; a character
+    cut by the byte limit is left out, never turned into U+FFFD.
+  - `PlainTextDocument.Truncation` (`PlainTextTruncation`) says which limit ended it (`PlainTextLimit`: `InputBytes`,
+    `Lines` or `LineChars`), the limit's value, the bytes read and, when known, the input's total length. A
+    `TextTruncated` warning (ContentLoss) says so as well.
+  - Lines are kept whole, with their line ends. A line longer than `MaxLineChars` ends the text at exactly that many
+    characters (never inside a surrogate pair).
+  - The byte order mark is read from the start of the input, even when the limit cuts inside it. The UTF-8 check runs
+    on the bytes read, and a character cut off by the limit is not counted against UTF-8.
+  - The stream overload reads at most the limit plus one byte, so an endless stream is fine.
+  - Every count describes the kept text: `LineCount`, `LongestLineChars`, `NulCount`, `LineEndings`, and
+    `ReplacementCount` with its `InvalidBytesReplaced` warning (bad bytes in the part cut away are not counted).
+  - The default stays `Throw`.
+- **Why the bytes aren't UTF-8.** `FirstInvalidUtf8Offset` and `FirstInvalidUtf8Byte` give the offset and value of the
+  first byte of the first sequence that isn't well-formed UTF-8, whenever the UTF-8 check ran and failed (the reason
+  for `Fallback`). They are null when the check passed, or when a byte order mark or the caller's encoding decided.
+- **A warning for replaced bytes.** `InvalidBytesReplaced` (ContentLoss, with the count) when bad byte sequences became
+  U+FFFD; until now that was only `ReplacementCount`. Auto-detection never replaces, so it only appears under a byte
+  order mark, the caller's encoding or UTF-16 detection.
+- **NUL and line-end counts, reported only.** `NulCount`, and `LineEndings` (`PlainTextLineEndings`: `Lf`, `CrLf`,
+  `Cr`, and `Style`: `None`, `Lf`, `CrLf`, `Cr` or `Mixed`). The text keeps every NUL and line end as it is.
+- Two warning codes appended: `InvalidBytesReplaced` (27) and `TextTruncated` (28).
+- **What existing callers can see** (the default, `Throw`). Text, encoding and counts are the same as 2.2.0; two things
+  differ:
+  1. the `InvalidBytesReplaced` warning, where 2.2.0 gave none (its count always equals `ReplacementCount`);
+  2. the stream overload now reads at least 4 bytes, so a whole byte order mark is seen. For a stream that can't seek,
+     under a `MaxInputChars` limit below 4, the "reached" figure in the `MarkupLimitExceededException` message can be
+     larger than in 2.2.0. Whether it throws does not change.
+- **Dropped addresses are listed** (D-1418, the Checker's finding, confirmed by Docs). An `<img srcset>` vanished with no
+  report: its addresses were never listed. Now every address the sanitizer drops from an element it keeps or unwraps
+  goes into `SanitizeResult.BlockedResources`, the way a blocked `img src` does (with a `BlockedResource` action):
+  - `srcset` on `img` and `source` (each candidate, split as the HTML standard parses `srcset`; a policy that lists
+    `srcset` still has it removed, and that removal is now recorded too) and `lowsrc` as `Image`; `dynsrc` as `Media`;
+  - a link whose scheme the policy doesn't allow, as `Link` (an inert link keeps its address and is not listed);
+  - `cite` other than http(s), `ping` (each address), `longdesc`, `action`, `formaction`, `object` `data`,
+    `codebase`, `classid` and `archive`, `manifest`, `icon`, `profile`, and `src` or `href` where no rule keeps them,
+    as `Other`.
+  The HTML written is byte for byte the same; only the report grows. Callers that offer "show remote content" should
+  use the `Image`, `Media` and `Font` entries (SECURITY-MODEL.md).
+- **Elements removed whole list their addresses too** (D-1423). An element the sanitizer removes with everything in it
+  lists the addresses it and its descendants carried, `template` content included: `iframe`, `frame` and `embed`
+  `src` (`Other`), `video`, `audio`, `source` and `track` without `AllowMedia` (`Media`), an image `input` without form
+  controls (`Image`), `link`, `script` and `base` in the head (`Other`), and the links and images inside a removed
+  element; in removed SVG and MathML, an `href` that isn't a fragment (SVG `image` as `Image`; SVG `a` and MathML links as `Link`). The HTML is unchanged.
+- **The document's own elements list their dropped addresses too** (D-1447, completing D-1418): `manifest` on
+  `html` and `profile` on `head` (each address) as `Other`, and `background` on `body` as `Image` when it isn't carried
+  to the output as the wrapper's style. The HTML is unchanged.
+- **How `BlockedResources` is filled** (D-1447, the Checker's F-1 and F-2):
+  - a fragment-only address (`#x`) is never listed, on any path: a dropped `cite="#c"`, `ping`, `object data` or a
+    fragment link inside a removed element is no longer listed (the SVG and MathML path already skipped them);
+  - **one `BlockedResource` action per listed entry**, not one per occurrence: a repeated address (the same blocked
+    `img src` three times, or 250 copies of one link inside a removed element) gives one entry and one action, so it
+    can't push later actions off the `MaxRecordedErrors` cap. `ActionCount` counts it once too. This also applies to
+    blocked resources as 2.2.0 reported them, which gave an action for every occurrence;
+  - the list holds at most `MaxRecordedErrors` entries (200 in the strict default); when `BlockedResources.Count` equals
+    that limit, later addresses may be missing. The HTML is unchanged.
+- **Footnote rulings, frozen** (D-1318): Arun accepted the clean-room author's footnote rule-5 cases R5-0035 to
+  R5-0049 as built (where definitions may stand, references in odd places, numbering and ids, rendering, definition
+  edge cases, parsing order, built trees). No behaviour change: the gate now pins what 2.1.0 already ships. The five
+  footnote cases get back their 135 footnotes-on outputs, and the GFM extension score is 29 / 29.
+- **Docs:** `docs/Chuvadi.Markup/BASELINE.md` brought up to date through 2.3.0 (D-1294): the layer list from 1.1.0 to
+  2.3.0 with nothing left as planned (the cascade is Layout's, D-580; footnotes shipped in 2.1.0), the shared
+  `Text` folder Markup compiles in (M01), and `PlainText.Read`'s `ArgumentException` and `Truncate` mode (M02).
+  Documentation only.
+
 ## 2.2.0 (2026-12-24)
 
 G-CSS: CSS selector matching for style sheets, so Layout can apply `<style>` rules (D-555, D-569, D-580). Written from
