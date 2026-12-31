@@ -49,15 +49,15 @@ namespace Chuvadi.Markup.Sanitization
     /// <summary>The kind of resource a URL refers to.</summary>
     public enum ResourceKind
     {
-        /// <summary>An image (<c>img src</c>, <c>background</c> attributes, CSS images, SVG <c>image</c>).</summary>
+        /// <summary>An image (<c>img src</c>, <c>background</c> attributes, CSS images, SVG <c>image</c>; also each address of a dropped <c>srcset</c> and <c>lowsrc</c>).</summary>
         Image,
-        /// <summary>Audio or video (<c>src</c>, <c>poster</c>).</summary>
+        /// <summary>Audio or video (<c>src</c>, <c>poster</c>; also a dropped <c>dynsrc</c>).</summary>
         Media,
         /// <summary>A font (<c>@font-face src</c>).</summary>
         Font,
-        /// <summary>A navigation target (<c>href</c>).</summary>
+        /// <summary>A navigation target (<c>href</c>). Listed in <see cref="SanitizeResult.BlockedResources"/> when a link's address is dropped (a scheme the policy doesn't allow); an inert link keeps its address and is not listed.</summary>
         Link,
-        /// <summary>Another URL attribute (<c>cite</c>).</summary>
+        /// <summary>Another URL attribute: <c>cite</c>, <c>ping</c>, <c>longdesc</c>, <c>action</c>, <c>formaction</c>, <c>object data</c>, SVG <c>href</c> and the like. Nothing is fetched for these.</summary>
         Other,
     }
 
@@ -102,7 +102,7 @@ namespace Chuvadi.Markup.Sanitization
         RemovedCssDeclaration,
         /// <summary>A CSS rule was removed.</summary>
         RemovedCssRule,
-        /// <summary>A resource URL was blocked.</summary>
+        /// <summary>A resource URL was blocked or an address dropped: one action per entry in <see cref="SanitizeResult.BlockedResources"/>, recorded where the address first occurs.</summary>
         BlockedResource,
         /// <summary>A resource URL was replaced by the resolver.</summary>
         ResolvedResource,
@@ -152,7 +152,19 @@ namespace Chuvadi.Markup.Sanitization
         /// <summary>Total number of changes, including unrecorded ones.</summary>
         public int ActionCount { get; }
 
-        /// <summary>Remote or unresolved resources that were blocked (deduplicated, in document order).</summary>
+        /// <summary>
+        /// Every address the output doesn't keep (deduplicated, in document order): remote or unresolved resources that were
+        /// blocked, and, since 2.3.0, each address of a URL attribute the sanitizer drops or whose element it unwraps
+        /// (<c>srcset</c>, <c>lowsrc</c>, <c>ping</c>, <c>cite</c>, <c>formaction</c>, a link with a scheme the policy doesn't
+        /// allow, and the like; D-1418), and every address inside an element it removes whole (<c>iframe</c>, <c>embed</c>,
+        /// media without <c>AllowMedia</c>, head <c>link</c> and <c>script</c>; D-1423), and those on the document's own
+        /// <c>html</c>, <c>head</c> and <c>body</c> (D-1447). A fragment-only address (<c>#x</c>) is never listed. Each entry has
+        /// one <see cref="SanitizerActionKind.BlockedResource"/> action, however often its address occurs. The list holds at
+        /// most <see cref="MarkupLimits.MaxRecordedErrors"/> entries: when its count equals that limit, later addresses may
+        /// be missing. <see cref="BlockedResource.Kind"/> tells them apart: <see cref="ResourceKind.Image"/>,
+        /// <see cref="ResourceKind.Media"/> and <see cref="ResourceKind.Font"/> are what a "show remote content" prompt offers;
+        /// <see cref="ResourceKind.Link"/> and <see cref="ResourceKind.Other"/> are addresses that are never loaded.
+        /// </summary>
         public IReadOnlyList<BlockedResource> BlockedResources { get; }
 
         /// <summary>True when re-parsing and re-sanitizing the output reproduces it exactly (the output is a fixed point).</summary>

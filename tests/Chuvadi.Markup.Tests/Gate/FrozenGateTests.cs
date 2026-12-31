@@ -23,7 +23,7 @@ namespace Chuvadi.Markup.Tests.Gate
     {
         /// <summary>SHA-256 of Gate/Data/expected.jsonl.gz. A refreeze (an approved rule-5 change only) changes this
         /// value in the same PR, together with the refreeze report.</summary>
-        public const string ExpectedSha256 = "41490981BD966D47896BAF398F9A091F08279592ECCC02AA7CFE43CD8DEC1FA1";
+        public const string ExpectedSha256 = "02568FD9F0BE81BD00B239254F0AC0A0F076C5F057701381385DC253E743251B";
 
         internal static string DataDir => Path.Combine(AppContext.BaseDirectory, "Gate", "Data");
 
@@ -108,8 +108,7 @@ namespace Chuvadi.Markup.Tests.Gate
                         if (Safe(() => GateCore.Run("html/P-GFM/H-GfmSpec", c.Input)) == c.Meta["specHtml"]) gfmPass++;
                         else gfmDiff.Add(c.Meta["example"]);
                     }
-                    else if (c.Set == "gfm-extensions" && c.Meta["specHtml"] != "<IGNORE>\n" && !c.Meta["section"].Contains("ootnote", StringComparison.Ordinal)
-                        && !c.Input.Contains("[^", StringComparison.Ordinal))
+                    else if (c.Set == "gfm-extensions" && c.Meta["specHtml"] != "<IGNORE>\n")
                     {
                         extTotal++;
                         if (Safe(() => GateCore.Run("html/P-GFM/H-GfmSpec", c.Input)) == c.Meta["specHtml"]) extPass++;
@@ -118,7 +117,7 @@ namespace Chuvadi.Markup.Tests.Gate
             });
             Assert.Equal(baseline[0], "commonmark: " + cmPass + " / " + cmTotal + " match the spec HTML (html/P-CM/H-Spec)");
             Assert.Equal(baseline[1], "gfm-spec: " + gfmPass + " / " + gfmTotal + " match the spec HTML (html/P-GFM/H-GfmSpec); differing examples: " + string.Join(",", gfmDiff));
-            Assert.Equal(baseline[3], "gfm-extensions (footnotes excluded): " + extPass + " / " + extTotal + " match the spec HTML (html/P-GFM/H-GfmSpec)");
+            Assert.Equal(baseline[3], "gfm-extensions: " + extPass + " / " + extTotal + " match the spec HTML (html/P-GFM/H-GfmSpec)");
         }
 
         [Fact]

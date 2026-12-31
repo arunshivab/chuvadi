@@ -121,23 +121,35 @@ namespace Chuvadi.Markup.Sanitization
             CollectStyleSheets(doc, sheets);
             if (doc.Head is { } head)
             {
+                // D-1437: head's own attributes never reach the output; list any address they carry (profile)
+                foreach (var a in head.Attributes) ReportDroppedUrls(head, a);
                 // the document's title (its first title element) is carried as SanitizeResult.Title; any other is not
                 HtmlElement? firstTitle = null;
                 foreach (var n in doc.Descendants())
                     if (n is HtmlElement t && t.IsHtml("title")) { firstTitle = t; break; }
                 foreach (var hn in head.ChildNodes)
                     if (hn is HtmlElement he && !ReferenceEquals(he, firstTitle))
+                    {
                         Record(SanitizerActionKind.RemovedElement, he.LocalName, null, "head");
+                        ReportRemovedSubtree(he); // D-1423
+                    }
             }
             var body = doc.Body;
             HtmlElement? bodyEl = body is not null && body.IsHtml("body") ? body : null;
             // D-516 guard: a frameset document has no body content to keep; its frameset is removed, and recorded; so is
             // any other element the document holds outside head and body (noframes after a frameset)
-            if (body is not null && bodyEl is null) Record(SanitizerActionKind.RemovedElement, body.LocalName, null, "frameset document");
+            if (body is not null && bodyEl is null)
+            {
+                Record(SanitizerActionKind.RemovedElement, body.LocalName, null, "frameset document");
+                ReportRemovedSubtree(body); // D-1423
+            }
             if (doc.DocumentElement is { } root)
                 foreach (var rn in root.ChildNodes)
                     if (rn is HtmlElement re && !ReferenceEquals(re, doc.Head) && !ReferenceEquals(re, body))
+                    {
                         Record(SanitizerActionKind.RemovedElement, re.LocalName, null, "outside head and body");
+                        ReportRemovedSubtree(re); // D-1423
+                    }
             if (bodyEl is not null)
             {
                 while (bodyEl.FirstChild is { } c)
@@ -272,7 +284,11 @@ namespace Chuvadi.Markup.Sanitization
                         && ((Array.IndexOf(s_documentAttributes, a.Name) >= 0 && wrap.GetAttribute(a.Name) == a.Value
                                 && (el == body || body?.GetAttribute(a.Name) is null))
                             || (el == body && _p.TransferBodyStyle && Array.IndexOf(s_bodyStyleAttributes, a.Name) >= 0));
-                    if (!carried) Record(SanitizerActionKind.RemovedAttribute, name, a.Name, "document element");
+                    if (!carried)
+                    {
+                        Record(SanitizerActionKind.RemovedAttribute, name, a.Name, "document element");
+                        ReportDroppedUrls(el, a); // D-1437: manifest on html; background on body when not carried
+                    }
                 }
             }
         }
@@ -353,6 +369,7 @@ namespace Chuvadi.Markup.Sanitization
                             // D-509 (MK-01): the value a filled-in form shows, as inert text
                             Record(SanitizerActionKind.UnwrappedElement, e.LocalName, null, "form value as text");
                             RecordFormInnards(e, formText);
+                            ReportRemovedSubtree(e); // D-1423
                             if (formText.Length > 0) e.Parent!.InsertBefore(new HtmlText(formText), e);
                             e.Remove();
                             break;
@@ -361,11 +378,14 @@ namespace Chuvadi.Markup.Sanitization
                         if (action == ElementAction.Drop)
                         {
                             Record(SanitizerActionKind.RemovedElement, e.LocalName, null, null);
+                            ReportRemovedSubtree(e); // D-1423
                             e.Remove();
                         }
                         else if (action == ElementAction.Unwrap)
                         {
                             Record(SanitizerActionKind.UnwrappedElement, e.LocalName, null, null);
+                            if (e.Namespace == HtmlNamespace.Html)
+                                foreach (var ua in e.Attributes) ReportDroppedUrls(e, ua); // D-1418
                             var kids = new List<HtmlNode>();
                             var container = e.Content ?? (HtmlNode)e;
                             for (var c = container.FirstChild; c is not null; c = c.NextSibling) kids.Add(c);
@@ -555,13 +575,14 @@ namespace Chuvadi.Markup.Sanitization
                 var a = attrs[i];
                 string name = a.Name;
                 if (reservedName is not null && name == reservedName) continue;
-                bool allowed = a.Namespace == HtmlAttributeNamespace.None && !name.StartsWith("on", StringComparison.Ordinal)
+                bool listed = a.Namespace == HtmlAttributeNamespace.None && !name.StartsWith("on", StringComparison.Ordinal)
                     && (_p.GlobalAttributes.Contains(name) || (specific is not null && specific.Contains(name))
                         || (_p.AllowDataAttributes && name.StartsWith("data-", StringComparison.Ordinal) && name.Length > 5)
                         || (_p.AllowAriaAttributes && name.StartsWith("aria-", StringComparison.Ordinal) && name.Length > 5));
-                if (allowed) allowed = SanitizeAttributeValue(e, a);
+                bool allowed = listed && SanitizeAttributeValue(e, a);
                 if (!allowed)
                 {
+                    if (!listed) ReportDroppedUrls(e, a); // D-1418: its addresses are listed in BlockedResources
                     Record(SanitizerActionKind.RemovedAttribute, el, name, null);
                     attrs.RemoveAt(i);
                     i--;
@@ -608,12 +629,15 @@ namespace Chuvadi.Markup.Sanitization
                 case "src" when el is "input":
                     return ReplaceResource(a, ResourceKind.Image, el);
                 case "src":
+                    ReportDroppedUrls(e, a); // D-1418
                     return false;
                 case "cite":
                 {
                     string u = UrlUtil.Normalize(a.Value);
                     string? scheme = UrlUtil.Scheme(u);
-                    return scheme is "http" or "https";
+                    if (scheme is "http" or "https") return true;
+                    ReportDroppedUrls(e, a); // D-1418
+                    return false;
                 }
                 case "target":
                 case "rel":
@@ -659,9 +683,12 @@ namespace Chuvadi.Markup.Sanitization
                     if (e.GetAttribute("target") is not null) Force(e, "rel", "noopener noreferrer");
                 }
             }
-            else if (el == "img" && e.GetAttribute("srcset") is not null)
+            else if (el == "img" && e.Attributes.Find("srcset") is { } srcset)
             {
+                // a policy may list srcset, but its candidates are never kept: D-1418, they are reported
+                ReportDroppedUrls(e, srcset);
                 e.RemoveAttribute("srcset");
+                Record(SanitizerActionKind.RemovedAttribute, el, "srcset", null);
             }
         }
 
@@ -699,6 +726,7 @@ namespace Chuvadi.Markup.Sanitization
             if (!ok)
             {
                 Record(SanitizerActionKind.RemovedAttribute, e.LocalName, "href", Short(u));
+                if (u.Length > 0) Block(u, ResourceKind.Link, e.LocalName, "href"); // D-1418
                 return false;
             }
             switch (_p.Links)
@@ -790,11 +818,99 @@ namespace Chuvadi.Markup.Sanitization
             return false;
         }
 
+        // D-1418: the HTML attributes whose value is one URL or a list of URLs (WHATWG HTML, plus the obsolete ones
+        // mail still carries), and the kind each address is listed as when the attribute is dropped
+        private static readonly Dictionary<string, ResourceKind> s_urlAttributes = new(StringComparer.Ordinal)
+        {
+            ["src"] = ResourceKind.Other, ["srcset"] = ResourceKind.Image, ["imagesrcset"] = ResourceKind.Image,
+            ["lowsrc"] = ResourceKind.Image, ["background"] = ResourceKind.Image, ["dynsrc"] = ResourceKind.Media,
+            ["poster"] = ResourceKind.Media, ["href"] = ResourceKind.Link, ["longdesc"] = ResourceKind.Other,
+            ["cite"] = ResourceKind.Other, ["ping"] = ResourceKind.Other, ["action"] = ResourceKind.Other,
+            ["formaction"] = ResourceKind.Other, ["data"] = ResourceKind.Other, ["codebase"] = ResourceKind.Other,
+            ["classid"] = ResourceKind.Other, ["archive"] = ResourceKind.Other, ["manifest"] = ResourceKind.Other,
+            ["icon"] = ResourceKind.Other, ["profile"] = ResourceKind.Other,
+        };
+
+        /// <summary>
+        /// D-1418: lists in <see cref="SanitizeResult.BlockedResources"/> every address of an attribute the output doesn't
+        /// keep (the attribute is dropped, or its element is unwrapped), the way a blocked <c>img src</c> is. A data: URL is
+        /// shortened as in <see cref="CheckResource"/>. Other attributes report nothing.
+        /// </summary>
+        private void ReportDroppedUrls(HtmlElement e, HtmlAttribute a)
+        {
+            if (_verification || a.Namespace != HtmlAttributeNamespace.None || !s_urlAttributes.TryGetValue(a.Name, out var kind)) return;
+            string el = e.LocalName;
+            if (a.Name == "src")
+                kind = el is "img" or "input" ? ResourceKind.Image : el is "audio" or "video" or "source" or "track" ? ResourceKind.Media : ResourceKind.Other;
+            else if (a.Name == "href" && el is "link" or "base")
+                kind = ResourceKind.Other; // a style sheet, icon or base address, not a link a reader follows
+            IEnumerable<string> urls = a.Name switch
+            {
+                "srcset" or "imagesrcset" => SrcsetUrls.Parse(a.Value),
+                "ping" or "archive" or "profile" => a.Value.Split(new[] { ' ', '\t', '\n', '\f', '\r' }, StringSplitOptions.RemoveEmptyEntries),
+                _ => new[] { a.Value },
+            };
+            foreach (string url in urls)
+            {
+                string u = UrlUtil.Normalize(url);
+                if (u.Length == 0 || u.StartsWith('#')) continue; // D-1447 F-1: a fragment isn't an address to list, as in SVG and MathML
+                if (u.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && u.Length > 64) u = u.Substring(0, 64) + "...";
+                Block(u, kind, el, a.Name);
+            }
+        }
+
+        /// <summary>
+        /// D-1423: an element removed whole lists the addresses that it and everything inside it carried (template content
+        /// included), as <see cref="ReportDroppedUrls"/> does for one attribute. In SVG and MathML, an <c>href</c> or
+        /// <c>xlink:href</c> that isn't a fragment is listed (SVG <c>image</c> as <see cref="ResourceKind.Image"/>).
+        /// </summary>
+        private void ReportRemovedSubtree(HtmlNode root)
+        {
+            if (_verification) return;
+            var stack = new Stack<HtmlNode>();
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                var n = stack.Pop();
+                if (n is HtmlElement x)
+                {
+                    if (x.Namespace == HtmlNamespace.Html)
+                    {
+                        foreach (var a in x.Attributes) ReportDroppedUrls(x, a);
+                    }
+                    else
+                    {
+                        foreach (var a in x.Attributes)
+                        {
+                            bool href = (a.Namespace == HtmlAttributeNamespace.None && a.Name == "href")
+                                || (a.Namespace == HtmlAttributeNamespace.XLink && a.LocalName == "href");
+                            if (!href) continue;
+                            string u = UrlUtil.Normalize(a.Value);
+                            if (u.Length == 0 || u.StartsWith('#')) continue;
+                            if (u.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && u.Length > 64) u = u.Substring(0, 64) + "...";
+                            // SVG 2 "image" loads a picture; SVG "a" and a MathML element with href are hyperlinks.
+                            ResourceKind kind = x.Namespace == HtmlNamespace.Svg && x.LocalName == "image" ? ResourceKind.Image
+                                : (x.Namespace == HtmlNamespace.Svg && x.LocalName == "a") || x.Namespace == HtmlNamespace.MathML ? ResourceKind.Link
+                                : ResourceKind.Other;
+                            Block(u, kind, x.LocalName, a.Name);
+                        }
+                    }
+                    if (x.Content is { } content) stack.Push(content);
+                }
+                var kids = new List<HtmlNode>();
+                for (var c = n.FirstChild; c is not null; c = c.NextSibling) kids.Add(c);
+                for (int i = kids.Count - 1; i >= 0; i--) stack.Push(kids[i]);
+            }
+        }
+
         private void Block(string url, ResourceKind kind, string element, string? attribute)
         {
             if (_verification) return;
+            // D-1447 F-2: one action per listed entry, not per occurrence, so a repeated address can't push other actions
+            // off the MaxRecordedErrors cap; a repeat of an entry already listed adds nothing
+            if (!_blockedSeen.Add((url, kind))) return;
             Record(SanitizerActionKind.BlockedResource, element, attribute, Short(url));
-            if (_blockedSeen.Add((url, kind)) && _blocked.Count < Math.Max(1, _p.Limits.MaxRecordedErrors))
+            if (_blocked.Count < Math.Max(1, _p.Limits.MaxRecordedErrors))
                 _blocked.Add(new BlockedResource(Short(url), kind, element, attribute));
         }
 

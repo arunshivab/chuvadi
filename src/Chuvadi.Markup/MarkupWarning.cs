@@ -107,6 +107,20 @@ namespace Chuvadi.Markup
         /// applies here. (G-CSS, 2.2.0)
         /// </summary>
         CssSelectorUnsupported,
+
+        /// <summary>
+        /// ContentLoss. <see cref="Text.PlainText.Read(System.ReadOnlySpan{byte}, Text.PlainTextReadOptions?, System.Threading.CancellationToken)"/>
+        /// decoded bad byte sequences as U+FFFD (under a byte order mark, the caller's encoding or UTF-16 detection); the
+        /// entry's count is the number of sequences, as <see cref="Text.PlainTextDocument.ReplacementCount"/>. (2.3.0, D-943)
+        /// </summary>
+        InvalidBytesReplaced,
+
+        /// <summary>
+        /// ContentLoss. <see cref="Text.PlainText.Read(System.ReadOnlySpan{byte}, Text.PlainTextReadOptions?, System.Threading.CancellationToken)"/>
+        /// with <see cref="Text.PlainTextLimitAction.Truncate"/> returned only the first part of the text: see
+        /// <see cref="Text.PlainTextDocument.Truncation"/> for which limit ended it and how much was read. (2.3.0, D-943)
+        /// </summary>
+        TextTruncated,
     }
 
     /// <summary>
@@ -270,6 +284,8 @@ namespace Chuvadi.Markup
                 MarkupWarningCode.TableRowsLeaveTable => "a table row whose cells are all empty ends the table when read back: that row and every row after it fall out of the table and read as a paragraph (their text is kept)",
                 MarkupWarningCode.CssSelectorInvalid => "a style rule's selector is not valid, so the rule does not apply",
                 MarkupWarningCode.CssSelectorUnsupported => "a selector only a browser engine matches (an unknown -webkit- pseudo-element) never matches here",
+                MarkupWarningCode.InvalidBytesReplaced => "bad byte sequences were decoded as U+FFFD (the replacement character)",
+                MarkupWarningCode.TextTruncated => "the text is only the first part of the input: a limit was reached (see Truncation)",
                 _ => code.ToString(),
             };
             return count == 1 ? what : what + " (" + count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " times)";

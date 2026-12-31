@@ -61,7 +61,7 @@ internal static class MarkupChecks
         Require(s.IsStable, "sanitizer stable");
         Require(!s.Html.Contains("onclick", StringComparison.Ordinal) && !s.Html.Contains("script", StringComparison.Ordinal) && !s.Html.Contains("javascript", StringComparison.Ordinal), "sanitizer active content");
         Require(s.Html.Contains("user-content-a", StringComparison.Ordinal) && s.Html.Contains("color: red", StringComparison.Ordinal) && s.Html.Contains("background: none", StringComparison.Ordinal) && !s.Html.Contains("fixed", StringComparison.Ordinal), "sanitizer attributes and CSS");
-        Require(s.BlockedResources.Count == 2, "sanitizer blocked resources"); n++;
+        Require(s.BlockedResources.Count == 3, "sanitizer blocked resources"); n++;
 
         // CSS syntax.
         var sheet = CssParser.ParseStyleSheet("a{color:red}@media print{b{x:1}}");
