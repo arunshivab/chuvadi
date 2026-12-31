@@ -1,6 +1,6 @@
 # Compatibility: what is released, and what depends on what
 
-For consumers of the Chuvadi packages (the Chuvadi Reader, other apps). **Updated at every release**, in a docs-only PR after the release is checked. Every size and SHA-256 below was computed from the downloaded release asset (each file downloaded from its release page and hashed again; nothing was copied from a note). The rows for the 30 releases from 2026-11-17 to 2026-12-08 (train D-428 and the 12 releases before it) were downloaded and hashed on 2026-12-08, and every one agrees with its release's `SHA256SUMS.txt`; the earlier rows were computed on 2026-11-15 and 2026-11-16 and are carried over unchanged. Last updated 2026-12-08, main `2e5c6c2`.
+For consumers of the Chuvadi packages (the Chuvadi Reader, other apps). **Updated at every release**, in a docs-only PR after the release is checked. Every size and SHA-256 below was computed from the downloaded release asset (each file downloaded from its release page and hashed again; nothing was copied from a note). The rows for the 30 releases from 2026-11-17 to 2026-12-08 (train D-428 and the 12 releases before it) were downloaded and hashed on 2026-12-08, and every one agrees with its release's `SHA256SUMS.txt`; the earlier rows were computed on 2026-11-15 and 2026-11-16 and are carried over unchanged. The Chuvadi.Print 1.0.0, Chuvadi.Print.Pdf.Vector 0.2.0 and Chuvadi.Print.Pdf.Vector 0.1.1 rows were downloaded and hashed on 2026-12-31, and each agrees with its release's `SHA256SUMS.txt`. Last updated 2026-12-31, main `7cf70eb`.
 
 - **How packages are delivered:** a `.nupkg` attached to the GitHub release of its tag. Nothing is on nuget.org (D-46). Use the package from a local feed. Recent release tags are signed; the packages themselves are not signed (no certificate).
 - **Checksums:** releases cut after the checksum step merged (see RELEASING.md) also carry `SHA256SUMS.txt` next to the nupkgs (`sha256sum -c SHA256SUMS.txt`). Earlier releases have no such file; their digests are in this document.
@@ -38,12 +38,12 @@ For consumers of the Chuvadi packages (the Chuvadi Reader, other apps). **Update
 | Chuvadi.Layout.Fonts | 0.2.0 | `layout-fonts-v0.2.0` | `Chuvadi.Layout.Fonts.0.2.0.nupkg` | 1,795,571 | `d07bca5b7084e3c47923af7bc54286fd73cb31eaf1d9a6753b3c4e5c1068e327` | Chuvadi.Fonts 1.1.0 or later, Chuvadi.Fonts.Liberation 1.0.0 or later |
 | Chuvadi.Layout.Markup | 0.1.1 | `layout-markup-v0.1.1` | `Chuvadi.Layout.Markup.0.1.1.nupkg` | 66,719 | `2d9026260560d3a6aac1f4ffe3a3381c4f8b2b9a2b7a9ab5a1d3b64e8b38e7e6` | Chuvadi.Layout 0.3.1 or later, Chuvadi.Markup 1.2.0 or later |
 | Chuvadi.Layout.Pdf | 0.1.1 | `layout-pdf-v0.1.1` | `Chuvadi.Layout.Pdf.0.1.1.nupkg` | 20,325 | `01aaeb5ec088d12caacad519c92f7a5f96d0576b073f0e23010ec15b30c299e1` | Chuvadi.Layout 0.3.1 or later; Chuvadi.Pdf.Authoring, Chuvadi.Pdf.Documents, Chuvadi.Pdf.Graphics, Chuvadi.Pdf.Rendering, Chuvadi.Pdf.Svg and Chuvadi.Pdf.Text.Shaping 3.31.2 or later, below 4.0.0 |
-| Chuvadi.Print | 1.0.0-rc.8 (pre-release) | `print-v1.0.0-rc.8` | `Chuvadi.Print.1.0.0-rc.8.nupkg` | 87,530 | `22f5aa08a21e8a1b8d939cca600e7568e789506286fbad7ee337c96b437e80d2` | nothing |
-| Chuvadi.Print.Ipp | 1.0.0-rc.8 (pre-release) | `print-v1.0.0-rc.8` | `Chuvadi.Print.Ipp.1.0.0-rc.8.nupkg` | 86,051 | `e648e2edf7655d6ff841b308ff23438c2327c222713fb5c45e95a74c9f60c6f6` | Chuvadi.Print 1.0.0-rc.8 or later |
-| Chuvadi.Print.Remote | 1.0.0-rc.8 (pre-release) | `print-v1.0.0-rc.8` | `Chuvadi.Print.Remote.1.0.0-rc.8.nupkg` | 82,868 | `b591dcc6450cc8026299946a985c7c9bfa8d4927fd0349fbed85c6ab707b3b68` | Chuvadi.Print 1.0.0-rc.8 or later |
-| Chuvadi.Print.Windows | 1.0.0-rc.8 (pre-release) | `print-v1.0.0-rc.8` | `Chuvadi.Print.Windows.1.0.0-rc.8.nupkg` | 85,417 | `27f8098cfc2bfb2ab572eaa16a3c58c72e1d0245752d6a0c4c7f4da3bad09df3` | Chuvadi.Print 1.0.0-rc.8 or later |
+| Chuvadi.Print | 1.0.0 | `print-v1.0.0` | `Chuvadi.Print.1.0.0.nupkg` | 107,873 | `ac52c0f9850b6077efc7ee88d85c72df7f7845f9fc8c9c0f2e83a28a59b67de5` | nothing |
+| Chuvadi.Print.Ipp | 1.0.0 | `print-v1.0.0` | `Chuvadi.Print.Ipp.1.0.0.nupkg` | 104,736 | `1dc4a3ae2cc1c707527879838e73ce7a7921feb9d391cf2afa3ffdfd2470990d` | Chuvadi.Print 1.0.0 or later |
+| Chuvadi.Print.Remote | 1.0.0 | `print-v1.0.0` | `Chuvadi.Print.Remote.1.0.0.nupkg` | 87,451 | `f24674b0f0e9c0a39d7a6830707068b2e8ffe7f86db135759c1e8cad9427c98d` | Chuvadi.Print 1.0.0 or later |
+| Chuvadi.Print.Windows | 1.0.0 | `print-v1.0.0` | `Chuvadi.Print.Windows.1.0.0.nupkg` | 89,582 | `346f6327177995e5e20954d009579f3f0e11ca11f2901104df644ec40cd8a1ff` | Chuvadi.Print 1.0.0 or later |
 | Chuvadi.Print.Pdf.Raster | 0.2.2 | `print-pdf-raster-v0.2.2` | `Chuvadi.Print.Pdf.Raster.0.2.2.nupkg` | 19,526 | `48a7b1fc47c3f49fc0db1fd6708efd0643bd669fc85eddea2ee253ced738c356` | Chuvadi.Print 1.0.0-rc.8 or later; Chuvadi.Pdf.Operations and Chuvadi.Pdf.Rendering 3.32.0 or later, below 4.0.0 |
-| Chuvadi.Print.Pdf.Vector | 0.1.0 | `print-pdf-vector-v0.1.0` | `Chuvadi.Print.Pdf.Vector.0.1.0.nupkg` | 37,766 | `f957269202a34df73a462cc01f88b42431476af6af7fcb94ab9e5744c28738b9` | Chuvadi.Print 1.0.0-rc.8 or later; Chuvadi.Pdf.Operations, Chuvadi.Pdf.Rendering and Chuvadi.Pdf.Rendering.DisplayList 3.35.0 or later, below 4.0.0 |
+| Chuvadi.Print.Pdf.Vector | 0.2.0 | `print-pdf-vector-v0.2.0` | `Chuvadi.Print.Pdf.Vector.0.2.0.nupkg` | 38,738 | `1b7354f1702968e5144249f5f1ae3267b853704807eaf3f889e3eabbadde57ae` | Chuvadi.Print 1.0.0 or later; Chuvadi.Pdf.Operations, Chuvadi.Pdf.Rendering and Chuvadi.Pdf.Rendering.DisplayList 3.35.0 or later, below 4.0.0 |
 
 The four Print packages are released together under one tag and one version; so are Chuvadi.Slides and Chuvadi.Slides.Legacy, and Chuvadi.Docs and Chuvadi.Docs.Conversion. Chuvadi.Print.Windows loads on every platform but works only on Windows. "Depends on" is read from each package's nuspec; a version is the lowest that works, except where it says "exactly".
 
@@ -55,7 +55,6 @@ Versions are what `main` carries. A package listed here has no release page and 
 
 | Package | Version on main | Waiting for | Depends on |
 |---|---|---|---|
-| Chuvadi.Print.Pdf.Vector | 0.1.1 | `print-pdf-vector-v0.1.1` (the trim and AOT metadata; tagged after D-482/D-484 merges) | Chuvadi.Print 1.0.0-rc.8 or later; Chuvadi.Pdf.Operations, Chuvadi.Pdf.Rendering and Chuvadi.Pdf.Rendering.DisplayList 3.35.0 or later, below 4.0.0 |
 | Chuvadi.Text.Shaping | 0.1.0 | `text-shaping-v0.1.0` (on hold; no tag exists) | Chuvadi.OpenType |
 
 ## Older releases
@@ -122,24 +121,28 @@ Each is a single `.nupkg` on its release page. Use the latest row above unless y
 | `layout-fonts-v0.1.0` | `Chuvadi.Layout.Fonts.0.1.0.nupkg` | 4,213,184 | `6634b45667083354a7505da3d2ade4c8bcde951ff26b1e2f530ebd015ac03cc4` |
 | `layout-markup-v0.1.0` | `Chuvadi.Layout.Markup.0.1.0.nupkg` | 66,751 | `374ac6c0fb8da9a717c2dba58140790fbddd7c284ca8c60477a438b23f9eccf3` |
 | `layout-pdf-v0.1.0` | `Chuvadi.Layout.Pdf.0.1.0.nupkg` | 20,315 | `f20601c8df31c30126f3700da076586be7321f571de8046fbec2ff5ec0e59333` |
+| `print-v1.0.0-rc.8` | `Chuvadi.Print.1.0.0-rc.8.nupkg` | 87,530 | `22f5aa08a21e8a1b8d939cca600e7568e789506286fbad7ee337c96b437e80d2` |
 | `print-v1.0.0-rc.6` | `Chuvadi.Print.1.0.0-rc.6.nupkg` | 83,857 | `4d14b1fddf1725185ec10ea9d494cecfbbdaeafcfc4c1fb3dbb61bbf1c43dd99` |
 | `print-v1.0.0-rc.5` | `Chuvadi.Print.1.0.0-rc.5.nupkg` | 83,187 | `6f27b84efd4e2d5e99186c6b1c9d4c16d83c058752aca5ae308dc4200a3529e6` |
 | `print-v1.0.0-rc.4` | `Chuvadi.Print.1.0.0-rc.4.nupkg` | 81,305 | `97e2db629d68163887d30cde47c0ee154638720bc96d59b8d78f4ce442ba422d` |
 | `print-v1.0.0-rc.3` | `Chuvadi.Print.1.0.0-rc.3.nupkg` | 78,489 | `9fb374bc2186d2cefcbd0430844270865f17faf6daec5333127b4f75fdcac039` |
 | `print-v1.0.0-rc.2` | `Chuvadi.Print.1.0.0-rc.2.nupkg` | 58,543 | `252b6d10204d37069a35040ea89d58e1662a452c4e05fd90a0d8b90cd1049cbf` |
 | `print-v1.0.0-rc.1` | `Chuvadi.Print.1.0.0-rc.1.nupkg` | 46,825 | `b04b706032d3d3de20afd9fbfa6a14a60846fb410aa237ba5e2c628d2dc2a321` |
+| `print-v1.0.0-rc.8` | `Chuvadi.Print.Ipp.1.0.0-rc.8.nupkg` | 86,051 | `e648e2edf7655d6ff841b308ff23438c2327c222713fb5c45e95a74c9f60c6f6` |
 | `print-v1.0.0-rc.6` | `Chuvadi.Print.Ipp.1.0.0-rc.6.nupkg` | 77,285 | `1b7203534078e0a73c6552166a429cd9b601516ae378160d65d57b0ba482bfbe` |
 | `print-v1.0.0-rc.5` | `Chuvadi.Print.Ipp.1.0.0-rc.5.nupkg` | 75,633 | `21b304d2ecb00f551776c9e3703d56c49feb2db99ca53991bebcaf9056ae105d` |
 | `print-v1.0.0-rc.4` | `Chuvadi.Print.Ipp.1.0.0-rc.4.nupkg` | 75,627 | `1f31f46a31b1bd06394a534d362dd7217ab8050c676e79d1e7aec080f4caf79b` |
 | `print-v1.0.0-rc.3` | `Chuvadi.Print.Ipp.1.0.0-rc.3.nupkg` | 67,188 | `196df05f3babfbbcaa11da8f22ab59b34e25a32967e5ca46ceaac8edf11173db` |
 | `print-v1.0.0-rc.2` | `Chuvadi.Print.Ipp.1.0.0-rc.2.nupkg` | 65,855 | `82304b782ce23ac5dcb3895e1fee31898abf3c22222f9f9c65c423fba68aa562` |
 | `print-v1.0.0-rc.1` | `Chuvadi.Print.Ipp.1.0.0-rc.1.nupkg` | 46,199 | `ebbf36f247e57fd58fb23f3603bbce9ab9752594f24c5385f5eb2cb9f8931f65` |
+| `print-v1.0.0-rc.8` | `Chuvadi.Print.Remote.1.0.0-rc.8.nupkg` | 82,868 | `b591dcc6450cc8026299946a985c7c9bfa8d4927fd0349fbed85c6ab707b3b68` |
 | `print-v1.0.0-rc.6` | `Chuvadi.Print.Remote.1.0.0-rc.6.nupkg` | 81,635 | `b501196faf355e267000bc99b62fd68eda12e3c19c9fa856b127677ad7c55b81` |
 | `print-v1.0.0-rc.5` | `Chuvadi.Print.Remote.1.0.0-rc.5.nupkg` | 81,636 | `a71736110e171595927913347c9b85cc22d704589275677e19c9fa45c7c9cf57` |
 | `print-v1.0.0-rc.4` | `Chuvadi.Print.Remote.1.0.0-rc.4.nupkg` | 77,577 | `a2984be603e6a5cf948e8d803287603156266fa2572fcf7ab81b1a62f9ec60b3` |
 | `print-v1.0.0-rc.3` | `Chuvadi.Print.Remote.1.0.0-rc.3.nupkg` | 77,310 | `894255e354efb3d00fc40c200f240f3ab3bce8e8cf44e4570fa3031d6c5d711b` |
 | `print-v1.0.0-rc.2` | `Chuvadi.Print.Remote.1.0.0-rc.2.nupkg` | 55,302 | `973885310888f3ec683633e1e94db1950d30ab0a7c0c2a07df11678794e7ebbf` |
 | `print-v1.0.0-rc.1` | `Chuvadi.Print.Remote.1.0.0-rc.1.nupkg` | 55,185 | `873544780f51b49f05083b140d1ff83af65f6b96ac5209db11fd1f5cf451c8fb` |
+| `print-v1.0.0-rc.8` | `Chuvadi.Print.Windows.1.0.0-rc.8.nupkg` | 85,417 | `27f8098cfc2bfb2ab572eaa16a3c58c72e1d0245752d6a0c4c7f4da3bad09df3` |
 | `print-v1.0.0-rc.6` | `Chuvadi.Print.Windows.1.0.0-rc.6.nupkg` | 84,689 | `e573bea2a82a3da8f7bcf12af0eb035044d82aaf9dca7fe01c6d7cc4cf3f3f75` |
 | `print-v1.0.0-rc.5` | `Chuvadi.Print.Windows.1.0.0-rc.5.nupkg` | 84,690 | `a0612d3af3f1fc009ce44b80952a7ca8e95fd379fb9c0d9ea9decedb0605866c` |
 | `print-v1.0.0-rc.4` | `Chuvadi.Print.Windows.1.0.0-rc.4.nupkg` | 84,667 | `19eacd1334a575ecddbffaa769a543f8f4fa873466fd80485a4e157cc4ecc5da` |
@@ -149,6 +152,8 @@ Each is a single `.nupkg` on its release page. Use the latest row above unless y
 | `print-pdf-raster-v0.2.1` | `Chuvadi.Print.Pdf.Raster.0.2.1.nupkg` | 18,438 | `2f8be9e59695ca3964ea6db57ebd0e969677ab677133aba8f621035abda20802` |
 | `print-pdf-raster-v0.2.0` | `Chuvadi.Print.Pdf.Raster.0.2.0.nupkg` | 18,310 | `1df9993bb08fad002ee65ab39ec8118cc5b7eb79ed10731145f82a52357df5dd` |
 | `print-pdf-raster-v0.1.0` | `Chuvadi.Print.Pdf.Raster.0.1.0.nupkg` | 17,848 | `b67b533afe3b108dfd1e32b44a2b71bdf86223ad13851f6799a43685c7e4cec0` |
+| `print-pdf-vector-v0.1.1` | `Chuvadi.Print.Pdf.Vector.0.1.1.nupkg` | 37,803 | `eda0f339167892f6e8739c11c83eda52369c9d55170102852fe34fb7229e6b64` |
+| `print-pdf-vector-v0.1.0` | `Chuvadi.Print.Pdf.Vector.0.1.0.nupkg` | 37,766 | `f957269202a34df73a462cc01f88b42431476af6af7fcb94ab9e5744c28738b9` |
 
 Notes:
 
@@ -167,7 +172,7 @@ Notes:
 - **Required checks:** whether GitHub requires a check before a merge is a branch-protection setting, which is not part of this repository.
 - **Browser WebAssembly:** out of scope.
 - **Trimming and NativeAOT:**
-  - The DLLs of every release in "Latest release" carry the `IsTrimmable` and `IsAotCompatible` metadata (checked in the released DLLs on 2026-12-08, and earlier for Fonts.Liberation 1.0.0, OpenType 0.1.0 and Layout.Fonts 0.2.0), **except Chuvadi.Print.Pdf.Vector 0.1.0**, which carries neither; 0.1.1 on `main` sets both (D-484) and comes with its next release.
+  - The DLLs of every release in "Latest release" carry the `IsTrimmable` and `IsAotCompatible` metadata (checked in the released DLLs on 2026-12-08, and earlier for Fonts.Liberation 1.0.0, OpenType 0.1.0 and Layout.Fonts 0.2.0; the four Print 1.0.0 DLLs and Pdf.Vector 0.2.0 on 2026-12-31). Chuvadi.Print.Pdf.Vector 0.1.0 carried neither; 0.2.0 sets both (D-484).
   - CI publishes a small app with `TrimMode=full` and as NativeAOT (linux-x64), warnings as errors, and runs it. It uses Zip, Zip.SevenZip, Zip.Rar, Fonts, Fonts.Liberation, the four Print packages, Sheets, Sheets.Legacy, Docs, Docs.Legacy, Slides, Slides.Legacy, Markup, Mail.Mapi, Pim, Structured and Layout.Documents (and through it Layout, Layout.Docs, Layout.Sheets and Layout.Markup). Docs.Conversion, OpenType, Layout.Fonts, Layout.Pdf, Print.Pdf.Raster and Print.Pdf.Vector are not covered that way in CI.
   - **ReadyToRun: verified on `linux-x64` only.** The non-gating CI job `r2r-smoke` publishes the same app with `PublishReadyToRun=true` (warnings are errors) and runs it. It was green on the main branch (run 43760060337, 16 November 2026) and in PR #151's final run (47903720282, 8 December 2026). Other platforms are not run.
 - What is verified for one package is in its own `PLATFORMS.md`, where it has one: `docs/Chuvadi.Zip`, `docs/Chuvadi.Fonts`, `docs/Chuvadi.Fonts.Liberation`, `docs/Chuvadi.Mail.Mapi`, `docs/Chuvadi.Pim`, `docs/Chuvadi.Slides` and `docs/Chuvadi.Structured`.

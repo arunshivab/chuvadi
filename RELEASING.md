@@ -71,6 +71,8 @@ Chuvadi.Pdf.Authoring, .Forms and .Rendering.Raster packages). Keep the older ha
 whose version is stable (no hyphen) and depends on a pre-release Chuvadi.Print gets NuGet warning NU5104, an error under
 TreatWarningsAsErrors. NuGet allows the dependency; Raster and Vector turn the warning off on purpose (their `.csproj`
 says why), and each new Print release candidate needs a new Raster and Vector release built against it.
+Chuvadi.Print 1.0.0 is stable, so a staged package built against it gets no NU5104. Chuvadi.Print.Pdf.Raster 0.2.2,
+built against 1.0.0-rc.8, needs no new release: its dependency is "1.0.0-rc.8 or later", which 1.0.0 meets.
 
 A longer prefix is listed before a shorter one that it starts with (`layout-documents-v*`,
 `layout-docs-v*`, `layout-sheets-v*`, `layout-fonts-v*` and `layout-markup-v*` before `layout-v*`), so each tag
@@ -112,11 +114,14 @@ Release run to the end, check each release's assets, and start the next wave onl
 5. `layout-documents-v0.3.2`, `print-pdf-vector-v0.1.0`, `print-pdf-raster-v0.2.2`
 6. `slides-v1.0.0`, `mail-mapi-v0.1.0`, `pim-v0.1.0`
 
+After the train: `print-pdf-vector-v0.1.1` (the trim and AOT metadata), then Print 1.0.0 in two waves of one tag
+each, both on the merge commit of PR #156: `print-v1.0.0`, then `print-pdf-vector-v0.2.0` (2026-12-31).
+
 (Already released before the train, latest first: `docs-v2.4.1`, `sheets-v2.2.1`, `zip-v1.0.2`, `print-v1.0.0-rc.6`,
 `fonts-v1.2.0`, `layout-v0.3.1` with `layout-docs-v0.3.1`, `layout-sheets-v0.3.1`, `layout-documents-v0.3.1`,
 `layout-markup-v0.1.1` and `layout-pdf-v0.1.1`, `print-pdf-raster-v0.2.1`, `layout-fonts-v0.2.0`, `markup-v1.2.0`,
 `fonts-liberation-v1.0.0`, `opentype-v0.1.0`; the list with sizes and digests is docs/COMPATIBILITY.md. Not tagged yet:
-`text-shaping-v0.1.0`. Print is in release-candidate state.)
+`text-shaping-v0.1.0`. Print was in release-candidate state until `print-v1.0.0`.)
 Create each tag
 on a commit whose `release.yml` already knows the prefix: a tag runs the workflow file that exists
 AT the tagged commit.
