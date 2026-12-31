@@ -29,12 +29,12 @@
 | **[Chuvadi.Layout.Pdf](staging/src/Chuvadi.Layout.Pdf/README.md)** | laid-out pages to PDF through Chuvadi.Pdf (staged, outside the solution; needs the Chuvadi.Pdf packages) | v0.1.1 (preview) |
 | **[Chuvadi.Layout.Shaping](staging/src/Chuvadi.Layout.Shaping/README.md)** | complex-script shaping for Chuvadi.Layout through Chuvadi.Text.Shaping (staged, outside the solution) | not released |
 | **[Chuvadi.Markup](src/Chuvadi.Markup/README.md)** | Markdown (CommonMark + GFM), HTML5 parse/sanitize, CSS, text to HTML | v2.0.0 |
-| **[Chuvadi.Print](src/Chuvadi.Print/README.md)** | printing core: print settings, job planning, spool envelope, PNG preview | v1.0.0-rc.8 (in progress) |
-| **[Chuvadi.Print.Windows](src/Chuvadi.Print.Windows/README.md)** | Windows printing through the GDI spooler (needs Chuvadi.Print) | v1.0.0-rc.8 (in progress) |
-| **[Chuvadi.Print.Ipp](src/Chuvadi.Print.Ipp/README.md)** | driverless IPP printing, PWG Raster (needs Chuvadi.Print) | v1.0.0-rc.8 (in progress) |
-| **[Chuvadi.Print.Remote](src/Chuvadi.Print.Remote/README.md)** | remote printing: hub and agent (needs Chuvadi.Print) | v1.0.0-rc.8 (in progress) |
+| **[Chuvadi.Print](src/Chuvadi.Print/README.md)** | printing core: print settings, job planning, spool envelope, PNG preview | v1.0.0 |
+| **[Chuvadi.Print.Windows](src/Chuvadi.Print.Windows/README.md)** | Windows printing through the GDI spooler (needs Chuvadi.Print) | v1.0.0 |
+| **[Chuvadi.Print.Ipp](src/Chuvadi.Print.Ipp/README.md)** | driverless IPP printing, PWG Raster (needs Chuvadi.Print) | v1.0.0 |
+| **[Chuvadi.Print.Remote](src/Chuvadi.Print.Remote/README.md)** | remote printing: hub and agent (needs Chuvadi.Print) | v1.0.0 |
 | **[Chuvadi.Print.Pdf.Raster](staging/Chuvadi.Print.Pdf.Raster/README.md)** | prints PDF files by rendering them to pages (staged, outside the solution; needs Chuvadi.Print and the Chuvadi.Pdf packages) | v0.2.2 |
-| **[Chuvadi.Print.Pdf.Vector](staging/Chuvadi.Print.Pdf.Vector/README.md)** | prints PDF files as vector pages through the Windows queue route (staged, outside the solution; needs Chuvadi.Print and the Chuvadi.Pdf packages) | v0.1.1 |
+| **[Chuvadi.Print.Pdf.Vector](staging/Chuvadi.Print.Pdf.Vector/README.md)** | prints PDF files as vector pages through the Windows queue route (staged, outside the solution; needs Chuvadi.Print and the Chuvadi.Pdf packages) | v0.2.0 |
 | **[Chuvadi.Zip](src/Chuvadi.Zip/README.md)** | zip (streaming read/write, Zip64, AES-256, zip-slip and bomb limits) | v1.1.0 |
 | **[Chuvadi.Zip.SevenZip](src/Chuvadi.Zip.SevenZip/README.md)** | 7z archives, listing only (never extracts; over Chuvadi.Zip) | v0.1.0 |
 | **[Chuvadi.Zip.Rar](src/Chuvadi.Zip.Rar/README.md)** | RAR 5 archives, listing only (never extracts; over Chuvadi.Zip) | v0.1.0 |
@@ -76,7 +76,7 @@ Every package ships with an xUnit suite plus an end-to-end manual verification s
 
 ## Releases
 
-Per-package tags (`docs-v*` releases Chuvadi.Docs and Chuvadi.Docs.Conversion together, `slides-v*` releases Chuvadi.Slides and Chuvadi.Slides.Legacy, `print-v*` releases the four Print packages). The D-428 train releases `zip-v1.1.0`, `markup-v2.0.0`, `layout-v0.3.2`, `sheets-v2.3.0`, `print-v1.0.0-rc.8`, `structured-v0.1.0`, `docs-v2.5.0`, `sheets-legacy-v0.1.0`, `zip-sevenzip-v0.1.0`, `docs-legacy-v0.1.0`, `layout-sheets-v0.3.2`, `zip-rar-v0.1.0`, `layout-documents-v0.3.2`, `print-pdf-vector-v0.1.0`, `print-pdf-raster-v0.2.2`, `slides-v1.0.0`, `mail-mapi-v0.1.0` and `pim-v0.1.0`. Unchanged by the train: `fonts-v1.2.0`, `fonts-liberation-v1.0.0`, `opentype-v0.1.0`, `layout-docs-v0.3.1`, `layout-fonts-v0.2.0`, `layout-markup-v0.1.1`, `layout-pdf-v0.1.1`. `text-shaping-v0.1.0` is not tagged yet (phase 2 is still open). The sizes and SHA-256 of every asset are in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). See [RELEASING.md](RELEASING.md).
+Per-package tags (`docs-v*` releases Chuvadi.Docs and Chuvadi.Docs.Conversion together, `slides-v*` releases Chuvadi.Slides and Chuvadi.Slides.Legacy, `print-v*` releases the four Print packages). The D-428 train releases `zip-v1.1.0`, `markup-v2.0.0`, `layout-v0.3.2`, `sheets-v2.3.0`, `print-v1.0.0-rc.8`, `structured-v0.1.0`, `docs-v2.5.0`, `sheets-legacy-v0.1.0`, `zip-sevenzip-v0.1.0`, `docs-legacy-v0.1.0`, `layout-sheets-v0.3.2`, `zip-rar-v0.1.0`, `layout-documents-v0.3.2`, `print-pdf-vector-v0.1.0`, `print-pdf-raster-v0.2.2`, `slides-v1.0.0`, `mail-mapi-v0.1.0` and `pim-v0.1.0`. Unchanged by the train: `fonts-v1.2.0`, `fonts-liberation-v1.0.0`, `opentype-v0.1.0`, `layout-docs-v0.3.1`, `layout-fonts-v0.2.0`, `layout-markup-v0.1.1`, `layout-pdf-v0.1.1`. `text-shaping-v0.1.0` is not tagged yet (phase 2 is still open). After the train: `print-pdf-vector-v0.1.1`, then `print-v1.0.0` and `print-pdf-vector-v0.2.0` (2026-12-31). The sizes and SHA-256 of every asset are in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). See [RELEASING.md](RELEASING.md).
 
 ## License
 
