@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 
 namespace Chuvadi.Internal.Tests;
@@ -91,28 +92,35 @@ public class TimingChecksTests
     {
         // A coarse clock (Windows' GetThreadTimes moves in 15.6 ms steps) reads a few milliseconds of work as 0 or as
         // one whole step, and a ratio of two such readings means nothing. Four times the work must read as about four times.
-        static double Work(int n)
-        {
-            double sink = 0;
-            for (int i = 0; i < n; i++) sink += Math.Sqrt(sink + i);
-            return sink;
-        }
+        // The work itself must cost the same in every sample, or the ratio measures the machine instead of the clock
+        // (D-964): Work is compiled fully optimised from its first call, so tiered compilation can't make early samples
+        // slower than later ones; the small and large samples alternate, so a change of CPU speed or a busy moment hits
+        // both sizes alike; and each size keeps its best of nine.
         Work(200_000);   // warm up
-        double Time(int n)
+        double small = double.MaxValue, large = double.MaxValue;
+        for (int r = 0; r < 9; r++)
         {
-            var best = double.MaxValue;
-            for (int r = 0; r < 5; r++)
-            {
-                var cpu = CpuWatch.StartNew();
-                Work(n);
-                best = Math.Min(best, cpu.Elapsed.TotalMilliseconds);
-            }
-            return best;
+            small = Math.Min(small, Time(500_000));
+            large = Math.Min(large, Time(2_000_000));
         }
-        double small = Time(500_000), large = Time(2_000_000);
         Assert.True(small > 0, $"{small} ms for the small run");
         double ratio = large / small;
-        Assert.True(ratio is > 2 and < 8, $"small {small:0.000} ms, 4x {large:0.000} ms: ratio {ratio:0.00}, not about 4");
+        Assert.True(ratio is > 2 and < 8, $"small {small:0.000} ms, 4x {large:0.000} ms: ratio {ratio:0.00}, not about 4 (best of 9 each)");
+
+        static double Time(int n)
+        {
+            var cpu = CpuWatch.StartNew();
+            GC.KeepAlive(Work(n));
+            return cpu.Elapsed.TotalMilliseconds;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.NoInlining)]
+    private static double Work(int n)
+    {
+        double sink = 0;
+        for (int i = 0; i < n; i++) sink += Math.Sqrt(sink + i);
+        return sink;
     }
 
     [Fact]
