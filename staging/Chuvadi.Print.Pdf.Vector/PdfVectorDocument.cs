@@ -106,6 +106,26 @@ namespace Chuvadi.Print.Pdf.Vector
             return result;
         }
 
+        /// <summary>
+        /// The page's approximations as print warnings (D-514), so the queue route puts them in the job's result and
+        /// audit: images and characters left out are <see cref="PrintWarningCode.ContentLeftOut"/>, every other note
+        /// <see cref="PrintWarningCode.ContentApproximated"/>. Empty before the page is converted.
+        /// </summary>
+        public IReadOnlyList<PrintWarning> GetPageWarnings(int pageNumber)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_reports.TryGetValue(pageNumber, out PdfVectorPageReport? report) || report.Approximations.Count == 0)
+                return Array.Empty<PrintWarning>();
+            var warnings = new PrintWarning[report.Approximations.Count];
+            for (int i = 0; i < warnings.Length; i++)
+            {
+                string note = report.Approximations[i];
+                bool leftOut = note is PageConverter.ImageLeftOutNote or PageConverter.GlyphLeftOutNote;
+                warnings[i] = new PrintWarning(leftOut ? PrintWarningCode.ContentLeftOut : PrintWarningCode.ContentApproximated, note);
+            }
+            return warnings;
+        }
+
         /// <summary>The report of the last conversion of a page, or null when the page has not been converted yet.</summary>
         public PdfVectorPageReport? GetReport(int pageNumber)
         {

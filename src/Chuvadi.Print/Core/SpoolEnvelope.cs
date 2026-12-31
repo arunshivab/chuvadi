@@ -1,3 +1,4 @@
+using System.Globalization;
 using System;
 using System.IO;
 using System.Text;
@@ -20,6 +21,14 @@ namespace Chuvadi.Print
     /// <para>Version 4 (1.0.0-rc.5) adds <see cref="PrintSettings.Private"/>. It is written only for a private job;
     /// agents older than 1.0.0-rc.5 refuse it, so a private job is never printed by an agent that does not keep its
     /// title out of its records.</para>
+    /// <para>Version 5 (1.0.0) adds <see cref="MediaType"/> and the job's <see cref="IncludeAnnotations"/> and
+    /// <see cref="IncludeFormFields"/> switches (G1, N1). It is written only for a document that is not a PDF or a job
+    /// with a switch off; agents older than 1.0.0 refuse it, so they never print such a document as a PDF or print what
+    /// the job left out. It also carries the job options that change the printed page (D-514): <see cref="MarginReference"/>,
+    /// <see cref="RenderDpiX"/>, <see cref="RenderDpiY"/>, <see cref="Monochrome"/>, <see cref="MonochromeThreshold"/>, <see cref="AntiAlias"/>, <see cref="CopyHandling"/> and
+    /// <see cref="DocumentFonts"/>, and is written when any of them is not its default, so an agent never prints a different
+    /// page with its own defaults. The host-only options (the rasteriser, audit sink, progress and
+    /// <see cref="PrintJobOptions.ThrowOnFailure"/>) belong to whoever prints, and are not carried.</para>
     /// </remarks>
     public sealed class SpoolEnvelope
     {
@@ -29,7 +38,7 @@ namespace Chuvadi.Print
         /// The newest envelope format version this library writes and reads. <see cref="Serialize(Stream)"/> writes the
         /// oldest version that holds the settings (see the remarks): 2, 3 or 4.
         /// </summary>
-        public const byte CurrentVersion = 4;
+        public const byte CurrentVersion = 5;
 
         /// <summary>Oldest envelope format version <see cref="Deserialize"/> accepts.</summary>
         public const byte MinimumVersion = 1;
@@ -49,6 +58,73 @@ namespace Chuvadi.Print
         /// <summary>The tenant (organisation, site) the job belongs to.</summary>
         public string? TenantId { get; init; }
 
+        private readonly string _mediaType = MediaTypes.Pdf;
+
+        /// <summary>The media type of <see cref="PdfBytes"/> (1.0.0, G1). Default <c>application/pdf</c>.</summary>
+        /// <exception cref="ArgumentException">Not of the form type/subtype.</exception>
+        public string MediaType
+        {
+            get => _mediaType;
+            init => _mediaType = MediaTypes.Require(value, nameof(MediaType));
+        }
+
+        /// <summary>The job's annotation switch (<see cref="PrintJob.WithAnnotations"/>, N1). Default true.</summary>
+        public bool IncludeAnnotations { get; init; } = true;
+
+        /// <summary>The job's form-field switch (<see cref="PrintJob.WithFormFields"/>, N1). Default true.</summary>
+        public bool IncludeFormFields { get; init; } = true;
+
+        private readonly MarginReference _marginReference = MarginReference.SheetEdge;
+        private readonly MonochromeConversion _monochrome = MonochromeConversion.Threshold;
+        private readonly CopyHandling _copyHandling = CopyHandling.Auto;
+        private readonly FontEmbedding _documentFonts = FontEmbedding.Unknown;
+
+        /// <summary>The job's <see cref="PrintJobOptions.MarginReference"/> (1.0.0, D-514). Default <see cref="MarginReference.SheetEdge"/>.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Not a defined value.</exception>
+        public MarginReference MarginReference { get => _marginReference; init => _marginReference = Defined(value); }
+
+        /// <summary>The job's <see cref="PrintJobOptions.Monochrome"/> (1.0.0, D-514). Default <see cref="MonochromeConversion.Threshold"/>.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Not a defined value.</exception>
+        public MonochromeConversion Monochrome { get => _monochrome; init => _monochrome = Defined(value); }
+
+        /// <summary>The job's <see cref="PrintJobOptions.MonochromeThreshold"/> (1.0.0, D-514). Default 128.</summary>
+        public byte MonochromeThreshold { get; init; } = 128;
+
+        /// <summary>The job's <see cref="PrintJobOptions.AntiAlias"/> (1.0.0, D-514). Default true.</summary>
+        public bool AntiAlias { get; init; } = true;
+
+        /// <summary>The job's <see cref="PrintJobOptions.CopyHandling"/> (1.0.0, D-514). Default <see cref="CopyHandling.Auto"/>.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Not a defined value.</exception>
+        public CopyHandling CopyHandling { get => _copyHandling; init => _copyHandling = Defined(value); }
+
+        /// <summary>The job's <see cref="PrintJobOptions.DocumentFonts"/> (1.0.0, D-514). Default <see cref="FontEmbedding.Unknown"/>.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Not a defined value.</exception>
+        public FontEmbedding DocumentFonts { get => _documentFonts; init => _documentFonts = Defined(value); }
+
+        private readonly double? _renderDpiX, _renderDpiY;
+
+        /// <summary>The job's <see cref="PrintJobOptions.RenderDpiX"/> (1.0.0, D-514). Default null (the printer's).</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Not positive and finite.</exception>
+        public double? RenderDpiX { get => _renderDpiX; init => _renderDpiX = Dpi(value); }
+
+        /// <summary>The job's <see cref="PrintJobOptions.RenderDpiY"/> (1.0.0, D-514). Default null (the printer's).</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Not positive and finite.</exception>
+        public double? RenderDpiY { get => _renderDpiY; init => _renderDpiY = Dpi(value); }
+
+        private static double? Dpi(double? value)
+            => value is null || (value.Value > 0 && double.IsFinite(value.Value))
+                ? value
+                : throw new ArgumentOutOfRangeException(nameof(value), value, "A resolution must be positive and finite.");
+
+        private static T Defined<T>(T value) where T : struct, Enum
+            => Enum.IsDefined(value) ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "Not a defined " + typeof(T).Name + ".");
+
+        /// <summary>True when a page-changing job option is not its default (they need version 5).</summary>
+        private bool HasJobOptions
+            => MarginReference != MarginReference.SheetEdge || Monochrome != MonochromeConversion.Threshold
+               || MonochromeThreshold != 128 || !AntiAlias || CopyHandling != CopyHandling.Auto
+               || DocumentFonts != FontEmbedding.Unknown || RenderDpiX is not null || RenderDpiY is not null;
+
         public SpoolEnvelope(byte[] pdfBytes, PrintSettings settings)
         {
             PdfBytes = pdfBytes ?? throw new ArgumentNullException(nameof(pdfBytes));
@@ -56,10 +132,15 @@ namespace Chuvadi.Print
         }
 
         /// <summary>
-        /// Writes the envelope: version 4 for a <see cref="PrintSettings.Private"/> job, else version 3 when
+        /// Writes the envelope: version 5 for a document that is not a PDF, a job with an annotation or form-field switch
+        /// off, or a job option that is not its default, else version 4 for a <see cref="PrintSettings.Private"/> job, else version 3 when
         /// <see cref="PrintSettings.PrinterDefaults"/> is set, otherwise version 2.
         /// </summary>
-        public void Serialize(Stream destination) => Serialize(destination, VersionFor(Settings));
+        public void Serialize(Stream destination) => Serialize(destination, NeededVersion);
+
+        /// <summary>The oldest envelope version that holds this envelope.</summary>
+        internal byte NeededVersion
+            => !MediaTypes.IsPdf(MediaType) || !IncludeAnnotations || !IncludeFormFields || HasJobOptions ? (byte)5 : VersionFor(Settings);
 
         /// <summary>The oldest envelope version that holds <paramref name="settings"/>.</summary>
         internal static byte VersionFor(PrintSettings settings)
@@ -74,12 +155,13 @@ namespace Chuvadi.Print
             if (destination is null) throw new ArgumentNullException(nameof(destination));
             if (version < MinimumVersion || version > CurrentVersion)
                 throw new ArgumentOutOfRangeException(nameof(version));
-            byte needed = VersionFor(Settings);
+            byte needed = NeededVersion;
             if (needed > 2 && version < needed)
                 throw new InvalidOperationException("Spool envelope version " + version + " cannot hold these settings ("
-                    + (Settings.Private ? "PrintSettings.Private" : "PrintSettings.PrinterDefaults") + ").");
+                    + (needed == 5 ? "MediaType, IncludeAnnotations, IncludeFormFields or a job option"
+                       : Settings.Private ? "PrintSettings.Private" : "PrintSettings.PrinterDefaults") + ").");
             byte[] body = BuildBody(version);
-            using var w = new BinaryWriter(destination, Encoding.UTF8, leaveOpen: true);
+            using var w = new BinaryWriter(destination, StrictUtf8, leaveOpen: true);
             w.Write(MagicBytes);
             w.Write(version);
             w.Write((byte)0);            // flags (reserved: bit0 = compressed)
@@ -98,7 +180,7 @@ namespace Chuvadi.Print
         public static SpoolEnvelope Deserialize(Stream source)
         {
             if (source is null) throw new ArgumentNullException(nameof(source));
-            using var r = new BinaryReader(source, Encoding.UTF8, leaveOpen: true);
+            using var r = new BinaryReader(source, StrictUtf8, leaveOpen: true);
             byte[] magic = r.ReadBytes(4);
             if (magic.Length != 4 || magic[0] != MagicBytes[0] || magic[1] != MagicBytes[1]
                 || magic[2] != MagicBytes[2] || magic[3] != MagicBytes[3])
@@ -175,10 +257,36 @@ namespace Chuvadi.Print
             return Deserialize(ms);
         }
 
+        /// <summary>
+        /// UTF-8 that never replaces (1.0.0, D-663): writing a lone surrogate is refused (see <see cref="CheckText"/>), and
+        /// reading bytes that aren't UTF-8 fails as a corrupt body, instead of either becoming U+FFFD.
+        /// </summary>
+        private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+        /// <summary>A text field UTF-8 can carry exactly; a lone surrogate is refused, naming the field (D-663).</summary>
+        private static void CheckText(string? value, string field)
+        {
+            if (value is null) return;
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (char.IsHighSurrogate(c) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1])) { i++; continue; }
+                if (char.IsSurrogate(c))
+                    throw new InvalidOperationException("The spool envelope's " + field + " holds a lone surrogate (U+"
+                        + ((int)c).ToString("X4", CultureInfo.InvariantCulture) + " at index " + i.ToString(CultureInfo.InvariantCulture)
+                        + "); UTF-8 can't carry it, so it is refused rather than written as U+FFFD.");
+            }
+        }
+
         private byte[] BuildBody(byte version)
         {
+            CheckText(Settings.Paper.Name, "paper name");
+            CheckText(DocumentTitle, "DocumentTitle");
+            CheckText(UserName, "UserName");
+            CheckText(TenantId, "TenantId");
+            CheckText(MediaType, "MediaType");
             using var ms = new MemoryStream();
-            using (var w = new BinaryWriter(ms, Encoding.UTF8, leaveOpen: true))
+            using (var w = new BinaryWriter(ms, StrictUtf8, leaveOpen: true))
             {
                 w.Write(Settings.Copies);
                 w.Write(Settings.Collate);
@@ -209,6 +317,19 @@ namespace Chuvadi.Print
                 }
                 if (version >= 3) w.Write((int)Settings.PrinterDefaults);
                 if (version >= 4) w.Write((byte)(Settings.Private ? 1 : 0));
+                if (version >= 5)
+                {
+                    w.Write(MediaType);
+                    w.Write((byte)((IncludeAnnotations ? 0 : 1) | (IncludeFormFields ? 0 : 2)));
+                    w.Write((byte)MarginReference);
+                    w.Write((byte)Monochrome);
+                    w.Write(MonochromeThreshold);
+                    w.Write((byte)(AntiAlias ? 0 : 1));
+                    w.Write((byte)CopyHandling);
+                    w.Write((byte)DocumentFonts);
+                    WriteNullableDouble(w, RenderDpiX);
+                    WriteNullableDouble(w, RenderDpiY);
+                }
                 w.Write((long)PdfBytes.LongLength);
                 w.Write(PdfBytes);
             }
@@ -218,7 +339,7 @@ namespace Chuvadi.Print
         private static SpoolEnvelope ParseBody(byte[] body, byte version)
         {
             using var ms = new MemoryStream(body, writable: false);
-            using var r = new BinaryReader(ms, Encoding.UTF8, leaveOpen: true);
+            using var r = new BinaryReader(ms, StrictUtf8, leaveOpen: true);
             var settings = new PrintSettings
             {
                 Copies = r.ReadInt32(),
@@ -272,6 +393,33 @@ namespace Chuvadi.Print
                 if ((options & ~1) != 0) throw new InvalidDataException("Unknown job options in spool envelope: " + options + ".");
                 settings.Private = (options & 1) != 0;
             }
+            string mediaType = MediaTypes.Pdf;
+            bool annotations = true, formFields = true, antiAlias = true;
+            MarginReference marginReference = MarginReference.SheetEdge;
+            MonochromeConversion monochrome = MonochromeConversion.Threshold;
+            byte threshold = 128;
+            CopyHandling copyHandling = CopyHandling.Auto;
+            FontEmbedding documentFonts = FontEmbedding.Unknown;
+            double? dpiX = null, dpiY = null;
+            if (version >= 5)
+            {
+                mediaType = r.ReadString();
+                if (!MediaTypes.IsValid(mediaType)) throw new InvalidDataException("Invalid media type in spool envelope.");
+                byte left = r.ReadByte();
+                if ((left & ~3) != 0) throw new InvalidDataException("Unknown content switches in spool envelope: " + left + ".");
+                annotations = (left & 1) == 0;
+                formFields = (left & 2) == 0;
+                marginReference = ReadDefined<MarginReference>(r, "margin reference");
+                monochrome = ReadDefined<MonochromeConversion>(r, "monochrome conversion");
+                threshold = r.ReadByte();
+                byte render = r.ReadByte();
+                if ((render & ~1) != 0) throw new InvalidDataException("Unknown rendering options in spool envelope: " + render + ".");
+                antiAlias = (render & 1) == 0;
+                copyHandling = ReadDefined<CopyHandling>(r, "copy handling");
+                documentFonts = ReadDefined<FontEmbedding>(r, "document fonts");
+                dpiX = ReadDpi(r);
+                dpiY = ReadDpi(r);
+            }
 
             long pdfLength = r.ReadInt64();
             if (pdfLength < 0 || pdfLength > int.MaxValue)
@@ -285,8 +433,39 @@ namespace Chuvadi.Print
                 JobId = jobId,
                 DocumentTitle = title,
                 UserName = user,
-                TenantId = tenant
+                TenantId = tenant,
+                MediaType = mediaType,
+                IncludeAnnotations = annotations,
+                IncludeFormFields = formFields,
+                MarginReference = marginReference,
+                Monochrome = monochrome,
+                MonochromeThreshold = threshold,
+                AntiAlias = antiAlias,
+                CopyHandling = copyHandling,
+                DocumentFonts = documentFonts,
+                RenderDpiX = dpiX,
+                RenderDpiY = dpiY
             };
+        }
+
+        private static void WriteNullableDouble(BinaryWriter w, double? value)
+        {
+            w.Write(value.HasValue);
+            if (value.HasValue) w.Write(value.Value);
+        }
+
+        private static double? ReadDpi(BinaryReader r)
+        {
+            if (!r.ReadBoolean()) return null;
+            double dpi = r.ReadDouble();
+            return dpi > 0 && double.IsFinite(dpi) ? dpi : throw new InvalidDataException("Invalid render resolution in spool envelope.");
+        }
+
+        private static T ReadDefined<T>(BinaryReader r, string what) where T : struct, Enum
+        {
+            byte raw = r.ReadByte();
+            T value = (T)Enum.ToObject(typeof(T), raw);
+            return Enum.IsDefined(value) ? value : throw new InvalidDataException("Unknown " + what + " in spool envelope: " + raw + ".");
         }
 
         private static void WriteNullableString(BinaryWriter w, string? value)

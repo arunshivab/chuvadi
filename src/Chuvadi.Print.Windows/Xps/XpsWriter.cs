@@ -22,6 +22,8 @@ namespace Chuvadi.Print.Windows
     /// extend, radial gradients whose start circle is not a point inside the end circle, CFF fonts, fonts whose licence forbids embedding, CMYK images, strokes of zero
     /// width and values that are not finite. <see cref="CanWrite(VectorPage, out string?)"/> gives the first such
     /// item; route those pages to raster.</para>
+    /// <para>Glyph text XPS can't carry doesn't refuse a page (1.0.0, D-697): the glyphs print and only that line's
+    /// searchable text is left out; <see cref="TextLeftOut(VectorPage)"/> names the runs.</para>
     /// <para>Colours are sRGB. Opacity and gradient colours are written as given.</para>
     /// <para>Output is the same bytes for the same pages: part names come from content hashes, and every entry has a
     /// fixed time stamp.</para>
@@ -75,6 +77,60 @@ namespace Chuvadi.Print.Windows
         {
             if (page is null) throw new ArgumentNullException(nameof(page));
             return new Checker().Check(page, out reason);
+        }
+
+        /// <summary>
+        /// The glyph runs on <paramref name="page"/> whose known text the XPS leaves out, one sentence each, without
+        /// document text: "glyph run 3: glyph 2's text holds a character XML can't carry (U+0001 at index 0)", "glyph run 5:
+        /// glyph 4 has no text" (1.0.0, D-697). Empty when every run's text is written. Runs are counted from 1 in
+        /// drawing order, the contents of groups and soft masks included.
+        /// </summary>
+        /// <remarks>
+        /// The glyphs always print. A run's text goes into an XPS UnicodeString line by line, and a line goes in only when
+        /// all of it can be mapped to its glyphs; otherwise the line keeps its glyphs and has no text, so it can't be
+        /// searched or copied. That happens when a glyph's text holds a character XML can't carry (a lone surrogate, a
+        /// control character other than tab, CR and LF, U+FFFE, U+FFFF), when a glyph has no text beside glyphs that do,
+        /// or when a cluster's glyphs don't fit the XPS cluster map. A run with no text at all isn't listed: there is no
+        /// text to lose. <see cref="WindowsXpsPrinterTarget"/> reports these pages as a
+        /// <see cref="PrintWarningCode.ContentApproximated"/> warning.
+        /// </remarks>
+        /// <exception cref="ArgumentNullException"><paramref name="page"/> is null.</exception>
+        public static IReadOnlyList<string> TextLeftOut(VectorPage page)
+        {
+            if (page is null) throw new ArgumentNullException(nameof(page));
+            var found = new List<string>();
+            foreach ((int run, string why) in TextLeftOutRuns(page))
+                found.Add("glyph run " + run.ToString(CultureInfo.InvariantCulture) + ": " + why);
+            return found;
+        }
+
+        /// <summary>The runs (counted from 1) whose known text is left out, and why (D-697).</summary>
+        internal static List<(int Run, string Why)> TextLeftOutRuns(VectorPage page)
+        {
+            var found = new List<(int, string)>();
+            int runs = 0;
+            void Walk(VectorElement? e)
+            {
+                switch (e)
+                {
+                    case VectorGroup g:
+                        if (g.SoftMask?.Content is VectorElement mask) Walk(mask);
+                        foreach (VectorElement c in g.Children) Walk(c);
+                        break;
+                    case VectorGlyphRun r:
+                        runs++;
+                        foreach ((int start, int count) in PageWriter.Lines(r))
+                        {
+                            PageWriter.LineText(r, start, count, out string? lost);
+                            if (lost is null) continue;
+                            found.Add((runs, lost));
+                            break;
+                        }
+                        break;
+                }
+            }
+            foreach (VectorElement e in page.Elements) Walk(e);
+            return found;
         }
 
         // ------------------------------------------------------------------ writing
@@ -322,11 +378,13 @@ namespace Chuvadi.Print.Windows
             public string FontPart(VectorFont font)
             {
                 if (FontsByInstance.TryGetValue(font, out string? part)) return part;
-                Guid key = ContentGuid(font.Data);
+                // One face: the font itself, or that face copied out of a collection (G3).
+                byte[] face = font.GetFaceData();
+                Guid key = ContentGuid(face);
                 if (!FontsByContent.TryGetValue(key, out part))
                 {
                     part = "/Resources/Fonts/" + key.ToString("D").ToUpperInvariant() + ".odttf";
-                    WriteEntry(Zip, part.Substring(1), ObfuscateFont(font.Data, key), CompressionLevel.Optimal);
+                    WriteEntry(Zip, part.Substring(1), ObfuscateFont(face, key), CompressionLevel.Optimal);
                     FontsByContent[key] = part;
                 }
                 FontsByInstance[font] = part;
@@ -399,6 +457,8 @@ namespace Chuvadi.Print.Windows
                 if (!e.Transform.IsIdentity) _w.WriteAttributeString("RenderTransform", Matrix(e.Transform));
                 if (e.Clip is not null) _w.WriteAttributeString("Clip", PathData(e.Clip));
                 if (e.Opacity != 1) _w.WriteAttributeString("Opacity", Num(e.Opacity));
+                // A link inside a soft mask's content would not be on the page: it is left out there.
+                if (e.NavigateUri is Uri link && _maskDepth == 0) _w.WriteAttributeString("FixedPage.NavigateUri", link.AbsoluteUri);
             }
 
             private void WriteGroup(VectorGroup g)
@@ -421,6 +481,9 @@ namespace Chuvadi.Print.Windows
             /// An alpha soft mask: a VisualBrush of the mask content, with the viewbox equal to the viewport so the
             /// content keeps the group's coordinates. Both cover the page as seen from inside the group.
             /// </summary>
+            /// <summary>How deep the writer is inside soft-mask content, where links are left out.</summary>
+            private int _maskDepth;
+
             private void WriteOpacityMask(VectorSoftMask mask, (double X, double Y, double W, double H) box)
             {
                 string rect = Num(box.X) + "," + Num(box.Y) + "," + Num(box.W) + "," + Num(box.H);
@@ -434,7 +497,9 @@ namespace Chuvadi.Print.Windows
                 _w.WriteStartElement("VisualBrush.Visual", Namespace);
                 // The content is in the group's coordinates: write it as an untransformed child of the group.
                 _w.WriteStartElement("Canvas", Namespace);
+                _maskDepth++;
                 WriteElement(mask.Content);
+                _maskDepth--;
                 _w.WriteEndElement();
                 _w.WriteEndElement();
                 _w.WriteEndElement();
@@ -604,17 +669,9 @@ namespace Chuvadi.Print.Windows
                 string part = _package.FontPart(run.Font);
                 _usesResource(part);
 
-                // One Glyphs element per baseline: XPS places glyphs by advances along one line.
-                var lines = new List<(int Start, int Count)>();
-                int start = 0;
-                for (int i = 1; i <= run.Glyphs.Count; i++)
-                {
-                    if (i == run.Glyphs.Count || run.Glyphs[i].Y != run.Glyphs[start].Y)
-                    {
-                        lines.Add((start, i - start));
-                        start = i;
-                    }
-                }
+                // One Glyphs element per baseline: XPS places glyphs by advances along one line. A glyph inside a cluster
+                // (G2) stays on its cluster's line, with a vertical offset, so the cluster keeps its text.
+                List<(int Start, int Count)> lines = Lines(run);
 
                 bool wrap = lines.Count > 1;
                 if (wrap)
@@ -638,32 +695,38 @@ namespace Chuvadi.Print.Windows
                 _w.WriteAttributeString("OriginX", Num(first.X));
                 _w.WriteAttributeString("OriginY", Num(first.Y));
 
-                bool mapped = true;
-                var text = new StringBuilder();
-                for (int i = start; i < start + count; i++)
-                {
-                    if (!UsableText(run.Glyphs[i].Text))
-                    {
-                        mapped = false;
-                        break;
-                    }
-                    text.Append(run.Glyphs[i].Text);
-                }
+                // The line's text, when it maps (G2); otherwise the line has no UnicodeString, and the job reports it when
+                // the line held known text (1.0.0, D-697; XpsWriter.TextLeftOut).
+                string? lineText = LineText(run, start, count, out _);
+                bool mapped = lineText is not null;
 
                 var indices = new StringBuilder();
+                int clusterLeft = 0;
                 for (int i = start; i < start + count; i++)
                 {
                     VectorGlyph g = run.Glyphs[i];
                     double advance = i + 1 < start + count ? run.Glyphs[i + 1].X - g.X : g.Advance;
                     if (i > start) indices.Append(';');
-                    if (mapped && g.Text!.Length > 1) indices.Append('(').Append(g.Text.Length.ToString(CultureInfo.InvariantCulture)).Append(":1)");
+                    if (clusterLeft == 0)
+                    {
+                        int glyphs = g.ClusterGlyphCount;
+                        if (mapped && (g.Text!.Length > 1 || glyphs > 1))
+                            indices.Append('(').Append(g.Text.Length.ToString(CultureInfo.InvariantCulture)).Append(':')
+                                   .Append(glyphs.ToString(CultureInfo.InvariantCulture)).Append(')');
+                        clusterLeft = glyphs - 1;
+                    }
+                    else
+                    {
+                        clusterLeft--;
+                    }
                     indices.Append(g.GlyphId.ToString(CultureInfo.InvariantCulture)).Append(',').Append(Num(advance / run.EmSize * 100));
+                    // A glyph off the line (only ever inside a cluster): ECMA-388 vOffset, in hundredths of the em, upward.
+                    if (g.Y != first.Y) indices.Append(",0,").Append(Num((first.Y - g.Y) / run.EmSize * 100));
                 }
                 _w.WriteAttributeString("Indices", indices.ToString());
                 if (mapped)
                 {
-                    string s = text.ToString();
-                    _w.WriteAttributeString("UnicodeString", s.StartsWith('{') ? "{}" + s : s);
+                    _w.WriteAttributeString("UnicodeString", lineText!.StartsWith('{') ? "{}" + lineText : lineText);
                 }
                 if (!fillAsAttribute)
                 {
@@ -674,14 +737,106 @@ namespace Chuvadi.Print.Windows
                 _w.WriteEndElement();
             }
 
-            /// <summary>Text XPS can carry for one glyph: not empty, no control characters, no unpaired surrogates.</summary>
+            /// <summary>For each glyph of the run, whether it belongs to a cluster started by an earlier glyph (G2).</summary>
+            internal static bool[] ClusterMembers(VectorGlyphRun run)
+            {
+                var member = new bool[run.Glyphs.Count];
+                for (int i = 0; i < run.Glyphs.Count;)
+                {
+                    int glyphs = run.Glyphs[i].ClusterGlyphCount;
+                    for (int k = i + 1; k < i + glyphs && k < member.Length; k++) member[k] = true;
+                    i += glyphs;
+                }
+                return member;
+            }
+
+            /// <summary>
+            /// The run's lines: one per baseline, a glyph inside a cluster (G2) staying on its cluster's line. XPS places
+            /// glyphs by advances along one line, so each line is one Glyphs element.
+            /// </summary>
+            internal static List<(int Start, int Count)> Lines(VectorGlyphRun run)
+            {
+                bool[] inCluster = ClusterMembers(run);
+                var lines = new List<(int Start, int Count)>();
+                int start = 0;
+                for (int i = 1; i <= run.Glyphs.Count; i++)
+                {
+                    if (i == run.Glyphs.Count || (!inCluster[i] && run.Glyphs[i].Y != run.Glyphs[start].Y))
+                    {
+                        lines.Add((start, i - start));
+                        start = i;
+                    }
+                }
+                return lines;
+            }
+
+            /// <summary>
+            /// A line's text for its UnicodeString, or null when it doesn't map (G2): it maps when every cluster on the line
+            /// has usable text on its first glyph (<see cref="UsableText"/>), null text on the rest, and ends on this line;
+            /// a glyph that is not in a larger cluster is a cluster of one. <paramref name="lost"/> says why known text is
+            /// left out (1.0.0, D-697), and is null when the line maps or held no text at all.
+            /// </summary>
+            internal static string? LineText(VectorGlyphRun run, int start, int count, out string? lost)
+            {
+                lost = null;
+                var text = new StringBuilder();
+                string? why = null;
+                for (int i = start; i < start + count;)
+                {
+                    VectorGlyph g = run.Glyphs[i];
+                    int glyphs = g.ClusterGlyphCount;
+                    if (UnwritableText(g.Text) is string bad) why = "glyph " + (i + 1).ToString(CultureInfo.InvariantCulture) + "'s text " + bad;
+                    else if (string.IsNullOrEmpty(g.Text)) why = "glyph " + (i + 1).ToString(CultureInfo.InvariantCulture) + " has no text";
+                    else if (i + glyphs > start + count) why = "a cluster at glyph " + (i + 1).ToString(CultureInfo.InvariantCulture) + " continues onto another line";
+                    else
+                    {
+                        for (int k = i + 1; k < i + glyphs; k++)
+                            if (run.Glyphs[k].Text is not null) why = "glyph " + (k + 1).ToString(CultureInfo.InvariantCulture) + " inside a cluster has text of its own";
+                    }
+                    if (why is not null) break;
+                    text.Append(g.Text);
+                    i += glyphs;
+                }
+                if (why is null) return text.ToString();
+                for (int i = start; i < start + count; i++)
+                {
+                    if (!string.IsNullOrEmpty(run.Glyphs[i].Text))
+                    {
+                        lost = why;
+                        break;
+                    }
+                }
+                return null;
+            }
+
+            /// <summary>
+            /// Why <paramref name="s"/> can't go into an XPS UnicodeString ("holds a lone surrogate (U+D800 at index 3)…",
+            /// "holds a character XML can't carry (U+0001 at index 0)"), or null when it can (1.0.0, D-680). Tab, CR and LF
+            /// are fine: XML carries them.
+            /// </summary>
+            internal static string? UnwritableText(string? s)
+            {
+                if (s is null) return null;
+                for (int i = 0; i < s.Length; i++)
+                {
+                    char ch = s[i];
+                    if (char.IsHighSurrogate(ch) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1])) { i++; continue; }
+                    string at = ((int)ch).ToString("X4", CultureInfo.InvariantCulture) + " at index " + i.ToString(CultureInfo.InvariantCulture);
+                    if (char.IsSurrogate(ch)) return "holds a lone surrogate (U+" + at + "), which UTF-8 and XML can't carry";
+                    if ((ch < 0x20 && ch is not ('\t' or '\n' or '\r')) || ch == 0xFFFE || ch == 0xFFFF)
+                        return "holds a character XML can't carry (U+" + at + ")";
+                }
+                return null;
+            }
+
+            /// <summary>Text XPS can carry for one glyph: not empty, no control characters but tab, CR and LF, no unpaired surrogates.</summary>
             internal static bool UsableText(string? s)
             {
                 if (string.IsNullOrEmpty(s)) return false;
                 for (int i = 0; i < s.Length; i++)
                 {
                     char ch = s[i];
-                    if (ch < 0x20 || ch == 0xFFFE || ch == 0xFFFF) return false;
+                    if ((ch < 0x20 && ch is not ('\t' or '\n' or '\r')) || ch == 0xFFFE || ch == 0xFFFF) return false;
                     if (char.IsHighSurrogate(ch))
                     {
                         if (i + 1 >= s.Length || !char.IsLowSurrogate(s[i + 1])) return false;
@@ -795,7 +950,9 @@ namespace Chuvadi.Print.Windows
                         if (!Brush(r.Fill, "the fill of a glyph run")) return false;
                         if (!_fonts.TryGetValue(r.Font, out var font))
                         {
-                            bool ok = XpsFontCheck.TryRead(r.Font.Data, out XpsFontInfo info, out string? why);
+                            XpsFontInfo info = default;
+                            bool ok = r.Font.TryGetFaceData(out byte[]? face, out string? why)
+                                      && XpsFontCheck.TryRead(face!, out info, out why);
                             font = (ok, why, info);
                             _fonts[r.Font] = font;
                         }
@@ -803,6 +960,8 @@ namespace Chuvadi.Print.Windows
                         foreach (VectorGlyph g in r.Glyphs)
                         {
                             if (!Finite(g.X) || !Finite(g.Y) || !Finite(g.Advance)) return No("a glyph position that is not finite");
+                            // Text XPS can't carry doesn't refuse the page (1.0.0, D-697): the glyphs print, that line's
+                            // text is left out, and TextLeftOut reports it (the job warns ContentApproximated).
                             if (font.Info.GlyphCount > 0 && g.GlyphId >= font.Info.GlyphCount)
                                 return No("glyph " + g.GlyphId + " is not in font " + (r.Font.Name ?? "(unnamed)") + " (" + font.Info.GlyphCount + " glyphs)");
                         }

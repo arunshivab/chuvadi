@@ -19,13 +19,14 @@ No project references a chuvadi-pdf source clone (D-29).
 
 `staging/` is deliberately outside `src/`, which the CI pure-BCL grep scans.
 
-## Two possible end states
+## The end state
 
-- **A. Chuvadi.Pdf source moves into the monorepo** (`src/Chuvadi.Pdf.*`). The PackageReferences become
+- **Chuvadi.Pdf source moves into the monorepo** (`src/Chuvadi.Pdf.*`). The PackageReferences become
   ProjectReferences, and the adapter moves to `src/` and `tests/`. Section 1 below.
-- **B. Chuvadi.Pdf is published to nuget.org, but its source stays in its own repo.** The PackageReferences stay
-  as they are, and the adapter moves to `src/` and `tests/`. CI then needs the first-party allowlist. Section 2
-  below.
+- **There is no nuget.org route.** An earlier option B, with Chuvadi.Pdf published to nuget.org while its source stays
+  in its own repo, is withdrawn: Chuvadi is commercial and nothing is published to nuget.org (D-728). Until the move,
+  the adapter stays in `staging/` and takes Chuvadi.Pdf from the chuvadi-pdf GitHub release through the local feed,
+  as today.
 
 **Assumption for A.** The Chuvadi.Pdf projects land at `src/Chuvadi.Pdf.<Name>/Chuvadi.Pdf.<Name>.csproj`
 with their current names. If they land elsewhere, only the two `ProjectReference` paths in section 1.4 change.
@@ -135,31 +136,14 @@ writes dependencies on Chuvadi.Pdf.Rendering / Operations 0.1.0.
 
 ---
 
-## 2. End state B: Chuvadi.Pdf on nuget.org, source stays separate
+## 2. (Withdrawn)
 
-1. **Move the projects:** `git mv` the two projects to `src/` and `tests/` as in 1.1.
-2. **Package references:** keep the PackageReferences and `ChuvadiPdfVersion`, set to the version published on
-   nuget.org. Delete `staging/nuget.config`, since nuget.org is the default source. Each project's
-   ProjectReference to `src/Chuvadi.Print` becomes `..\Chuvadi.Print\Chuvadi.Print.csproj` (adapter) and
-   `..\..\src\Chuvadi.Print\...` (tests).
-3. **`Chuvadi.slnx`, `ci.yml`, `release.yml`:** the same additions as 1.2, 1.3 and section 3.
-4. **CI pure-BCL grep (shared):** replace it with the first-party allowlist from D-28. It still bans every
-   third-party package:
-   ```yaml
-      - name: Enforce pure-BCL libraries (only first-party Chuvadi.* packages)
-        shell: bash
-        run: |
-          BAD=$(grep -R -n --include="*.csproj" --include="*.props" --include="*.targets" "<PackageReference" src/ shared/ | grep -v 'Include="Chuvadi\.' || true)
-          if [ -n "$BAD" ]; then
-            echo "$BAD"
-            echo "::error::Shipped libraries must remain pure-BCL — only first-party Chuvadi.* PackageReferences are allowed under src/ or shared/."
-            exit 1
-          fi
-   ```
+The nuget.org end state is withdrawn (D-728): nothing is published to nuget.org. The section number is kept so the
+references below stay right.
 
 ---
 
-## 3. `.github/workflows/release.yml` (shared, both end states)
+## 3. `.github/workflows/release.yml` (shared)
 
 - **Trigger** (`on.push.tags`): add `"print-pdf-raster-v*"`:
   ```yaml

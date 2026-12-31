@@ -148,7 +148,19 @@ namespace Chuvadi.Print.Remote
                 JobId = id,
                 DocumentTitle = title,
                 UserName = envelope.UserName,
-                TenantId = envelope.TenantId
+                TenantId = envelope.TenantId,
+                MediaType = envelope.MediaType,
+                IncludeAnnotations = envelope.IncludeAnnotations,
+                IncludeFormFields = envelope.IncludeFormFields,
+                // The job options that change the printed page travel to the agent (D-514).
+                MarginReference = envelope.MarginReference,
+                RenderDpiX = envelope.RenderDpiX,
+                RenderDpiY = envelope.RenderDpiY,
+                Monochrome = envelope.Monochrome,
+                MonochromeThreshold = envelope.MonochromeThreshold,
+                AntiAlias = envelope.AntiAlias,
+                CopyHandling = envelope.CopyHandling,
+                DocumentFonts = envelope.DocumentFonts
             };
             byte[] payload = normalized.ToArray();
             if (payload.LongLength > _options.MaxPayloadBytes)
@@ -519,6 +531,9 @@ namespace Chuvadi.Print.Remote
             job.CompletedAt = now;
             job.LeaseId = null;
             job.LeaseExpiresAt = null;
+            // The job record keeps what the agent reported, so a status query says "printed one-sided" too (D-520, RM-01).
+            job.Warnings = agentAudit?.Warnings is { Length: > 0 } w ? (string[])w.Clone() : null;
+            job.WarningCodes = agentAudit?.WarningCodes is { Length: > 0 } c ? (string[])c.Clone() : null;
 
             PrintAuditEvent? audit = null;
             if (!job.Audited)

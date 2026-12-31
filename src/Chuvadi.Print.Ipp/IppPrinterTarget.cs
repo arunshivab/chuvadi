@@ -31,6 +31,9 @@ namespace Chuvadi.Print.Ipp
         private long _memorySpoolLimit = DefaultMemorySpoolLimit;
         private PwgRasterWriter? _writer;
         private IppAttributeGroup? _ticket;
+        private bool _sentDuplex, _sentTumble;
+        private int _sentQuality;
+        private string _sentMediaType = string.Empty;
         private PwgColorSpace _colorSpace;
         private IppResolution _resolution;
         private PwgSheetBack _sheetBack;
@@ -188,7 +191,7 @@ namespace Chuvadi.Print.Ipp
                 HardMargins = margins.Margins,
                 SupportsCopies = caps.MaxCopies > 1,
                 SupportsCollate = caps.SupportsCollatedCopies,
-                SupportsDuplex = caps.SupportsDuplex,
+                SupportsDuplex = TwoSidedAsAsked(settings, caps),
                 SupportsColor = color,
                 PreferredPixelFormat = RasterPixelFormat.Rgb24,
                 DefaultPaper = caps.DefaultPaper,
@@ -220,6 +223,13 @@ namespace Chuvadi.Print.Ipp
             _mediaName = PwgMediaNames.NameFor(context.Settings.Paper, caps.Media);
             _ticket = IppJobTicket.Build(context.Settings, caps, JobOptions, documentMode: false,
                                          printerMakesCopies: context.TargetHandlesCopies, null, _resolution, _approximations);
+            // The pages follow what the ticket sends, not the job's settings (D-520, IPP-04): sides that fell back to
+            // one-sided mean no back sides and Duplex 0; quality and media type left out mean none in the headers.
+            (_sentDuplex, _sentTumble) = SentSides(_ticket, context.Settings);
+            _sentQuality = IppJobTicket.Sent(_ticket, "print-quality") is IppValue q ? q.AsInteger() : 0;
+            _sentMediaType = IppJobTicket.Sent(_ticket, "media-type") is IppValue t ? t.AsString() : string.Empty;
+            // The approximations reach the job's result and audit (1.0.0, D-516), not only LastApproximations.
+            foreach (PrintWarning warning in IppApproximations.ToWarnings(_approximations)) context.ReportWarning(warning);
 
             if (_spoolMode == IppSpoolMode.Memory)
             {
@@ -262,7 +272,9 @@ namespace Chuvadi.Print.Ipp
                 // Media is fed portrait: a landscape sheet is turned 90 degrees counter-clockwise.
                 int mediaW = landscape ? sheetH : sheetW;
                 int mediaH = landscape ? sheetW : sheetH;
-                (int crossFeed, int feed) = page.IsBackSide ? BackTransform(context.Settings.Duplex, _sheetBack) : (1, 1);
+                (int crossFeed, int feed) = page.IsBackSide && _sentDuplex
+                    ? BackTransform(_sentTumble ? Duplex.Horizontal : Duplex.Vertical, _sheetBack)
+                    : (1, 1);
 
                 var header = new PwgPageHeader
                 {
@@ -274,13 +286,13 @@ namespace Chuvadi.Print.Ipp
                     PageWidthPoints = (int)Math.Round(Math.Min(sheet.WidthPoints, sheet.HeightPoints)),
                     PageHeightPoints = (int)Math.Round(Math.Max(sheet.WidthPoints, sheet.HeightPoints)),
                     PageSizeName = _mediaName,
-                    Duplex = context.Settings.Duplex != Duplex.Simplex,
-                    Tumble = context.Settings.Duplex == Duplex.Horizontal,
+                    Duplex = _sentDuplex,
+                    Tumble = _sentDuplex && _sentTumble,
                     TotalPageCount = context.Plan.Impressions.Count,
                     CrossFeedTransform = crossFeed,
                     FeedTransform = feed,
-                    PrintQuality = JobOptions.Quality.HasValue ? (int)JobOptions.Quality.Value : 0,
-                    MediaType = JobOptions.MediaType ?? string.Empty
+                    PrintQuality = _sentQuality,
+                    MediaType = _sentMediaType
                 };
 
                 writer.BeginPage(header);
@@ -316,11 +328,19 @@ namespace Chuvadi.Print.Ipp
                 spool.Flush();
                 spool.Position = 0;
                 CancellationToken cancellationToken = _context?.CancellationToken ?? CancellationToken.None;
+                IppJobReply? reply = null;
                 LastJobId = IppAcceptWait.Send(
-                    () => _client.PrintJob(spool, PwgRasterFormat, _ticket, _context?.DocumentTitle ?? "Chuvadi.Print job", cancellationToken),
+                    () => (reply = _client.PrintJobWithReply(spool, PwgRasterFormat, _ticket, _context?.DocumentTitle ?? "Chuvadi.Print job",
+                                                             _context?.UserName, _context?.Settings.Private ?? false, cancellationToken)).JobId,
                     () => spool.Position = 0, Query, AcceptJobsTimeout, PollInterval, cancellationToken);
+                // What the printer says it ignored or substituted is reported too (D-520, IPP-01).
+                foreach (string note in reply!.Notes())
+                {
+                    _approximations.Add(note);
+                    _context?.ReportWarning(IppApproximations.ToWarning(note));
+                }
                 if (WaitForCompletion.HasValue)
-                    IppJobWaiter.Wait(_client, LastJobId, WaitForCompletion.Value, PollInterval, cancellationToken);
+                    IppJobWaiter.Wait(_client, LastJobId, _context?.UserName, _context?.Settings.Private ?? false, WaitForCompletion.Value, PollInterval, cancellationToken);
             }
             finally
             {
@@ -351,6 +371,34 @@ namespace Chuvadi.Print.Ipp
         /// values are defined in PWG 5102.4 section 5.1.1 and reported by the printer as
         /// pwg-raster-document-sheet-back (PWG 5100.14).
         /// </summary>
+        /// <summary>
+        /// Whether the printer prints two-sided the way <paramref name="settings"/> asks, decided as the ticket decides it
+        /// (D-520, IPP-04): the asked sides keyword when the printer lists sides-supported, and what's asked when it lists
+        /// nothing (the ticket then sends it unchanged). So the job plans one-sided exactly when the ticket falls back to
+        /// one-sided, and the pages never disagree with the ticket. With <see cref="PrinterDefault.Duplex"/>, the printer's
+        /// own report, as before.
+        /// </summary>
+        internal static bool TwoSidedAsAsked(PrintSettings settings, IppPrinterCapabilities caps)
+        {
+            if ((settings.PrinterDefaults & PrinterDefault.Duplex) != 0 || settings.Duplex == Duplex.Simplex) return caps.SupportsDuplex;
+            if (caps.Sides.Count == 0) return true;
+            return IppPrinterCapabilities.Contains(caps.Sides, settings.Duplex == Duplex.Horizontal ? "two-sided-short-edge" : "two-sided-long-edge");
+        }
+
+        /// <summary>
+        /// Two-sided and tumble as the ticket sends them ("sides"); when the ticket leaves sides to the printer
+        /// (<see cref="PrinterDefault.Duplex"/>), the job's resolved setting, as before.
+        /// </summary>
+        internal static (bool Duplex, bool Tumble) SentSides(IppAttributeGroup ticket, PrintSettings settings)
+        {
+            if (IppJobTicket.Sent(ticket, "sides") is IppValue sides)
+            {
+                string keyword = sides.AsString();
+                return (keyword.StartsWith("two-sided", StringComparison.Ordinal), keyword == "two-sided-short-edge");
+            }
+            return (settings.Duplex != Duplex.Simplex, settings.Duplex == Duplex.Horizontal);
+        }
+
         internal static (int CrossFeed, int Feed) BackTransform(Duplex duplex, PwgSheetBack sheetBack)
         {
             if (duplex == Duplex.Simplex) return (1, 1);              // OneSided, any sheet-back

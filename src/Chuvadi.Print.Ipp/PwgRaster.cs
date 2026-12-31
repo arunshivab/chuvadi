@@ -32,8 +32,16 @@ namespace Chuvadi.Print.Ipp
         public int PageWidthPoints { get; init; }
         public int PageHeightPoints { get; init; }
 
-        /// <summary>PWG self-describing media name, e.g. "iso_a4_210x297mm" (cupsPageSizeName).</summary>
-        public string PageSizeName { get; init; } = string.Empty;
+        /// <summary>
+        /// PWG self-describing media name, e.g. "iso_a4_210x297mm" (cupsPageSizeName). US-ASCII, at most 63 bytes, no NUL:
+        /// anything else is refused when the header is written (1.0.0, D-663). In a header read from a stream whose bytes
+        /// aren't US-ASCII, null: the bytes are in <see cref="PageSizeNameBytes"/> and the field is named in
+        /// <see cref="InvalidTextFields"/>.
+        /// </summary>
+        public string? PageSizeName { get; init; } = string.Empty;
+
+        /// <summary>The exact bytes of cupsPageSizeName in a header read from a stream (up to its NUL); empty otherwise (1.0.0, D-663).</summary>
+        public ReadOnlyMemory<byte> PageSizeNameBytes { get; private init; }
 
         public bool Duplex { get; init; }
 
@@ -52,10 +60,27 @@ namespace Chuvadi.Print.Ipp
         /// <summary>PrintQuality: 0 = default, 3 draft, 4 normal, 5 high.</summary>
         public int PrintQuality { get; init; }
 
-        public string MediaType { get; init; } = string.Empty;
+        /// <summary>
+        /// The media type (MediaType), e.g. "stationery". The same rules as <see cref="PageSizeName"/>: US-ASCII when
+        /// written; null when read bytes aren't US-ASCII, with the bytes in <see cref="MediaTypeBytes"/> (1.0.0, D-663).
+        /// </summary>
+        public string? MediaType { get; init; } = string.Empty;
+
+        /// <summary>The exact bytes of MediaType in a header read from a stream (up to its NUL); empty otherwise (1.0.0, D-663).</summary>
+        public ReadOnlyMemory<byte> MediaTypeBytes { get; private init; }
+
+        /// <summary>
+        /// The text fields of a header read from a stream whose bytes aren't US-ASCII ("MediaType", "PageSizeName"): their
+        /// string property is null and their bytes are kept. Empty for a header built in code (1.0.0, D-663).
+        /// </summary>
+        public IReadOnlyList<string> InvalidTextFields { get; private init; } = Array.Empty<string>();
 
         public int BitsPerPixel => ColorSpace switch { PwgColorSpace.Black1 => 1, PwgColorSpace.SGray8 => 8, _ => 24 };
-        public int BytesPerLine => (Width * BitsPerPixel + 7) / 8;
+        /// <summary>
+        /// Bytes per line. Computed without wrapping (1.0.0, D-625): a width too large for one line throws
+        /// <see cref="OverflowException"/> here; a decoded header never gets that far.
+        /// </summary>
+        public int BytesPerLine => checked((int)(((long)Width * BitsPerPixel + 7) / 8));
 
         /// <summary>Bytes per compression unit: whole pixels for 8/24-bit, single bytes for 1-bit.</summary>
         internal int UnitBytes => ColorSpace switch { PwgColorSpace.Black1 => 1, PwgColorSpace.SGray8 => 1, _ => 3 };
@@ -70,10 +95,24 @@ namespace Chuvadi.Print.Ipp
             _ => 19
         };
 
+        /// <remarks>
+        /// <para>Bytes 0-63 always hold "PwgRaster", NUL-padded, as PWG 5102.4 §4.3.2.1 requires of every page header; without
+        /// it CUPS takes the stream for CUPS Raster and refuses it (1.0.0 r18, D-864).</para>
+        /// Every field is written as it is or refused (1.0.0, D-663): a negative count, size or quality, a resolution below
+        /// 1, and text that isn't US-ASCII give <see cref="ArgumentException"/>. A header read from a stream writes back
+        /// its text fields' exact bytes when they weren't US-ASCII.
+        /// </remarks>
         internal byte[] Encode()
         {
+            NotNegative(NumCopies, nameof(NumCopies));
+            NotNegative(TotalPageCount, nameof(TotalPageCount));
+            NotNegative(PageWidthPoints, nameof(PageWidthPoints));
+            NotNegative(PageHeightPoints, nameof(PageHeightPoints));
+            NotNegative(PrintQuality, nameof(PrintQuality));
+            if (DpiX < 1 || DpiY < 1) throw new ArgumentException("A PWG Raster resolution must be at least 1 (DpiX " + DpiX + ", DpiY " + DpiY + ").");
             var h = new byte[Size];
-            WriteString(h, 128, 64, MediaType);                    // MediaType (after MediaClass[64], MediaColor[64])
+            "PwgRaster"u8.CopyTo(h);                               // PwgRaster[64], NUL-padded: required (PWG 5102.4 §4.3.2.1, D-864)
+            WriteText(h, 128, MediaType, MediaTypeBytes, nameof(MediaType));                    // MediaType (after MediaClass[64], MediaColor[64])
             WriteUInt(h, 272, Duplex ? 1u : 0u);                   // Duplex
             WriteUInt(h, 276, (uint)DpiX);                         // HWResolution[0]
             WriteUInt(h, 280, (uint)DpiY);                         // HWResolution[1]
@@ -93,11 +132,17 @@ namespace Chuvadi.Print.Ipp
             WriteInt(h, 456, CrossFeedTransform);                  // cupsInteger[1] CrossFeedTransform
             WriteInt(h, 460, FeedTransform);                       // cupsInteger[2] FeedTransform
             WriteUInt(h, 484, (uint)PrintQuality);                 // cupsInteger[8] PrintQuality
-            WriteString(h, 1668, 64, string.Empty);                // cupsRenderingIntent (default)
-            WriteString(h, 1732, 64, PageSizeName);                // cupsPageSizeName
+            // cupsRenderingIntent: left empty (the default).
+            WriteText(h, 1732, PageSizeName, PageSizeNameBytes, nameof(PageSizeName)); // cupsPageSizeName
             return h;
         }
 
+        /// <remarks>
+        /// Checked against hostile input (1.0.0, D-625): every failure is <see cref="InvalidDataException"/>, never an
+        /// overflow or a nonsense page. Width, height and both resolutions must be 1 to int.MaxValue; bits per colour,
+        /// bits per pixel, colour count and colour order must agree with the colour space; and cupsBytesPerLine, computed
+        /// without wrapping, must match.
+        /// </remarks>
         internal static PwgPageHeader Decode(ReadOnlySpan<byte> h)
         {
             if (h.Length < Size) throw new InvalidDataException("Truncated PWG Raster page header.");
@@ -110,46 +155,116 @@ namespace Chuvadi.Print.Ipp
                 (19, 24) => PwgColorSpace.SRgb8,
                 _ => throw new InvalidDataException("Unsupported PWG Raster colour space " + colorSpace + " at " + bitsPerPixel + " bits.")
             };
+            uint bitsPerColor = ReadUInt(h, 384), numColors = ReadUInt(h, 420), colorOrder = ReadUInt(h, 396);
+            (uint wantBits, uint wantColors) = space switch
+            {
+                PwgColorSpace.Black1 => (1u, 1u),
+                PwgColorSpace.SGray8 => (8u, 1u),
+                _ => (8u, 3u)
+            };
+            if (bitsPerColor != wantBits || numColors != wantColors || colorOrder != 0)
+                throw new InvalidDataException("PWG Raster cupsBitsPerColor " + bitsPerColor + ", cupsNumColors " + numColors
+                    + " and cupsColorOrder " + colorOrder + " don't match colour space " + colorSpace + " at " + bitsPerPixel + " bits.");
+            uint width = ReadUInt(h, 372), height = ReadUInt(h, 376), dpiX = ReadUInt(h, 276), dpiY = ReadUInt(h, 280);
+            Positive(width, "cupsWidth");
+            Positive(height, "cupsHeight");
+            Positive(dpiX, "HWResolution[0]");
+            Positive(dpiY, "HWResolution[1]");
+            long bytesPerLine = ((long)width * bitsPerPixel + 7) / 8;
+            if (bytesPerLine > int.MaxValue || ReadUInt(h, 392) != bytesPerLine)
+                throw new InvalidDataException("PWG Raster cupsBytesPerLine does not match width and colour space.");
+            var invalid = new List<string>();
+            byte[] mediaType = TextBytes(h, 128), pageSizeName = TextBytes(h, 1732);
             var header = new PwgPageHeader
             {
                 ColorSpace = space,
-                MediaType = ReadString(h, 128, 64),
-                Duplex = ReadUInt(h, 272) != 0,
-                DpiX = (int)ReadUInt(h, 276),
-                DpiY = (int)ReadUInt(h, 280),
-                NumCopies = (int)ReadUInt(h, 340),
-                PageWidthPoints = (int)ReadUInt(h, 352),
-                PageHeightPoints = (int)ReadUInt(h, 356),
-                Tumble = ReadUInt(h, 368) != 0,
-                Width = (int)ReadUInt(h, 372),
-                Height = (int)ReadUInt(h, 376),
-                TotalPageCount = (int)ReadUInt(h, 452),
+                MediaType = Ascii(mediaType, nameof(MediaType), invalid),
+                MediaTypeBytes = mediaType,
+                Duplex = Flag(h, 272, "Duplex"),
+                DpiX = (int)dpiX,
+                DpiY = (int)dpiY,
+                NumCopies = NotWrapped(h, 340, "NumCopies"),
+                PageWidthPoints = NotWrapped(h, 352, "PageSize[0]"),
+                PageHeightPoints = NotWrapped(h, 356, "PageSize[1]"),
+                Tumble = Flag(h, 368, "Tumble"),
+                Width = (int)width,
+                Height = (int)height,
+                TotalPageCount = NotWrapped(h, 452, "TotalPageCount"),
                 CrossFeedTransform = BinaryPrimitives.ReadInt32BigEndian(h.Slice(456)),
                 FeedTransform = BinaryPrimitives.ReadInt32BigEndian(h.Slice(460)),
-                PrintQuality = (int)ReadUInt(h, 484),
-                PageSizeName = ReadString(h, 1732, 64)
+                PrintQuality = NotWrapped(h, 484, "PrintQuality"),
+                PageSizeName = Ascii(pageSizeName, nameof(PageSizeName), invalid),
+                PageSizeNameBytes = pageSizeName,
+                InvalidTextFields = invalid.Count == 0 ? Array.Empty<string>() : invalid.ToArray()
             };
-            if (ReadUInt(h, 392) != header.BytesPerLine)
-                throw new InvalidDataException("PWG Raster cupsBytesPerLine does not match width and colour space.");
             return header;
+        }
+
+        /// <summary>An unsigned header field read as an int: 0 to int.MaxValue, else refused rather than wrapped negative (1.0.0, D-663).</summary>
+        private static int NotWrapped(ReadOnlySpan<byte> h, int offset, string field)
+        {
+            uint value = ReadUInt(h, offset);
+            if (value > int.MaxValue)
+                throw new InvalidDataException("PWG Raster " + field + " is " + value + "; it must be 0 to " + int.MaxValue + ".");
+            return (int)value;
+        }
+
+        /// <summary>A boolean header field: 0 or 1, else refused rather than read as true (1.0.0, D-663).</summary>
+        private static bool Flag(ReadOnlySpan<byte> h, int offset, string field)
+        {
+            uint value = ReadUInt(h, offset);
+            if (value > 1) throw new InvalidDataException("PWG Raster " + field + " is " + value + "; it must be 0 or 1.");
+            return value == 1;
+        }
+
+        private static void NotNegative(int value, string field)
+        {
+            if (value < 0) throw new ArgumentException("A PWG Raster " + field + " can't be negative (" + value + ").");
+        }
+
+        /// <summary>A text field's bytes, up to its NUL (the whole 64 bytes when it has none).</summary>
+        private static byte[] TextBytes(ReadOnlySpan<byte> h, int offset)
+        {
+            ReadOnlySpan<byte> s = h.Slice(offset, 64);
+            int end = s.IndexOf((byte)0);
+            return (end < 0 ? s : s.Slice(0, end)).ToArray();
+        }
+
+        /// <summary>
+        /// The text when every byte is US-ASCII and the field ends with a NUL; else null, and the field is named (D-663,
+        /// D-691). A field of 64 bytes with no NUL isn't a valid C string (PWG 5102.4), so it is flagged like non-ASCII
+        /// text, and written back with the same 64 bytes.
+        /// </summary>
+        private static string? Ascii(byte[] bytes, string field, List<string> invalid)
+        {
+            if (bytes.Length < 64 && IppValue.TryAscii(bytes, out string? text)) return text;
+            invalid.Add(field);
+            return null;
+        }
+
+        private static void Positive(uint value, string field)
+        {
+            if (value == 0 || value > int.MaxValue)
+                throw new InvalidDataException("PWG Raster " + field + " is " + value + "; it must be 1 to " + int.MaxValue + ".");
         }
 
         private static void WriteUInt(byte[] h, int offset, uint value) => BinaryPrimitives.WriteUInt32BigEndian(h.AsSpan(offset), value);
         private static void WriteInt(byte[] h, int offset, int value) => BinaryPrimitives.WriteInt32BigEndian(h.AsSpan(offset), value);
         private static uint ReadUInt(ReadOnlySpan<byte> h, int offset) => BinaryPrimitives.ReadUInt32BigEndian(h.Slice(offset));
 
-        private static void WriteString(byte[] h, int offset, int size, string value)
+        /// <summary>
+        /// A 64-byte text field: the string as US-ASCII, refused when it isn't, holds a NUL or is longer than 63 bytes; or,
+        /// for a header read from a stream whose field wasn't US-ASCII (the string is null), its exact bytes.
+        /// </summary>
+        private static void WriteText(byte[] h, int offset, string? value, ReadOnlyMemory<byte> kept, string field)
         {
-            byte[] bytes = Encoding.ASCII.GetBytes(value);
-            if (bytes.Length >= size) throw new ArgumentException("PWG Raster header string too long: " + value);
+            byte[] bytes = value is null ? kept.ToArray() : IppValue.Ascii(field, value, field, "A PWG Raster ");
+            // Kept bytes from a read header go back as they came, up to the whole 64-byte field (D-691).
+            int most = value is null ? 64 : 63;
+            if (bytes.Length > most) throw new ArgumentException("A PWG Raster " + field + " is at most " + most + " bytes (" + bytes.Length + ").", field);
+            if (value is not null && Array.IndexOf(bytes, (byte)0) >= 0)
+                throw new ArgumentException("A PWG Raster " + field + " can't hold a NUL: it ends the field.", field);
             bytes.CopyTo(h, offset);
-        }
-
-        private static string ReadString(ReadOnlySpan<byte> h, int offset, int size)
-        {
-            ReadOnlySpan<byte> s = h.Slice(offset, size);
-            int end = s.IndexOf((byte)0);
-            return Encoding.ASCII.GetString(end < 0 ? s : s.Slice(0, end));
         }
     }
 
@@ -280,6 +395,44 @@ namespace Chuvadi.Print.Ipp
     {
         private readonly Stream _input;
 
+        /// <summary>The default <see cref="MaxPagePixelBytes"/>: 1 GiB (an A3 page at 1200 dpi in sRGB is about 0.8 GiB).</summary>
+        public const long DefaultMaxPagePixelBytes = 1L << 30;
+
+        private long _maxPagePixelBytes = DefaultMaxPagePixelBytes;
+
+        /// <summary>
+        /// The most pixel bytes one page may decode to (width × height × bytes per pixel), checked from the header before
+        /// anything is allocated (1.0.0, D-625). A page over it is refused with <see cref="InvalidDataException"/>.
+        /// Default <see cref="DefaultMaxPagePixelBytes"/>; 1 to <see cref="Array.MaxLength"/>.
+        /// </summary>
+        public long MaxPagePixelBytes
+        {
+            get => _maxPagePixelBytes;
+            set => _maxPagePixelBytes = value >= 1 && value <= Array.MaxLength
+                ? value
+                : throw new ArgumentOutOfRangeException(nameof(value), value, "The limit must be 1 to " + Array.MaxLength + " bytes.");
+        }
+
+        /// <summary>The default <see cref="MaxTotalPixelBytes"/>: 2 GiB.</summary>
+        public const long DefaultMaxTotalPixelBytes = 2L << 30;
+
+        private long _maxTotalPixelBytes = DefaultMaxTotalPixelBytes;
+
+        /// <summary>
+        /// The most pixel bytes <see cref="ReadAll"/> may hold for all its pages together, checked from each header before
+        /// that page is allocated (1.0.0, D-663). Past it, <see cref="ReadAll"/> is refused with
+        /// <see cref="InvalidDataException"/>: a few hundred kilobytes of white pages can otherwise decode to gigabytes.
+        /// <see cref="ReadPage()"/> keeps nothing, so only <see cref="MaxPagePixelBytes"/> applies to it; for input you
+        /// don't trust, read page by page and let each page go. Default <see cref="DefaultMaxTotalPixelBytes"/>; at least 1.
+        /// </summary>
+        public long MaxTotalPixelBytes
+        {
+            get => _maxTotalPixelBytes;
+            set => _maxTotalPixelBytes = value >= 1
+                ? value
+                : throw new ArgumentOutOfRangeException(nameof(value), value, "The limit must be at least 1 byte.");
+        }
+
         public PwgRasterReader(Stream input)
         {
             _input = input ?? throw new ArgumentNullException(nameof(input));
@@ -289,7 +442,10 @@ namespace Chuvadi.Print.Ipp
         }
 
         /// <summary>Reads the next page, or returns null at the end of the stream.</summary>
-        public (PwgPageHeader Header, byte[] Pixels)? ReadPage()
+        public (PwgPageHeader Header, byte[] Pixels)? ReadPage() => ReadPage(long.MaxValue);
+
+        /// <summary>The next page, refused before allocation when it needs more than <paramref name="budget"/> bytes.</summary>
+        private (PwgPageHeader Header, byte[] Pixels)? ReadPage(long budget)
         {
             var headerBytes = new byte[PwgPageHeader.Size];
             int got = ReadFully(headerBytes);
@@ -298,12 +454,22 @@ namespace Chuvadi.Print.Ipp
             PwgPageHeader header = PwgPageHeader.Decode(headerBytes);
 
             int bpl = header.BytesPerLine, unit = header.UnitBytes;
-            var pixels = new byte[(long)bpl * header.Height];
+            long pageBytes = (long)bpl * header.Height;
+            if (pageBytes > _maxPagePixelBytes)
+                throw new InvalidDataException("PWG Raster page of " + header.Width + " x " + header.Height + " pixels needs "
+                    + pageBytes + " bytes; the limit is " + _maxPagePixelBytes + " (MaxPagePixelBytes).");
+            if (pageBytes > budget)
+                throw new InvalidDataException("PWG Raster pages need more than " + _maxTotalPixelBytes + " bytes together; ReadAll stops at"
+                    + " that limit (MaxTotalPixelBytes). Read page by page with ReadPage to keep less.");
+            var pixels = new byte[pageBytes];
             var line = new byte[bpl];
             int y = 0;
             while (y < header.Height)
             {
                 int repeat = ReadByte() + 1;
+                if (repeat > header.Height - y)
+                    throw new InvalidDataException("PWG Raster line repeat of " + repeat + " runs past the page's last line (line "
+                        + y + " of " + header.Height + ").");
                 int x = 0;
                 while (x < bpl)
                 {
@@ -336,11 +502,19 @@ namespace Chuvadi.Print.Ipp
             return (header, pixels);
         }
 
-        /// <summary>Reads every remaining page.</summary>
+        /// <summary>
+        /// Reads every remaining page, holding them all: at most <see cref="MaxTotalPixelBytes"/> pixel bytes together,
+        /// each page at most <see cref="MaxPagePixelBytes"/>.
+        /// </summary>
         public IReadOnlyList<(PwgPageHeader Header, byte[] Pixels)> ReadAll()
         {
             var pages = new List<(PwgPageHeader, byte[])>();
-            while (ReadPage() is { } page) pages.Add(page);
+            long held = 0;
+            while (ReadPage(_maxTotalPixelBytes - held) is { } page)
+            {
+                pages.Add(page);
+                held += page.Pixels.LongLength;
+            }
             return pages;
         }
 

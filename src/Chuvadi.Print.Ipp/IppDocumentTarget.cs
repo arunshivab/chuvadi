@@ -92,6 +92,8 @@ namespace Chuvadi.Print.Ipp
         public void Submit(DocumentSubmission submission, CancellationToken cancellationToken)
         {
             if (submission is null) throw new ArgumentNullException(nameof(submission));
+            // The document goes as it is, so a job that leaves annotations or form fields out is refused (N1).
+            submission.RequireAllContent("The IPP document target");
             _approximations.Clear();
             IppPrinterCapabilities caps = QueryCapabilities(cancellationToken);
             LastCapabilities = caps;
@@ -107,11 +109,21 @@ namespace Chuvadi.Print.Ipp
 
             IppAttributeGroup ticket = IppJobTicket.Build(submission.Settings, caps, JobOptions, documentMode: true,
                                                           printerMakesCopies: true, submission.PageCount, null, _approximations);
+            // The approximations reach the job's result and audit (1.0.0, D-516), not only LastApproximations.
+            foreach (PrintWarning warning in IppApproximations.ToWarnings(_approximations)) submission.ReportWarning(warning);
             using Stream document = AsStream(submission.Document);
+            IppJobReply? reply = null;
             LastJobId = IppAcceptWait.Send(
-                () => _client.PrintJob(document, format, ticket, submission.DocumentTitle ?? "Chuvadi.Print job", cancellationToken),
+                () => (reply = _client.PrintJobWithReply(document, format, ticket, submission.DocumentTitle ?? "Chuvadi.Print job",
+                                                         submission.UserName, submission.Settings.Private, cancellationToken)).JobId,
                 () => document.Position = 0, QueryCapabilities, AcceptJobsTimeout, PollInterval, cancellationToken);
-            if (WaitForCompletion.HasValue) IppJobWaiter.Wait(_client, LastJobId, WaitForCompletion.Value, PollInterval, cancellationToken);
+            // What the printer says it ignored or substituted is reported too (D-520, IPP-01).
+            foreach (string note in reply!.Notes())
+            {
+                _approximations.Add(note);
+                submission.ReportWarning(IppApproximations.ToWarning(note));
+            }
+            if (WaitForCompletion.HasValue) IppJobWaiter.Wait(_client, LastJobId, submission.UserName, submission.Settings.Private, WaitForCompletion.Value, PollInterval, cancellationToken);
             submission.ReportPrinted(SentPages(submission, caps), null, null);
         }
 
@@ -140,12 +152,18 @@ namespace Chuvadi.Print.Ipp
 
     internal static class IppJobWaiter
     {
-        public static void Wait(IppClient client, int jobId, TimeSpan timeout, TimeSpan pollInterval, CancellationToken cancellationToken)
+        /// <summary>
+        /// Polls the job until it ends, as <paramref name="userName"/> (the job's user, which the job was printed under;
+        /// null: the client's), so a printer that shows a job only to its owner answers (1.0.0, D-527).
+        /// </summary>
+        /// <remarks>A private job (<paramref name="anonymous"/>) is polled with no user, as it was printed (D-529).</remarks>
+        public static void Wait(IppClient client, int jobId, string? userName, bool anonymous, TimeSpan timeout, TimeSpan pollInterval,
+                                CancellationToken cancellationToken)
         {
             DateTime deadline = DateTime.UtcNow + timeout;
             while (true)
             {
-                IppJobState state = client.GetJobState(jobId, cancellationToken);
+                IppJobState state = client.GetJobState(jobId, userName, anonymous, cancellationToken);
                 switch (state)
                 {
                     case IppJobState.Completed:

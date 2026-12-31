@@ -164,8 +164,73 @@ PrintResult sent = job.SubmitTo(documentTarget);     // the PDF itself to an IDo
   defaults column, only when there are warnings). Warnings hold page numbers only, so private jobs keep them. A page
   range sent to a printer that lays the document out itself is checked only when the page count is known (a rasteriser
   is set on the job).
+- **`PrintResult.WarningDetails`** (1.0.0, D-514): the same warnings, typed, in the same order (`Warnings[i]` is
+  `WarningDetails[i].Message`). Switch on `Code`, not the wording.
+
+  | Code | Severity | When |
+  |---|---|---|
+  | `PagesMissing` | Approximation | selected pages are past the last page |
+  | `PageClipped` | ContentLoss | a page passes the printable area (margins, hard margins) by 0.05 pt or more and is cut off; `Pages` names them |
+  | `DuplexNotSupported` | Approximation | two-sided printing asked of a target whose `SupportsDuplex` is false: the job is planned and printed one-sided (no blank backs, real sheet counts, copies in page order) |
+  | `ColorNotSupported` | Approximation | `ColorMode.Color` sent to a target whose `SupportsColor` is false; leave colour to the printer (`PrinterDefault.Color`) or ask for grey to avoid it |
+  | `ContentApproximated` | Approximation | the page source drew something differently (`IRasterDocument` / `IVectorDocument.GetPageWarnings`): Pdf.Vector's colour conversions, outlines, stand-in fonts |
+  | `ContentLeftOut` | ContentLoss | the page source left something out: an image or a character neither route can draw |
+  | `SettingApproximated` (1.0.0) | Approximation | an IPP printer takes a setting differently from what was asked (collation, media, scaling, alignment, margins, page ranges, borderless); the same notes are in the target's `LastApproximations` |
+  | `RouteFallback` (1.0.0, D-719) | Approximation | `PrintRouter` sent the job to a later route because earlier ones couldn't print it: "Sent to the Raster route; the earlier route couldn't print the job: …", naming each route passed over with its reason (a private job: the route names only). Always the first warning. **Routine on many IPP printers** (D-749): `IppRoutes.CreateRouter` passes over the PDF route whenever the printer doesn't list application/pdf (many IPP Everywhere and AirPrint printers) or the fonts aren't known to be embedded, so every such job carries it. Information only; filter it by its code. Edge cases (never with Print's own routes): a route that runs its own router reports the inner fallback; a route whose result already holds a `RouteFallback` keeps it and gets no second one |
+
+  - **Where they come from:**
+    - the raster routes raise them in `PrintTo`;
+    - the Windows queue (XPS) route raises the same codes through `DocumentSubmission.ReportWarning`;
+    - a target of your own can report the same way, through `DocumentSubmission.ReportWarning` or, for raster pages,
+      `PrintJobContext.ReportWarning` (1.0.0); `PrintWarningCollector` folds them as Chuvadi.Print does;
+    - the IPP targets report their ticket's approximations (1.0.0). A code the job already raised (one-sided, grey) is
+      reported once, in the job's words.
+  - **Audit:** the audit event carries both lists (`PrintAuditEvent.WarningDetails`), and a print agent sends the codes
+    and pages to its hub.
+  - **Private jobs:** messages hold page numbers and settings, never document text, so private jobs keep them.
+  - **Not yet reported:** Pdf.Raster's own left-out images need a report from Chuvadi.Pdf's renderer, which it doesn't
+    give yet.
+- **A document that isn't a PDF** (1.0.0, G1). `PrintJob.FromDocument(bytes, mediaType)` (also with settings, a
+  stream or a file path) makes a job for any document a rasteriser or vector page source can open, for example a
+  rasteriser of your own for HTML. The media type is kept exactly as given and must be `type/subtype` (parameters
+  allowed); nothing is guessed from the bytes. `job.MediaType` says what it is (`application/pdf` for jobs made from
+  PDF bytes), and `DocumentBytes` gives the bytes (`PdfBytes` is the same array). What prints it:
+  - the raster routes, when the rasteriser's `CanOpen(mediaType)` is true (the default is PDF only; override it in
+    your rasteriser). The job opens the rasteriser with `Open(document, mediaType)`, so a rasteriser for several
+    formats overrides that member to see which one it was given (D-508);
+  - the Windows queue (vector) route, when the vector page source's `CanOpen(mediaType)` is true; the source sees the
+    media type in `VectorOpenOptions.MediaType`;
+  - **not** the as-is routes (IPP PDF, CUPS): they skip it with "the document is not a PDF (…)";
+  - `SubmitTo` hands the media type to the target as `DocumentSubmission.ContentType`: `IppDocumentTarget` sends it
+    when the printer lists that type, and the raw targets send the bytes as they are.
+
+  `PrintTo` with a rasteriser that cannot open the type fails at once: "The rasteriser cannot open text/html
+  documents."
+- **Leaving out annotations and form fields** (`WithAnnotations(false)`, `WithFormFields(false)`) now holds on
+  every route (1.0.0, N1). Before, only the raster route honoured them.
+  - The Windows queue (vector) route passes the switches to the vector page source (`VectorOpenOptions`). A source
+    that can't honour them (`SupportsContentOptions` false, the default) is passed over for such a job, so it never
+    prints what the job left out. `PdfVectorPageSource` (Chuvadi.Print.Pdf.Vector 0.2.0) honours them: its own
+    `IncludeAnnotations` / `IncludeFormFields` act as site defaults, and a job can only leave more out.
+  - The as-is routes (IPP PDF, CUPS) skip such a job: the PDF would go with its comments.
+  - `SubmitTo` to a target that sends the document as it is (`IppDocumentTarget`, `RawSocketTarget`,
+    `WindowsRawPrinterTarget`) fails with `NotSupportedException` instead of printing them. A target of your own
+    checks `submission.IncludeAnnotations` / `IncludeFormFields`, or calls `submission.RequireAllContent(name)`.
+  - The switches travel to a print agent in the spool envelope (format v5).
+- **Rendering options on a document target** (1.0.0, D-525). `SubmitTo` hands the target the document, not rendered
+  pages, so the render resolution, anti-aliasing and the black-and-white conversion are the printer's or its
+  driver's. When a job changes any of them (`RenderDpiX`/`RenderDpiY`, `AntiAlias = false`, and for a
+  `ColorMode.Monochrome` job `Monochrome` or `MonochromeThreshold`), each one is reported as `SettingApproximated`.
+- **A selection that picks no page fails** (1.0.0, D-525). When the page count is known (a rasteriser that opens the
+  document, or a vector page source), a selection with none of the document's pages ("5-9" on 3 pages) fails before
+  anything is sent, with the `PagesMissing` warning. A selection partly past the end prints what exists and warns.
+  `PageSelection.None` is refused on every route, page count or not (D-527).
 - **One audit event per job** (P06), whatever the outcome. `FileAuditSink` writes one tab-delimited line
-  per job; implement `IPrintAuditSink` for anything else.
+  per job; implement `IPrintAuditSink` for anything else. Each text column is escaped so nothing is lost (1.0.0,
+  D-680): `\\` for a backslash, `\t`, `\r` and `\n`, and `\uXXXX` for a lone surrogate. Split a line on tabs,
+  then pass each column to `FileAuditSink.Unescape` to get the job's exact text back. For the warnings column (the
+  15th), `FileAuditSink.UnescapeWarnings` gives back the exact list: a ";" inside a warning is written `\u003B`
+  (D-697).
 - **Bounded memory** (P05): one page is rendered at a time, at the device's resolution, and released before
   the next.
 
@@ -188,7 +253,7 @@ PrintResult sent = job.SubmitTo(documentTarget);     // the PDF itself to an IDo
 | `ImageFileTarget(folder)` | raster | One PNG per sheet side. `WithDpi`, `WithHardMargins`, `WithGuides`, `WithFileNamePattern`. For preview and visual checks. |
 | `WindowsPrinterTarget(name)` | raster | A3, see §3. |
 | `IppPrinterTarget(uri)` | raster | A4, PWG Raster. |
-| `IppDocumentTarget(uri)` | document | A4, PDF passthrough. |
+| `IppDocumentTarget(uri)` | document | A4, the document passed through (a PDF, or the job's media type when the printer lists it). |
 
 Your own target implements `IPrintTarget` (raster pages) or `IDocumentTarget` (the PDF itself).
 
@@ -198,7 +263,15 @@ Your own target implements `IPrintTarget` (raster pages) or `IDocumentTarget` (t
 the job metadata (JobId, title, user, tenant) in one checksummed package (format v2; v1 still reads). A job with
 `PrinterDefaults` set is written as format v3 (1.0.0-rc.4), which agents on rc.3 and earlier cannot read; a
 `Private` job as format v4 (1.0.0-rc.5), which agents before rc.5 refuse, so a private job is never printed by an
-agent that would keep its title. Every other job is still written as v2, byte for byte as before. It is
+agent that would keep its title. A job whose document isn't a PDF, or that leaves out annotations or form fields, is
+written as format v5 (1.0.0), which carries the media type and the two switches; agents before 1.0.0 refuse it, so
+they never print it as a PDF or print what it left out.
+
+v5 also carries the job options that change the printed page (D-514), so an agent prints the page the host meant:
+`MarginReference`, `RenderDpiX`/`RenderDpiY`, `Monochrome`, `MonochromeThreshold`, `AntiAlias`, `CopyHandling` and
+`DocumentFonts`. A job with any of them off its default is written as v5. The rasteriser, audit sink, progress and
+`ThrowOnFailure` belong to whoever prints, and are not carried. Every other job is still written as v2, byte for byte as
+before. It is
 how a job travels to another machine (P04: the PDF travels, never bitmaps).
 
 Loading is safe on untrusted input (1.0.0-rc.6): each length in the envelope is checked against what the file, array
@@ -250,8 +323,54 @@ job.PrintTo(raster);                                       // PWG Raster, laid o
     tens of KB and a large CUPS server's queue list a few MB, so raise it only for a very large CUPS server.
   - For IPP read from elsewhere, `IppMessage.ReadFrom(stream, maxBytes, out trailing)` takes the same kind of limit.
     `ReadFrom(stream, out trailing)` reads the whole stream, for input you trust.
+- **Text is never altered** (1.0.0, D-625). Every text, name, keyword, URI and similar value keeps its exact bytes,
+  read or written. A value whose bytes aren't valid text for its type (UTF-8 for text and names, US-ASCII for the
+  rest) is kept, not replaced: `IsValidText` is false, `Value` is the `byte[]`, `GetBytes()` returns it and
+  `AsString()` throws. `TryGetString` is the safe way to read a string. Such values re-encode byte for byte, and two
+  values are equal only when their bytes are.
+  - **A server** reads requests with `new IppReadOptions { RejectInvalidText = true }`
+    (`IppMessage.Parse(data, options, out length)` or `ReadFrom(stream, maxBytes, options, out trailing)`) to refuse
+    them, with an `IppFormatException` naming the attribute. `IppValue.FromBytes` echoes a value back exactly.
+  - **Names** that aren't US-ASCII are refused in every mode: IPP attribute names are keywords.
+  - **Building values:** `IppValue.Keyword("tray-é")` throws `ArgumentException` (keywords are US-ASCII), and so does a
+    text or name holding a lone surrogate. Nothing is sent with a "?" in its place.
+  - **Printer data:** `IppPrinterCapabilities.InvalidTextAttributes` and `CupsQueue.InvalidTextAttributes` name the
+    values left out of the typed lists because they weren't valid text.
+- **PWG Raster from elsewhere** (1.0.0, D-625). `PwgRasterReader` checks each page header before reading pixels: sizes
+  and resolutions 1 to 2,147,483,647, bit depths and colour count that agree with the colour space, and a matching
+  bytes-per-line. A page needing more than `MaxPagePixelBytes` (default 1 GiB) is refused before allocating, and a
+  line repeat past the last line is refused. Every refusal is `InvalidDataException`. Lower the cap for untrusted
+  input; an A4 page at 600 dpi in sRGB needs about 105 MB.
+  - `ReadAll` also stops at `MaxTotalPixelBytes` for all its pages together (default 2 GiB, 1.0.0 D-663). The
+    default is a ceiling, not a guard for untrusted input: a few hundred kilobytes of white pages can reach it. For input
+    you don't trust, set a lower total, or read with `ReadPage` and let each page go.
+  - Header numbers are refused rather than wrapped (a copy count above 2,147,483,647, a Duplex of 2), and header text
+    that isn't US-ASCII keeps its bytes (`MediaTypeBytes`, `PageSizeNameBytes`; the string is null and the field is in
+    `InvalidTextFields`). A 64-byte field with no NUL is flagged the same way (D-691), and every such field is written
+    back with its exact bytes. A null `MediaType` or `PageSizeName` on a header built in code is written empty.
+- **Booleans and dateTimes are kept exactly too** (1.0.0, D-663). A value read from a printer or client writes back as
+  it came. A boolean other than 0 or 1, or a dateTime out of range, is kept as bytes and flagged
+  (`IsWellFormed`, `MalformedAttributes()`); `IppReadOptions.RejectMalformedValues` refuses them. A leap second is
+  valid.
+- **Discovery** (1.0.0, D-663): a printer name whose bytes aren't valid UTF-8 shows them as `\DDD`, and a TXT value
+  that isn't is in `TxtBytes` only; both are named in `DiscoveredPrinter.InvalidTextFields`.
 - **Job ticket mapping**: settings IPP cannot express are listed in `LastApproximations`, or fail the job
   when `IppJobOptions.Strict` is set.
+- **Options the printer doesn't list** (1.0.0, D-520). `MediaSource`, `MediaType` and `Quality` are checked against
+  the printer's `media-source-supported`, `media-type-supported` and `print-quality-supported`. An unlisted value is
+  not sent, so the printer uses its default; the note goes to `LastApproximations` and a `SettingApproximated`
+  warning, or the job fails when `Strict` is set. A printer that lists nothing for an option gets it as asked.
+- **What the printer ignored** (1.0.0, D-520). When the printer accepts the job but answers that it ignored or
+  substituted attributes (status 0x0001), each one is noted ("the printer ignored or substituted print-quality") and
+  reported as `SettingApproximated`. `IppClient.PrintJobWithReply` returns that answer to callers who use the client
+  directly.
+- **Who printed it** (1.0.0, D-525). The job's `UserName` (`WithUser`) is sent as `requesting-user-name`; with
+  none, the client's `IppClientOptions.UserName` (by default the operating system's user), or nothing when that is
+  null. With `WaitForCompletion`, the job's state is polled as the same user (D-527). A `Private` job sends no user
+  name at all, neither the job's nor the client's, and the audit still records the job's user (D-529).
+- **Two-sided on IPP** (1.0.0, D-520). The pages are planned two-sided only when the ticket sends two-sided, so a
+  printer that lists long-edge only gets a short-edge job one-sided, with `DuplexNotSupported`. The PWG page headers
+  carry the sides, quality and media type actually sent.
 - **The printer's edge on IPP** (1.0.0-rc.8, D-456). `IppPrinterTarget` lays pages out inside the margins the printer
   reports for the paper, and asks for exactly those margins in the job, so the printer prints the area the layout
   used. Before, it took the smallest value the printer listed, and a printer that can print borderless lists 0:
@@ -296,6 +415,10 @@ job.PrintTo(raster);                                       // PWG Raster, laid o
 
 ## 4a. Choosing a route, and raw delivery (Phase 1)
 
+Three short guides sit next to this one (1.0.0, Phase 7): **ROUTING.md** (the routes, their order and every skip
+reason), **DELIVERY-MODES.md** (which mode and packages suit where the application and the printer are) and
+**BROWSER-PRINTING.md** (what browsers allow for printing without a dialog, and what to use instead).
+
 A `PrintRouter` decides how each job reaches one printer (D-96). It asks each route, in this order, whether it can
 print the job, and uses the first that can:
 
@@ -322,7 +445,8 @@ PrintRouteResult r = router.Print(job.WithFontsEmbedded());   // the app made th
 - **Overrides**: `router.ForcedRoute` and `router.DisabledRoutes` for a site, `router.Print(job, PrintRouteKind.Raster)`
   for one job (wins over both). `router.Choose(job)` tells you the decision without printing.
 - **Audit**: every job records its route as the last column of the audit line: `Raster` for `PrintTo`,
-  `Document` for `SubmitTo`, or the router's choice with `(fallback: Kind: reason; ...)`. `None (...)` when no
+  `Document` for `SubmitTo`, or the router's choice with `(fallback: Kind: reason; ...)`; a fallback is also the job's
+  first warning, `RouteFallback` (D-719). `None (...)` when no
   route can print; the job then fails with every reason. A route that fails while printing is not retried on
   another route, so nothing prints twice.
 - **Capabilities**: `IppCapabilityCache` keeps each printer's attributes for 10 minutes and reads them again after
@@ -411,13 +535,44 @@ else XpsWriter.Write(new[] { page }, @"C:\out\report.xps");
 - **Fonts** are TrueType files (the bytes of the .ttf, or a subset). Each is stored once, obfuscated as ECMA-388
   requires. Glyph ids are the font's own; put the glyph's characters in `VectorGlyph.Text` so the document can
   be searched and copied. Glyphs on different baselines become separate XPS Glyphs elements.
+- **Font collections** (1.0.0, G3): `new VectorFont(ttcBytes, "Cambria", faceIndex: 0)` names one face of a
+  `.ttc`. The writer copies that face out into a standalone font and embeds it; `font.GetFaceData()` gives the same
+  bytes. A face that doesn't exist makes `CanWrite` false with the reason. **Fonts with CFF outlines (`.otf` with
+  `OTTO`) are not embedded**: draw their glyphs as paths, or let the page go to raster.
+- **Clusters** (1.0.0, G2): when several glyphs stand for one piece of text, for example Tamil கொ (two characters)
+  drawn as three glyphs ெ, க, ா, give the first glyph the cluster's text and its glyph count, and the rest null text:
+
+  ```csharp
+  run.Glyphs.Add(new VectorGlyph(kombu, x0, y, a0, "கொ", clusterGlyphCount: 3));
+  run.Glyphs.Add(new VectorGlyph(ka, x1, y, a1));
+  run.Glyphs.Add(new VectorGlyph(aa, x2, y, a2));
+  ```
+
+  The writer writes the XPS cluster map, so search and copy find "கொ" in logical order whatever order the glyphs are
+  drawn in. A glyph inside a cluster may sit above or below the line (a vowel sign or a mark): it stays in its
+  cluster's Glyphs element with a vertical offset. A cluster whose glyphs don't follow the rule (a glyph inside it with
+  text, or a cluster running past the end of the run) prints the same, without searchable text.
 - **Images** are PNG or JPEG files, stored once each; PNG transparency is kept. `VectorImage.FromPixels`
   encodes grey, RGB, grey with alpha or RGB with alpha pixels as PNG. An image fills the unit square of its own space; the four-number `VectorImageElement` constructor places
   it as a rectangle. How a viewer smooths a scaled image is its own choice (XPS has no PDF /Interpolate).
 - **Groups** are written as nested Canvas elements; their opacity applies to the group as a whole.
+- **Links** (1.0.0, D-508): `element.NavigateUri = new Uri("https://…")` makes the element's area a link, written
+  as `FixedPage.NavigateUri`, so it is clickable in an XPS file (`XpsWriter.Write`, `SaveXps`). Paper and rasters
+  cannot hold a link, so printing drops it silently. The URI must be absolute. For a link area with nothing drawn,
+  use a path filled with a fully transparent brush; a link on a group covers all its children. Links inside a soft
+  mask's content are left out (the mask is not on the page).
+- **Page sizes**: every page has its own size, and an XPS file keeps it. When printing, each page is placed on the
+  job's one paper (`PrintSettings.Paper` and `Orientation`): `AutoRotate` (default on) turns a landscape page on a
+  portrait sheet, and `Scale` (default `FitToPage`) fits it. A job cannot change paper size from page to page.
+- **Cross-platform**: `XpsWriter` is pure managed code and runs on any OS, so XPS output can be tested on Linux.
+  `WindowsXpsPrinterTarget` (`CanPrint`, `SaveXps`) reads the Windows printer and runs on Windows only.
 - **Soft masks**: an alpha `VectorSoftMask` on a group is written as the group's opacity mask, a VisualBrush that
   draws the mask content in the group's own coordinates. Where the content is transparent, the group is hidden.
   A luminosity soft mask has no XPS equivalent (an opacity mask uses alpha only), so `CanWrite` refuses it.
+- **Glyph text XPS can't carry** (a lone surrogate, a control character other than tab, CR and LF, U+FFFE, U+FFFF), or
+  a glyph without text beside glyphs with text, doesn't refuse the page (1.0.0, D-697): the glyphs print, that line's
+  searchable text is left out, and the job warns `ContentApproximated` naming the pages and runs.
+  `XpsWriter.TextLeftOut(page)` lists the runs and why.
 - **Refused content**: `CanWrite` names the first page and item XPS cannot express. Such pages go to raster;
   the writer never approximates them. The list is in the CHANGELOG (Phase 4 part 1).
 - **Colour** is sRGB, 8 bits per channel with alpha. Gradients interpolate in sRGB and always extend (pad).
@@ -492,7 +647,8 @@ PrintRouteResult result = router.Print(job);   // a page XPS cannot express fall
     fixes it (the renderer draws no annotations of its own).
 - **Building**: it lives in `staging/` and consumes the Chuvadi.Pdf packages from the local feed set in
   `staging/nuget.config`, never a source clone (D-29). It is outside `Chuvadi.slnx` and the pull-request CI until
-  Chuvadi.Pdf joins the monorepo or nuget.org (D-28). Building, testing and packing are described in its README.
+  Chuvadi.Pdf joins the monorepo (D-28); nothing is published to nuget.org (D-728). Building, testing and packing are
+  described in its README.
 - **Releases**: GitHub releases tagged `print-pdf-raster-v*` (0.1.0, 0.2.0, then 0.2.1), not nuget.org. The release job builds and
   tests the package against the Chuvadi.Pdf packages of the chuvadi-pdf release, checked against hashes pinned in
   `tools/chuvadi-pdf/hashes/`. Take Chuvadi.Pdf from that chuvadi-pdf release.
@@ -521,6 +677,8 @@ hub.JobFinished += (_, e) => Notify(e.Job.JobId, e.Job.State);
   30 MB) rather than raising it for the hub's path.
 - **Host API**: `GetJob`, `ListJobs`, `ListAgents`, `Cancel` (immediate when queued; reaches a printing
   agent within a third of the lease), `ExpireLeases`, and the events `JobFinished` and `BackgroundError`.
+  A finished job's record keeps its warnings in `StoredJob.Warnings` and `WarningCodes` (null when there are none;
+  1.0.0, D-520).
 - **Job store**: `FileJobStore` is durable. It writes with atomic renames and recovers after a restart.
   `InMemoryJobStore` is for tests, and you can add a database store by implementing `IPrintJobStore`.
 - **Tokens**: only SHA-256 hashes are stored. `BeginRotation` hands the agent a new token on its next

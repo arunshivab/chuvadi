@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 
 namespace Chuvadi.Print
@@ -125,6 +126,12 @@ namespace Chuvadi.Print
         public Guid JobId { get; }
         public string? DocumentTitle { get; }
 
+        /// <summary>
+        /// Who the job is printed for: <see cref="PrintJob.UserName"/> (1.0.0, D-525). Null when the job names no user. An
+        /// IPP target sends it as <c>requesting-user-name</c>.
+        /// </summary>
+        public string? UserName { get; internal init; }
+
         /// <summary>A snapshot of the job's settings. Targets must not modify it.</summary>
         public PrintSettings Settings { get; }
 
@@ -145,6 +152,28 @@ namespace Chuvadi.Print
         /// printer (D-456). A target that does not wait can ignore it: the job checks it between pages.
         /// </summary>
         public CancellationToken CancellationToken { get; }
+
+        private readonly List<PrintWarning> _warnings = new();
+
+        /// <summary>
+        /// Tells the job something it should report (1.0.0, D-516): for example a setting the printer takes differently from
+        /// what was asked. The job puts these, after its own, in <see cref="PrintResult.WarningDetails"/>,
+        /// <see cref="PrintResult.Warnings"/> and the audit event; a warning whose code the job already raised itself is
+        /// left out, so nothing is reported twice. A target may call it from <see cref="IPrintTarget.StartJob"/> to
+        /// <see cref="IPrintTarget.EndJob"/>.
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="warning"/> is null.</exception>
+        public void ReportWarning(PrintWarning warning)
+        {
+            if (warning is null) throw new ArgumentNullException(nameof(warning));
+            lock (_warnings) _warnings.Add(warning);
+        }
+
+        /// <summary>The warnings the target reported, in order (1.0.0, D-516).</summary>
+        public IReadOnlyList<PrintWarning> ReportedWarnings
+        {
+            get { lock (_warnings) return _warnings.ToArray(); }
+        }
     }
 
     /// <summary>One side of one sheet, ready for the device.</summary>

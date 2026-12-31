@@ -87,6 +87,8 @@ namespace Chuvadi.Print.Ipp
         public IppPrinterCapabilities(IppAttributeGroup printerAttributes)
         {
             Attributes = printerAttributes ?? throw new ArgumentNullException(nameof(printerAttributes));
+            InvalidTextAttributes = printerAttributes.InvalidTextAttributes();
+            MalformedAttributes = printerAttributes.MalformedAttributes();
             PrinterName = Text("printer-name");
             MakeAndModel = Text("printer-make-and-model");
             Info = Text("printer-info");
@@ -132,6 +134,21 @@ namespace Chuvadi.Print.Ipp
 
         /// <summary>Every printer attribute as received, for anything not surfaced below.</summary>
         public IppAttributeGroup Attributes { get; }
+
+        /// <summary>
+        /// The printer attributes holding a value whose bytes aren't valid text (collection members as
+        /// "attribute.member"), as <see cref="IppAttributeGroup.InvalidTextAttributes"/> (1.0.0, D-625). Those values are
+        /// left out of the string properties and lists here, never replaced; their exact bytes stay in
+        /// <see cref="Attributes"/>.
+        /// </summary>
+        public IReadOnlyList<string> InvalidTextAttributes { get; }
+
+        /// <summary>
+        /// The printer's attributes holding a value that isn't a valid encoding of its type (invalid text, a boolean other
+        /// than 0 or 1, a dateTime out of range), as <see cref="IppAttributeGroup.MalformedAttributes"/> (1.0.0, D-663).
+        /// Those values are left out of the typed properties here, as if the printer had not sent them.
+        /// </summary>
+        public IReadOnlyList<string> MalformedAttributes { get; }
 
         public string? PrinterName { get; }
         public string? MakeAndModel { get; }

@@ -170,6 +170,10 @@ namespace Chuvadi.Print.Ipp
         public PrintRouteCheck Check(PrintRouteContext context, CancellationToken cancellationToken)
         {
             if (context is null) throw new ArgumentNullException(nameof(context));
+            // The PDF goes unchanged: only a PDF, and only when the job leaves nothing out (G1, N1).
+            if (!context.Job.IsPdf) return PrintRouteCheck.Skip("the document is not a PDF (" + context.Job.MediaType + ")");
+            if (!context.Job.Options.IncludeAnnotations || !context.Job.Options.IncludeFormFields)
+                return PrintRouteCheck.Skip("annotations or form fields are turned off; the PDF would be sent with them");
             if (context.Fonts == FontEmbedding.NotAllEmbedded) return PrintRouteCheck.Skip("not every font is embedded");
             if (context.Fonts == FontEmbedding.NeedsGeneratedAppearances)
                 return PrintRouteCheck.Skip("form fields or comments need appearances generated");
@@ -226,7 +230,7 @@ namespace Chuvadi.Print.Ipp
         public PrintRouteCheck Check(PrintRouteContext context, CancellationToken cancellationToken)
         {
             if (context is null) throw new ArgumentNullException(nameof(context));
-            if (context.Job.Options.Rasterizer is null) return PrintRouteCheck.Skip("no rasteriser is configured");
+            if (RasterRoute.RasterSkip(context.Job) is string cannot) return PrintRouteCheck.Skip(cannot);
             IppPrinterCapabilities caps = Cache.Get(Target.Client, cancellationToken);
             // A printer that is only busy is waited for by the target (D-456); skip it only when waiting cannot help.
             if (!caps.IsAcceptingJobs && (caps.RequiresOperator || Target.AcceptJobsTimeout == TimeSpan.Zero))

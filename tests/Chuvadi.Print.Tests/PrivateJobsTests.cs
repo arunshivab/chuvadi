@@ -112,7 +112,7 @@ public class PrivateJobsTests
         byte[] bytes = new PrintJob(FakePdf()).WithTitle(Title).WithUser("u").WithPrivate()
             .WithPrinterDefaults(PrinterDefault.Paper).ToSpoolArray();
         Assert.Equal(4, bytes[4]);
-        Assert.Equal(SpoolEnvelope.CurrentVersion, bytes[4]);
+        Assert.Equal(4, bytes[4]); // a private PDF job is still version 4 (version 5 is for G1 and N1 jobs)
         Assert.DoesNotContain(Title, Encoding.UTF8.GetString(bytes));
 
         SpoolEnvelope back = SpoolEnvelope.FromArray(bytes);

@@ -12,6 +12,8 @@ namespace Chuvadi.Print.Ipp
         internal CupsQueue(IppAttributeGroup attributes)
         {
             Attributes = attributes;
+            InvalidTextAttributes = attributes.InvalidTextAttributes();
+            MalformedAttributes = attributes.MalformedAttributes();
             Name = Text(attributes, "printer-name") ?? string.Empty;
             Uri = Text(attributes, "printer-uri-supported");
             Info = Text(attributes, "printer-info");
@@ -65,6 +67,15 @@ namespace Chuvadi.Print.Ipp
         /// null when the server did not send it (CUPS sends it only to an administrator on some systems).
         /// </summary>
         public string? DeviceUri { get; }
+
+        /// <summary>
+        /// The queue's attributes holding a value whose bytes aren't valid text (1.0.0, D-625). Those values are left out
+        /// of the properties here, never replaced; their exact bytes stay in the CUPS-Get-Printers reply.
+        /// </summary>
+        public IReadOnlyList<string> InvalidTextAttributes { get; }
+
+        /// <summary>The queue's attributes holding a malformed value (see <see cref="IppAttributeGroup.MalformedAttributes"/>; 1.0.0, D-663).</summary>
+        public IReadOnlyList<string> MalformedAttributes { get; }
 
         private static string? Text(IppAttributeGroup g, string name)
         {

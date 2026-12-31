@@ -416,7 +416,9 @@ public class Rc8PaperTests
         Assert.StartsWith("The printer did not accept jobs within 0.3 seconds", result.Error);
         // wall-clock: a printer wait over the network
         Assert.True(clock.Elapsed >= TimeSpan.FromMilliseconds(250));
-        Assert.True(AttributeReads(printer) > 2);
+        // The first query plus at least one poll while busy. How many polls fit in 300 ms depends on loopback round-trip
+        // time, so more than that is not asserted (test-only, D-925 / D-963).
+        Assert.True(AttributeReads(printer) > 1);
         Assert.Empty(printer.PrintJobs);
     }
 

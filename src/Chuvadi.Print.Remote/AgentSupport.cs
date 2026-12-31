@@ -44,9 +44,17 @@ namespace Chuvadi.Print.Remote
     /// Keeps the agent's token in a text file (UTF-8, one line), replaced atomically on rotation.
     /// Restrict the file to the agent's account (on Windows: SYSTEM and Administrators).
     /// </summary>
+    /// <remarks>
+    /// Never altered (1.0.0, D-680): the file is read as strict UTF-8 (a leading byte order mark, as Notepad writes, is
+    /// allowed, and whitespace around the token is ignored, since a token never holds any), and a file whose bytes aren't
+    /// UTF-8 is refused with <see cref="InvalidDataException"/> naming it, instead of being read with U+FFFD. A token
+    /// holding a lone surrogate, or whitespace at either end (which wouldn't read back the same), is refused when set.
+    /// </remarks>
     public sealed class FileAgentCredentialStore : IAgentCredentialStore
     {
         private readonly object _gate = new();
+        private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+        private static readonly byte[] Bom = { 0xEF, 0xBB, 0xBF };
 
         public FileAgentCredentialStore(string path)
         {
@@ -62,7 +70,19 @@ namespace Chuvadi.Print.Remote
             lock (_gate)
             {
                 if (!File.Exists(Path)) return null;
-                string token = File.ReadAllText(Path, Encoding.UTF8).Trim();
+                byte[] bytes = File.ReadAllBytes(Path);
+                ReadOnlySpan<byte> text = bytes.AsSpan().StartsWith(Bom) ? bytes.AsSpan(Bom.Length) : bytes;
+                string token;
+                try
+                {
+                    token = StrictUtf8.GetString(text).Trim();
+                }
+                catch (DecoderFallbackException ex)
+                {
+                    throw new InvalidDataException("The agent token file '" + Path + "' is not UTF-8 text (a byte that isn't, at offset "
+                        + (ex.Index + (text.Length == bytes.Length ? 0 : Bom.Length)).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + "), so it is not read; install the token again.", ex);
+                }
                 return token.Length == 0 ? null : token;
             }
         }
@@ -70,11 +90,25 @@ namespace Chuvadi.Print.Remote
         public void SetToken(string token)
         {
             if (string.IsNullOrEmpty(token)) throw new ArgumentException("A token is required.", nameof(token));
+            if (token.Trim().Length != token.Length)
+                throw new ArgumentException("A token can't start or end with whitespace: it wouldn't read back the same.", nameof(token));
+            // A leading U+FEFF would be written as EF BB BF and read back as a byte order mark (1.0.0, D-697).
+            if (token[0] == '\uFEFF')
+                throw new ArgumentException("A token can't start with U+FEFF: it would read back as a byte order mark, without it.", nameof(token));
+            byte[] bytes;
+            try
+            {
+                bytes = StrictUtf8.GetBytes(token);
+            }
+            catch (EncoderFallbackException ex)
+            {
+                throw new ArgumentException("A token can't hold a lone surrogate; UTF-8 can't carry it.", nameof(token), ex);
+            }
             lock (_gate)
             {
                 string? dir = System.IO.Path.GetDirectoryName(Path);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                AtomicFile.Write(Path, new UTF8Encoding(false).GetBytes(token));
+                AtomicFile.Write(Path, bytes);
             }
         }
     }

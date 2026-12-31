@@ -1,5 +1,29 @@
 # Chuvadi.Print.Pdf.Vector — Changelog
 
+## 0.2.0 (2026-12-31)
+
+Built on Chuvadi.Print **1.0.0**.
+
+- **A job's annotation and form-field switches are honoured (Chuvadi.Print N1).** `PdfVectorPageSource` implements the
+  new `IVectorPageSource.SupportsContentOptions` (true) and `Open(document, VectorOpenOptions)`. Annotations and form
+  fields are drawn only when both the source's `IncludeAnnotations` / `IncludeFormFields` and the job allow them, so
+  the source's properties act as site defaults and a job can only leave more out. Before, `WithAnnotations(false)` on
+  a job printed through the Windows queue route printed the comments anyway.
+- **Opens PDFs only, and says so** (Chuvadi.Print G1): `CanOpen` keeps the default (PDF only), so a job for another
+  media type passes this source over; `Open(document, options)` with another media type throws
+  `NotSupportedException`.
+- **Approximations reach the job (Chuvadi.Print D-514, PR-04).** `PdfVectorDocument.GetPageWarnings(page)` gives a
+  converted page's approximations as print warnings, so the queue route puts them in `PrintResult.WarningDetails` and
+  the audit. Before, only an app that read `GetReport` or `PageReported` itself saw them.
+  - An image or character left out is `ContentLeftOut`.
+  - Every other note is `ContentApproximated`.
+- **A visible character whose embedded glyph has no outline is reported (D-514, PR-05).** The new note is "characters
+  whose glyph in the embedded font has no outline were left out, as on the raster route". Before, it was dropped
+  silently. Measured, the raster route leaves the same glyph out, so the page stays in vectors and prints the same as
+  before. Blank characters (spaces) are not reported.
+- New public members: `PdfVectorPageSource.Open(ReadOnlyMemory<byte>, VectorOpenOptions)`, `SupportsContentOptions`
+  and `PdfVectorDocument.GetPageWarnings`. Nothing else changes.
+
 ## 0.1.1 (2026-12-09)
 
 - **`IsTrimmable` and `IsAotCompatible` are now set (D-484)**, as in the other Print packages, so trimming and NativeAOT

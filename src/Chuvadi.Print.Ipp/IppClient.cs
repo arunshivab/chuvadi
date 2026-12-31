@@ -29,7 +29,11 @@ namespace Chuvadi.Print.Ipp
     /// <summary>Connection options for <see cref="IppClient"/>.</summary>
     public sealed class IppClientOptions
     {
-        /// <summary>requesting-user-name sent with every request. Default: the OS user name.</summary>
+        /// <summary>
+        /// requesting-user-name sent with every request. Default: the OS user name. A print target sends the job's own
+        /// <c>PrintJob.UserName</c> instead when the job names one (1.0.0, D-525), and none at all for a private job
+        /// (D-529); set this to null to send no user name for jobs that name none.
+        /// </summary>
         public string? UserName { get; set; } = Environment.UserName;
 
         /// <summary>attributes-natural-language. Default "en".</summary>
@@ -165,6 +169,17 @@ namespace Chuvadi.Print.Ipp
             }
         }
 
+        /// <summary>
+        /// Who a request is made for: no <c>requesting-user-name</c> at all when <paramref name="anonymous"/> (a private
+        /// job, D-529: neither the job's user nor the client's reaches the printer); else <paramref name="userName"/> when
+        /// set, in place of the client's.
+        /// </summary>
+        internal static void SetUser(IppAttributeGroup operation, string? userName, bool anonymous)
+        {
+            if (anonymous) operation.Remove("requesting-user-name");
+            else if (!string.IsNullOrEmpty(userName)) operation.Set("requesting-user-name", IppValue.Name(userName!));
+        }
+
         /// <summary>A request with the standard operation attributes filled in.</summary>
         public IppMessage CreateRequest(IppOperation operation)
         {
@@ -181,7 +196,12 @@ namespace Chuvadi.Print.Ipp
             IppMessage response = SendRaw(request, document, cancellationToken);
             if (!response.IsSuccess)
             {
-                string? detail = response.Group(IppTag.OperationAttributes)?["status-message"]?.Value.AsString();
+                // The printer's own words, unaltered; text that isn't valid is named, not replaced (D-625).
+                IppValue? message = response.Group(IppTag.OperationAttributes)?["status-message"]?.Value;
+                string? detail = message is null ? null
+                    : message.TryGetString(out string? text) ? text
+                    : message.IsStringTyped ? "(status-message is not valid text, " + message.GetBytes().Length.ToString(CultureInfo.InvariantCulture) + " bytes)"
+                    : null;
                 throw new IppException("IPP " + request.Operation + " failed: " + response.StatusCode
                                        + " (0x" + ((ushort)response.Code).ToString("X4", CultureInfo.InvariantCulture) + ")"
                                        + (detail is null ? string.Empty : " - " + detail), response.Code, response);
@@ -248,12 +268,43 @@ namespace Chuvadi.Print.Ipp
         /// <summary>Print-Job: sends one document with job template attributes; returns the job id.</summary>
         public int PrintJob(Stream document, string documentFormat, IppAttributeGroup? jobAttributes = null,
                             string? jobName = null, CancellationToken cancellationToken = default)
+            => PrintJobWithReply(document, documentFormat, jobAttributes, jobName, null, cancellationToken).JobId;
+
+        /// <summary>
+        /// Print-Job, returning the printer's whole answer (1.0.0, D-520): the job id, the status, and the attributes the
+        /// printer says it ignored or substituted. Those come with status 0x0001
+        /// (successful-ok-ignored-or-substituted-attributes) in the unsupported-attributes group (RFC 8011 4.1.7). The job
+        /// has printed by then, so a caller can only report them.
+        /// </summary>
+        /// <param name="document">The document data, sent after the request.</param>
+        /// <param name="documentFormat">Its MIME type (document-format).</param>
+        /// <param name="jobAttributes">The job ticket, or null for the printer's defaults.</param>
+        /// <param name="jobName">job-name, or null for none.</param>
+        /// <param name="requestingUserName">
+        /// The user the job is printed for, sent as <c>requesting-user-name</c> in place of
+        /// <see cref="IppClientOptions.UserName"/> (1.0.0, D-525). Null or empty: the client's own user name.
+        /// </param>
+        /// <param name="cancellationToken">Cancels the request.</param>
+        public IppJobReply PrintJobWithReply(Stream document, string documentFormat, IppAttributeGroup? jobAttributes = null,
+                                             string? jobName = null, string? requestingUserName = null,
+                                             CancellationToken cancellationToken = default)
+            => PrintJobWithReply(document, documentFormat, jobAttributes, jobName, requestingUserName, false, cancellationToken);
+
+        /// <summary>
+        /// <see cref="PrintJobWithReply(Stream, string, IppAttributeGroup, string, string, CancellationToken)"/>, or with
+        /// no <c>requesting-user-name</c> at all when <paramref name="anonymous"/> is true (a private job, D-529).
+        /// </summary>
+        internal IppJobReply PrintJobWithReply(Stream document, string documentFormat, IppAttributeGroup? jobAttributes,
+                                               string? jobName, string? requestingUserName, bool anonymous,
+                                               CancellationToken cancellationToken)
         {
             if (document is null) throw new ArgumentNullException(nameof(document));
             IppMessage request = CreateRequest(IppOperation.PrintJob);
+            SetUser(request.Group(IppTag.OperationAttributes)!, requestingUserName, anonymous);
             AddDocumentOperationAttributes(request, documentFormat, jobName);
             AddJobGroup(request, jobAttributes);
-            return JobId(Send(request, document, cancellationToken));
+            IppMessage response = Send(request, document, cancellationToken);
+            return new IppJobReply(JobId(response), response.StatusCode, response.Group(IppTag.UnsupportedAttributes)?.Attributes);
         }
 
         /// <summary>Validate-Job: asks whether the printer would accept these attributes, without printing.</summary>
@@ -288,9 +339,22 @@ namespace Chuvadi.Print.Ipp
         }
 
         public IppMessage GetJobAttributes(int jobId, IEnumerable<string>? requested = null, CancellationToken cancellationToken = default)
+            => GetJobAttributes(jobId, requested, null, cancellationToken);
+
+        /// <summary>
+        /// Get-Job-Attributes under <paramref name="requestingUserName"/> when it is set (1.0.0, D-527): a target polls its
+        /// job as the user it printed it for, since a printer may show a job only to its owner.
+        /// </summary>
+        internal IppMessage GetJobAttributes(int jobId, IEnumerable<string>? requested, string? requestingUserName,
+                                             CancellationToken cancellationToken)
+            => GetJobAttributes(jobId, requested, requestingUserName, false, cancellationToken);
+
+        internal IppMessage GetJobAttributes(int jobId, IEnumerable<string>? requested, string? requestingUserName, bool anonymous,
+                                             CancellationToken cancellationToken)
         {
             IppMessage request = CreateRequest(IppOperation.GetJobAttributes);
             IppAttributeGroup op = request.Group(IppTag.OperationAttributes)!;
+            SetUser(op, requestingUserName, anonymous);
             op.Add("job-id", IppValue.Integer(jobId));
             if (requested is not null)
             {
@@ -303,8 +367,15 @@ namespace Chuvadi.Print.Ipp
 
         /// <summary>The job's current state (job-state).</summary>
         public IppJobState GetJobState(int jobId, CancellationToken cancellationToken = default)
+            => GetJobState(jobId, null, cancellationToken);
+
+        /// <summary>The job's state, asked under <paramref name="requestingUserName"/> when it is set (1.0.0, D-527).</summary>
+        internal IppJobState GetJobState(int jobId, string? requestingUserName, CancellationToken cancellationToken)
+            => GetJobState(jobId, requestingUserName, false, cancellationToken);
+
+        internal IppJobState GetJobState(int jobId, string? requestingUserName, bool anonymous, CancellationToken cancellationToken)
         {
-            IppMessage response = GetJobAttributes(jobId, new[] { "job-state" }, cancellationToken);
+            IppMessage response = GetJobAttributes(jobId, new[] { "job-state" }, requestingUserName, anonymous, cancellationToken);
             IppAttribute state = response.Group(IppTag.JobAttributes)?["job-state"]
                                  ?? throw new IppException("The printer did not report job-state.", response.Code, response);
             return (IppJobState)state.Value.AsInteger();
@@ -422,5 +493,32 @@ namespace Chuvadi.Print.Ipp
             }
         }
 
+    }
+
+    /// <summary>A printer's answer to Print-Job (1.0.0, D-520).</summary>
+    public sealed class IppJobReply
+    {
+        internal IppJobReply(int jobId, IppStatusCode status, IReadOnlyList<IppAttribute>? unsupported)
+        {
+            JobId = jobId;
+            Status = status;
+            UnsupportedAttributes = unsupported is null ? Array.Empty<IppAttribute>() : new List<IppAttribute>(unsupported).ToArray();
+        }
+
+        /// <summary>The new job's id.</summary>
+        public int JobId { get; }
+
+        /// <summary>The status: <c>SuccessfulOk</c>, or 0x0001 when attributes were ignored or substituted.</summary>
+        public IppStatusCode Status { get; }
+
+        /// <summary>The attributes the printer ignored or substituted, as it returned them; empty when none.</summary>
+        public IReadOnlyList<IppAttribute> UnsupportedAttributes { get; }
+
+        /// <summary>One note per attribute the printer ignored or substituted, for <c>LastApproximations</c>.</summary>
+        internal IEnumerable<string> Notes()
+        {
+            foreach (IppAttribute a in UnsupportedAttributes)
+                yield return "the printer ignored or substituted " + a.Name;
+        }
     }
 }

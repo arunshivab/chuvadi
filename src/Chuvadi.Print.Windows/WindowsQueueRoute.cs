@@ -39,7 +39,15 @@ namespace Chuvadi.Print.Windows
             if (context is null) throw new ArgumentNullException(nameof(context));
             if (Target.Source is null) return PrintRouteCheck.Skip("no vector page source is set");
             if (!WindowsPrinters.Exists(Target.PrinterName)) return PrintRouteCheck.Skip("the queue '" + Target.PrinterName + "' cannot be opened");
-            return Target.CanPrint(context.Job.PdfBytes, context.Job.Settings, out string? reason, cancellationToken)
+            // The job's media type and switches go to the source, and a source that cannot honour them is passed over (G1, N1).
+            var options = new VectorOpenOptions
+            {
+                MediaType = context.Job.MediaType,
+                IncludeAnnotations = context.Job.Options.IncludeAnnotations,
+                IncludeFormFields = context.Job.Options.IncludeFormFields
+            };
+            if (WindowsXpsPrinterTarget.CannotOpen(Target.Source, options) is string cannot) return PrintRouteCheck.Skip(cannot);
+            return Target.CanPrint(context.Job.DocumentBytes, context.Job.Settings, options, out string? reason, cancellationToken)
                 ? PrintRouteCheck.Usable
                 : PrintRouteCheck.Skip(reason ?? "the pages cannot be printed as XPS");
         }

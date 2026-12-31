@@ -550,16 +550,24 @@ public class IppPinningTests
         public int Port { get; }
         public string Uri => "ipps://localhost:" + Port + "/ipp/print";
 
-        private void Serve()
+        // Its own thread per connection, not the thread pool: a full parallel test run can keep the pool busy past the
+        // client's time limit.
+        private void Serve() => AcceptUntilStopped(_listener, socket => new Thread(() => Handle(socket)) { IsBackground = true }.Start());
+
+        /// <summary>
+        /// Accepts connections until the listener is stopped, then returns. The fake's own thread runs it, so nothing
+        /// may escape: an exception there ends the whole test process.
+        /// </summary>
+        internal static void AcceptUntilStopped(TcpListener listener, Action<Socket> handle)
         {
             while (true)
             {
                 Socket socket;
-                try { socket = _listener.AcceptSocket(); }
-                catch (SocketException) { return; }
+                try { socket = listener.AcceptSocket(); }
+                catch (SocketException) { return; }            // stopped while waiting
                 catch (ObjectDisposedException) { return; }
-                // Its own thread, not the thread pool: a full parallel test run can keep the pool busy past the client's time limit.
-                new Thread(() => Handle(socket)) { IsBackground = true }.Start();
+                catch (InvalidOperationException) { return; }  // stopped before the call (N-5)
+                handle(socket);
             }
         }
 
@@ -601,7 +609,11 @@ public class IppPinningTests
             }
         }
 
-        public void Dispose() => _listener.Stop();
+        public void Dispose()
+        {
+            _listener.Stop();
+            _thread.Join(TimeSpan.FromSeconds(5));
+        }
     }
 
     private static X509Certificate2 SelfSigned(string name)
@@ -656,6 +668,21 @@ public class IppPinningTests
         Assert.Equal(Fingerprint(cert), Fingerprint(presented));
         Assert.True(IppCertificates.Matches(presented, Fingerprint(cert)));
         Assert.Throws<ArgumentException>(() => IppCertificates.GetServerCertificate("ipp://localhost:" + printer.Port + "/ipp/print"));
+    }
+
+    [Fact]
+    public void The_fake_printer_stops_quietly_when_its_listener_stops_between_connections()
+    {
+        // N-5: the test ends and stops the listener while the fake's thread is between two AcceptSocket calls. The next
+        // call then throws InvalidOperationException ("Not listening. You must call the Start() method ..."), not the
+        // SocketException a call already waiting gets. Uncaught on the fake's thread, it ended the test run. Here the
+        // listener is stopped before the call, which is that timing made certain.
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        listener.Stop();
+        int handled = 0;
+        TlsIppPrinter.AcceptUntilStopped(listener, socket => { handled++; socket.Dispose(); });
+        Assert.Equal(0, handled);
     }
 
     [Fact]

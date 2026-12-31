@@ -111,6 +111,8 @@ namespace Chuvadi.Print.Ipp
         public void Submit(DocumentSubmission submission, CancellationToken cancellationToken)
         {
             if (submission is null) throw new ArgumentNullException(nameof(submission));
+            // The bytes go as they are, so a job that leaves annotations or form fields out is refused (N1).
+            submission.RequireAllContent("The raw socket target");
             Send(submission.Document, submission.DocumentTitle, cancellationToken);
             // The bytes go as they are, page selection and copies not applied: the whole document when its page count is
             // known; how the printer lays it out is not known (D-451).

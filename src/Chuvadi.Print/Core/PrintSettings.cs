@@ -88,6 +88,12 @@ namespace Chuvadi.Print
         /// only to the caller, keeps it.</item>
         /// </list>
         /// <para>The document's bytes never go to an audit sink, a log callback or a journal, private or not.</para>
+        /// <para>Who printed a private job stays in the audit (<c>PrintJob.UserName</c>), but no user name goes to the
+        /// printer (1.0.0, D-529): the IPP targets send no <c>requesting-user-name</c> at all for it, neither the job's
+        /// user nor <c>IppClientOptions.UserName</c>, and poll the job the same way. A printer that needs a user for
+        /// accounting, held-job release or cancelling treats the job as anonymous (or may refuse it). The Windows spooler
+        /// still records the account that runs the process as the job's owner; that is the operating system's, not
+        /// something Chuvadi sends.</para>
         /// <para>This does not keep the document itself off disk: see <c>PrintAgentOptions.JobStorage</c> for the agent
         /// and <c>IppSpoolMode.Memory</c> for <c>IppPrinterTarget</c> (<c>IppDocumentTarget</c> never writes it to disk);
         /// the operating system's spooler writes its own spool files.</para>

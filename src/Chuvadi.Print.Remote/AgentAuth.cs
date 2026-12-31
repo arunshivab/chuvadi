@@ -227,6 +227,7 @@ namespace Chuvadi.Print.Remote
         public AgentAuthResult Authenticate(string agentId, string token)
         {
             if (string.IsNullOrEmpty(agentId) || string.IsNullOrEmpty(token)) return AgentAuthResult.Fail();
+            if (HasLoneSurrogate(token)) return AgentAuthResult.Fail(); // never a token this hub issued (D-680)
             string presented = Hash(token);
             lock (_gate)
             {
@@ -255,8 +256,31 @@ namespace Chuvadi.Print.Remote
         }
 
         /// <summary>SHA-256 of the token's UTF-8 bytes, lowercase hex.</summary>
-        public static string Hash(string token) =>
-            Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+        /// <exception cref="ArgumentException">The token holds a lone surrogate, which UTF-8 can't carry (1.0.0, D-680:
+        /// two different such tokens no longer hash alike through U+FFFD).</exception>
+        public static string Hash(string token)
+        {
+            try
+            {
+                return Convert.ToHexStringLower(SHA256.HashData(StrictUtf8.GetBytes(token)));
+            }
+            catch (EncoderFallbackException ex)
+            {
+                throw new ArgumentException("A token can't hold a lone surrogate; UTF-8 can't carry it.", nameof(token), ex);
+            }
+        }
+
+        private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+        private static bool HasLoneSurrogate(string s)
+        {
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1])) { i++; continue; }
+                if (char.IsSurrogate(s[i])) return true;
+            }
+            return false;
+        }
 
         private static bool HashEquals(string a, string b) =>
             CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(a), Encoding.ASCII.GetBytes(b));

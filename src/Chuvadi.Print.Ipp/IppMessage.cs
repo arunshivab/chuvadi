@@ -9,6 +9,34 @@ using System.Threading;
 namespace Chuvadi.Print.Ipp
 {
     /// <summary>Thrown when bytes are not a well-formed IPP message.</summary>
+    /// <summary>How <see cref="IppMessage.Parse(ReadOnlySpan{byte}, IppReadOptions?, out int)"/> reads (1.0.0, D-625).</summary>
+    public sealed class IppReadOptions
+    {
+        /// <summary>
+        /// Refuse a string value whose bytes aren't valid text for its type (not strict UTF-8 for text and name; a byte
+        /// at 0x80 or above for keyword, uri and the other US-ASCII types) with <see cref="IppFormatException"/>, naming
+        /// the attribute and the byte offset. Default false: such a value is kept as its exact bytes and flagged by
+        /// <see cref="IppValue.IsValidText"/>, so one odd string in a printer's reply doesn't fail a whole job. Either
+        /// way, nothing is ever replaced.
+        /// </summary>
+        public bool RejectInvalidText { get; init; }
+
+        /// <summary>
+        /// Refuse every value whose bytes aren't a valid encoding of its type (<see cref="IppValue.IsWellFormed"/>): text
+        /// that isn't valid, as <see cref="RejectInvalidText"/>, and also a boolean other than 0x00 or 0x01 and a dateTime
+        /// out of range (1.0.0, D-663). Default false: such a value is kept as its exact bytes and flagged.
+        /// </summary>
+        public bool RejectMalformedValues { get; init; }
+    }
+
+    /// <summary>How strictly values are read: refuse nothing, text that isn't valid, or every malformed value.</summary>
+    internal enum IppStrictness
+    {
+        None,
+        Text,
+        All
+    }
+
     public sealed class IppFormatException : Exception
     {
         public IppFormatException(string message) : base(message) { }
@@ -126,7 +154,7 @@ namespace Chuvadi.Print.Ipp
         // limit, is refused rather than recursing until the stack runs out.
         private static void WriteValue(Writer w, string name, IppValue value, int depth)
         {
-            byte[] nameBytes = Encoding.UTF8.GetBytes(name);
+            byte[] nameBytes = IppValue.Ascii("attribute name", name, nameof(name)); // checked by IppAttribute too (D-625)
             if (value.Value is IppCollection collection)
             {
                 if (depth >= MaxCollectionDepth) throw new InvalidOperationException(TooDeep);
@@ -135,7 +163,7 @@ namespace Chuvadi.Print.Ipp
                 foreach (IppAttribute member in collection.Members)
                 {
                     w.Header(IppTag.MemberAttrName, Array.Empty<byte>());
-                    w.Blob(Encoding.UTF8.GetBytes(member.Name));
+                    w.Blob(IppValue.Ascii("attribute name", member.Name, nameof(name)));
                     foreach (IppValue memberValue in member.Values) WriteValue(w, string.Empty, memberValue, depth + 1);
                 }
                 w.Header(IppTag.EndCollection, Array.Empty<byte>());
@@ -144,6 +172,28 @@ namespace Chuvadi.Print.Ipp
             }
 
             w.Header(value.Tag, nameBytes);
+            if (value.WireBytes is byte[] fixedBytes)
+            {
+                // A boolean or dateTime read from the wire (or built from bytes) goes back as it came (D-663).
+                w.Blob(fixedBytes);
+                return;
+            }
+            if (value.TextBytes is byte[] textBytes)
+            {
+                // A string-typed value is written from its exact bytes, as received or as built: never re-encoded,
+                // so nothing is replaced on the way out (D-625).
+                if (value.LanguageBytes is byte[] languageBytes)
+                {
+                    w.Length(4 + languageBytes.Length + textBytes.Length);
+                    w.Blob(languageBytes);
+                    w.Blob(textBytes);
+                }
+                else
+                {
+                    w.Blob(textBytes);
+                }
+                return;
+            }
             switch (value.Value)
             {
                 case null:
@@ -169,20 +219,7 @@ namespace Chuvadi.Print.Ipp
                     w.Int32(r.Upper);
                     break;
                 case DateTimeOffset d:
-                    w.Length(11);
-                    w.DateTime(d);
-                    break;
-                case IppStringWithLanguage s:
-                {
-                    byte[] lang = Encoding.ASCII.GetBytes(s.Language);
-                    byte[] text = Encoding.UTF8.GetBytes(s.Text);
-                    w.Length(4 + lang.Length + text.Length);
-                    w.Blob(lang);
-                    w.Blob(text);
-                    break;
-                }
-                case string s:
-                    w.Blob(IsUtf8(value.Tag) ? Encoding.UTF8.GetBytes(s) : Encoding.ASCII.GetBytes(s));
+                    w.Blob(IppValue.EncodeDateTime(d));
                     break;
                 case byte[] raw when value.Tag == IppTag.Extension:
                     w.Length(4 + raw.Length);
@@ -197,20 +234,30 @@ namespace Chuvadi.Print.Ipp
             }
         }
 
-        private static bool IsUtf8(IppTag tag)
-            => tag is IppTag.TextWithoutLanguage or IppTag.NameWithoutLanguage or IppTag.MemberAttrName;
-
         // ------------------------------------------------------------------ decoding
 
         /// <summary>
         /// Decodes a message from the start of <paramref name="data"/>. Collections nested more than 32 deep are refused
         /// with <see cref="IppFormatException"/>.
         /// </summary>
-        public static IppMessage Parse(ReadOnlySpan<byte> data) => Parse(data, out _);
+        public static IppMessage Parse(ReadOnlySpan<byte> data) => Parse(data, null, out _);
 
         /// <summary>Decodes a message; <paramref name="length"/> is where any trailing document data begins.</summary>
-        public static IppMessage Parse(ReadOnlySpan<byte> data, out int length)
+        public static IppMessage Parse(ReadOnlySpan<byte> data, out int length) => Parse(data, null, out length);
+
+        /// <summary>
+        /// Decodes a message with <paramref name="options"/> (1.0.0, D-625); <paramref name="length"/> is where any trailing
+        /// document data begins.
+        /// </summary>
+        /// <remarks>
+        /// Text is never altered: a string value whose bytes aren't valid for its type is kept as its bytes and flagged
+        /// (<see cref="IppValue.IsValidText"/>), or refused with <see cref="IppReadOptions.RejectInvalidText"/>. An
+        /// attribute or member name that isn't US-ASCII is refused in every mode: names are keywords (RFC 8011).
+        /// </remarks>
+        public static IppMessage Parse(ReadOnlySpan<byte> data, IppReadOptions? options, out int length)
         {
+            IppStrictness strict = options?.RejectMalformedValues == true ? IppStrictness.All
+                : options?.RejectInvalidText == true ? IppStrictness.Text : IppStrictness.None;
             var r = new Reader(data);
             var message = new IppMessage(0, 0, r.Byte(), r.Byte())
             {
@@ -235,8 +282,8 @@ namespace Chuvadi.Print.Ipp
                 }
                 if (group is null) throw new IppFormatException("Attribute before any attribute group.");
 
-                string name = r.String(r.Int16Length(), utf8: true);
-                IppValue value = ReadValue(ref r, (IppTag)tag, 0);
+                string name = ReadName(ref r, "attribute name");
+                IppValue value = ReadValue(ref r, (IppTag)tag, 0, strict, name.Length != 0 ? name : current?.Name ?? string.Empty);
                 if (name.Length == 0)
                 {
                     if (current is null) throw new IppFormatException("Additional value without an attribute.");
@@ -277,13 +324,20 @@ namespace Chuvadi.Print.Ipp
         /// <param name="maxBytes">The most bytes read: 1 to <see cref="Array.MaxLength"/>.</param>
         /// <param name="trailingData">The bytes after the message (document data), or empty.</param>
         public static IppMessage ReadFrom(Stream input, long maxBytes, out byte[] trailingData)
+            => ReadFrom(input, maxBytes, null, out trailingData);
+
+        /// <summary>
+        /// <see cref="ReadFrom(Stream, long, out byte[])"/> with <paramref name="options"/> (1.0.0, D-625): for example
+        /// <see cref="IppReadOptions.RejectInvalidText"/>, which a server uses to refuse text that isn't valid.
+        /// </summary>
+        public static IppMessage ReadFrom(Stream input, long maxBytes, IppReadOptions? options, out byte[] trailingData)
         {
             if (input is null) throw new ArgumentNullException(nameof(input));
             if (maxBytes < 1 || maxBytes > Array.MaxLength)
                 throw new ArgumentOutOfRangeException(nameof(maxBytes), maxBytes, "The limit must be 1 to " + Array.MaxLength + " bytes.");
             byte[]? all = ReadAtMost(input, maxBytes, CancellationToken.None);
             if (all is null) throw new IppFormatException("The IPP message is longer than " + maxBytes.ToString(CultureInfo.InvariantCulture) + " bytes.");
-            IppMessage message = Parse(all, out int length);
+            IppMessage message = Parse(all, options, out int length);
             trailingData = length < all.Length ? all.AsSpan(length).ToArray() : Array.Empty<byte>();
             return message;
         }
@@ -305,16 +359,22 @@ namespace Chuvadi.Print.Ipp
         }
 
         // depth: how many collections enclose this value.
-        private static IppValue ReadValue(ref Reader r, IppTag tag, int depth)
+        private static IppValue ReadValue(ref Reader r, IppTag tag, int depth, IppStrictness strict, string attribute)
         {
             if (tag == IppTag.BeginCollection)
             {
                 if (depth >= MaxCollectionDepth) throw new IppFormatException(TooDeep);
                 r.Skip(r.Int16Length()); // begCollection carries an empty value
-                return IppValue.Collection(ReadCollection(ref r, depth + 1));
+                return IppValue.Collection(ReadCollection(ref r, depth + 1, strict, attribute));
             }
 
             int length = r.Int16Length();
+            int at = r.Position;
+            if (IppValue.IsPlainStringTag(tag))
+            {
+                // Exact bytes, never decoded with replacement (D-625).
+                return Checked(IppValue.FromWire(tag, r.Bytes(length)), strict, attribute, at);
+            }
             switch (tag)
             {
                 case IppTag.Integer:
@@ -323,7 +383,7 @@ namespace Chuvadi.Print.Ipp
                     return tag == IppTag.Integer ? IppValue.Integer(r.Int32()) : IppValue.Enum(r.Int32());
                 case IppTag.Boolean:
                     Expect(length, 1, tag);
-                    return IppValue.Boolean(r.Byte() != 0);
+                    return Checked(IppValue.FromWireFixed(tag, r.Bytes(1)), strict, attribute, at); // exact (D-663)
                 case IppTag.Resolution:
                     Expect(length, 9, tag);
                     return IppValue.Resolution(r.Int32(), r.Int32(), (IppResolutionUnits)r.Byte());
@@ -332,42 +392,61 @@ namespace Chuvadi.Print.Ipp
                     return IppValue.Range(r.Int32(), r.Int32());
                 case IppTag.DateTime:
                     Expect(length, 11, tag);
-                    return IppValue.DateTime(r.DateTime());
+                    return Checked(IppValue.FromWireFixed(tag, r.Bytes(11)), strict, attribute, at); // exact (D-663)
                 case IppTag.TextWithLanguage:
                 case IppTag.NameWithLanguage:
                 {
                     int end = r.Position + length;
-                    string lang = r.String(r.Int16Length(), utf8: false);
-                    string text = r.String(r.Int16Length(), utf8: true);
+                    byte[] lang = r.Bytes(r.Int16Length());
+                    byte[] text = r.Bytes(r.Int16Length());
                     if (r.Position != end) throw new IppFormatException("Malformed " + tag + " value.");
-                    return tag == IppTag.TextWithLanguage ? IppValue.TextWithLanguage(lang, text) : IppValue.NameWithLanguage(lang, text);
+                    return Checked(IppValue.FromWire(tag, lang, text), strict, attribute, at);
                 }
-                case IppTag.TextWithoutLanguage: return IppValue.Text(r.String(length, utf8: true));
-                case IppTag.NameWithoutLanguage: return IppValue.Name(r.String(length, utf8: true));
-                case IppTag.Keyword: return IppValue.Keyword(r.String(length, utf8: false));
-                case IppTag.Uri: return IppValue.Uri(r.String(length, utf8: false));
-                case IppTag.UriScheme: return IppValue.UriScheme(r.String(length, utf8: false));
-                case IppTag.Charset: return IppValue.Charset(r.String(length, utf8: false));
-                case IppTag.NaturalLanguage: return IppValue.NaturalLanguage(r.String(length, utf8: false));
-                case IppTag.MimeMediaType: return IppValue.MimeMediaType(r.String(length, utf8: false));
                 case IppTag.OctetString: return IppValue.OctetString(r.Bytes(length));
                 case IppTag.Extension:
                 {
                     if (length < 4) throw new IppFormatException("Malformed extension value.");
                     int extensionTag = r.Int32();
-                    return IppValue.Raw(IppTag.Extension, r.Bytes(length - 4), extensionTag);
+                    return IppValue.RawFromWire(IppTag.Extension, r.Bytes(length - 4), extensionTag);
                 }
                 default:
                     if ((byte)tag >= 0x10 && (byte)tag <= 0x1F)
                     {
-                        r.Skip(length);
-                        return IppValue.OutOfBand(tag);
+                        // An out-of-band value is empty; one carrying data keeps it, flagged (D-691), instead of losing it.
+                        if (length == 0) return IppValue.OutOfBand(tag);
+                        return Checked(IppValue.FromWireOutOfBandWithData(tag, r.Bytes(length)), strict, attribute, at);
                     }
-                    return IppValue.Raw(tag, r.Bytes(length));
+                    return IppValue.RawFromWire(tag, r.Bytes(length));
             }
         }
 
-        private static IppCollection ReadCollection(ref Reader r, int depth)
+        /// <summary>The value, or (strict) IppFormatException when its bytes aren't valid text for its type.</summary>
+        private static IppValue Checked(IppValue value, IppStrictness strict, string attribute, int offset)
+        {
+            if (!value.IsValidText && strict != IppStrictness.None)
+                throw new IppFormatException("Attribute '" + attribute + "': the " + value.Tag + " value at byte "
+                    + offset.ToString(CultureInfo.InvariantCulture) + " is not valid "
+                    + (IppValue.IsUtf8Tag(value.Tag) ? "UTF-8" : "US-ASCII") + " text.");
+            if (!value.IsWellFormed && strict == IppStrictness.All)
+                throw new IppFormatException("Attribute '" + attribute + "': the " + value.Tag + " value at byte "
+                    + offset.ToString(CultureInfo.InvariantCulture) + " is not a valid " + value.Tag + " ("
+                    + Convert.ToHexString((byte[])value.Value!) + ").");
+            return value;
+        }
+
+        /// <summary>An attribute or member name: US-ASCII, refused otherwise in every mode (D-625).</summary>
+        private static string ReadName(ref Reader r, string what)
+        {
+            int length = r.Int16Length();
+            int at = r.Position;
+            byte[] bytes = r.Bytes(length);
+            if (!IppValue.TryAscii(bytes, out string? name))
+                throw new IppFormatException("The " + what + " at byte " + at.ToString(CultureInfo.InvariantCulture)
+                    + " is not US-ASCII; IPP names are keywords.");
+            return name!;
+        }
+
+        private static IppCollection ReadCollection(ref Reader r, int depth, IppStrictness strict, string attribute)
         {
             var collection = new IppCollection();
             IppAttribute? member = null;
@@ -384,24 +463,25 @@ namespace Chuvadi.Print.Ipp
                 if (tag == IppTag.MemberAttrName)
                 {
                     member = null;
-                    string memberName = r.String(r.Int16Length(), utf8: true);
-                    IppValue first = ReadMemberValue(ref r, depth);
+                    string memberName = ReadName(ref r, "collection member name");
+                    if (memberName.Length == 0) throw new IppFormatException("Collection member with an empty name.");
+                    IppValue first = ReadMemberValue(ref r, depth, strict, attribute + "." + memberName);
                     member = new IppAttribute(memberName, first);
                     collection.Add(member);
                     continue;
                 }
                 if (member is null) throw new IppFormatException("Collection value without a member name.");
-                member.Add(ReadValue(ref r, tag, depth));
+                member.Add(ReadValue(ref r, tag, depth, strict, attribute + "." + member.Name));
             }
         }
 
-        private static IppValue ReadMemberValue(ref Reader r, int depth)
+        private static IppValue ReadMemberValue(ref Reader r, int depth, IppStrictness strict, string attribute)
         {
             var tag = (IppTag)r.Byte();
             if (r.Int16Length() != 0) throw new IppFormatException("Collection member values must have empty names.");
             if (tag is IppTag.EndCollection or IppTag.MemberAttrName)
                 throw new IppFormatException("Collection member without a value.");
-            return ReadValue(ref r, tag, depth);
+            return ReadValue(ref r, tag, depth, strict, attribute);
         }
 
         private static void Expect(int actual, int expected, IppTag tag)
@@ -451,23 +531,6 @@ namespace Chuvadi.Print.Ipp
             }
 
             public void Raw(byte[] bytes) => _s.Write(bytes, 0, bytes.Length);
-
-            public void DateTime(DateTimeOffset d)
-            {
-                TimeSpan offset = d.Offset;
-                BinaryPrimitives.WriteUInt16BigEndian(_buf, (ushort)d.Year);
-                _buf[2] = (byte)d.Month;
-                _buf[3] = (byte)d.Day;
-                _buf[4] = (byte)d.Hour;
-                _buf[5] = (byte)d.Minute;
-                _buf[6] = (byte)d.Second;
-                _buf[7] = (byte)(d.Millisecond / 100);
-                _buf[8] = offset < TimeSpan.Zero ? (byte)'-' : (byte)'+';
-                TimeSpan abs = offset.Duration();
-                _buf[9] = (byte)abs.Hours;
-                _buf[10] = (byte)abs.Minutes;
-                _s.Write(_buf, 0, 11);
-            }
         }
 
         private ref struct Reader
@@ -504,23 +567,6 @@ namespace Chuvadi.Print.Ipp
 
             public void Skip(int count) => Take(count);
             public byte[] Bytes(int count) => Take(count).ToArray();
-            public string String(int count, bool utf8) => utf8 ? Encoding.UTF8.GetString(Take(count)) : Encoding.ASCII.GetString(Take(count));
-
-            public DateTimeOffset DateTime()
-            {
-                ReadOnlySpan<byte> b = Take(11);
-                int year = BinaryPrimitives.ReadUInt16BigEndian(b);
-                var offset = new TimeSpan(b[9], b[10], 0);
-                if (b[8] == '-') offset = -offset;
-                try
-                {
-                    return new DateTimeOffset(year, b[2], b[3], b[4], b[5], b[6], b[7] * 100, offset);
-                }
-                catch (ArgumentException ex)
-                {
-                    throw new IppFormatException("Invalid IPP dateTime value.", ex);
-                }
-            }
         }
     }
 }
