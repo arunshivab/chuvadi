@@ -16,12 +16,9 @@
     <!-- Package metadata -->
     <Product>Chuvadi.Layout.Fonts</Product>
     <Description>Substitute fonts for documents, as a pure data pack: SIL OFL 1.1 fonts embedded as resources, with their names, styles, lengths, SHA-256 hashes and licences, readable through Chuvadi.Fonts' IFontFilePack by Chuvadi.Layout (FontPackSource), a PDF or a print library. Metric-compatible substitutes for common document fonts (Liberation Sans/Serif/Mono for Arial/Times New Roman/Courier New, served from the Chuvadi.Fonts.Liberation package; Carlito for Calibri), Caladea for Cambria (a close design, not metric-compatible), four styles each, plus closer designs for Georgia (Gelasio, four styles) and Segoe UI (Selawik: Regular, Bold, Light, Semilight, Semibold). The LiPi Sans fonts are in Chuvadi.Fonts. No layout engine dependency, no network, no disk access.</Description>
-    <Authors>Arun</Authors>
-    <Company>Chuvadi</Company>
     <Version>0.2.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
-    <PackageLicenseExpression>MIT AND OFL-1.1</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
     <PackageTags>fonts;ofl;liberation;carlito;caladea;gelasio;selawik;layout;pdf</PackageTags>

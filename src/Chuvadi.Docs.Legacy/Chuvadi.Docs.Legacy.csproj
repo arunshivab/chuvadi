@@ -13,12 +13,9 @@
 
     <Product>Chuvadi.Docs.Legacy</Product>
     <Description>Reads legacy Word 97–2003 documents (.doc, .dot) into a Chuvadi.Docs Document, read-only: text, character and paragraph formatting, styles, lists, tables, sections with headers and footers, notes, comments, fields, bookmarks, pictures and tracked changes; RC4 and RC4 CryptoAPI encrypted files with their password. Hardened for untrusted input. Pure BCL; depends only on Chuvadi.Docs.</Description>
-    <Authors>Arun</Authors>
-    <Company>Chuvadi</Company>
     <Version>0.1.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
     <PackageTags>doc;word;word97;legacy;binary;docx</PackageTags>

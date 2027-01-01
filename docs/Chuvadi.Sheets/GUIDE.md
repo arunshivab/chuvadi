@@ -13,7 +13,7 @@ spreadsheets (.ods).
 | Target | .NET 10 |
 | Author | Dr. Arun Shiva B |
 | Source | github.com/arunshivab/chuvadi |
-| Licence | MIT. Library and documentation © 2026 Arun Shiva B. |
+| Licence | Proprietary. Library and documentation Copyright (c) 2026 Sthraas Intelligence Pvt Ltd. All rights reserved. |
 
 This guide is written in Markdown (`docs/Chuvadi.Sheets/GUIDE.md` in the repository) and rendered to PDF with
 Chuvadi's own tools: Chuvadi.Layout.Markup lays it out, Chuvadi.Layout.Pdf writes the PDF, and every font in it is
@@ -2902,5 +2902,5 @@ The library's full change history is in `src/Chuvadi.Sheets/CHANGELOG.md`.
 
 ## 37.4 Licence
 
-Chuvadi.Sheets is released under the MIT License. Copyright (c) 2026 Arun Shiva B. The guide is part of the
-repository and under the same licence.
+Chuvadi.Sheets is proprietary. Copyright (c) 2026 Sthraas Intelligence Pvt Ltd. All rights reserved. Use needs a written licence agreement; see `LICENSE`.
+Versions released before this change stay under the MIT License. The guide is part of the repository and under the same licence.

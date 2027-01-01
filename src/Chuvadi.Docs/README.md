@@ -795,4 +795,4 @@ Page-to-image rendering is intentionally out of scope for a pure-BCL library. It
 
 ## License
 
-MIT.
+Proprietary. Copyright (c) 2026 Sthraas Intelligence Pvt Ltd. All rights reserved. See the LICENSE file in the package.

@@ -24,9 +24,6 @@
 
     <!-- Package metadata (as the other monorepo libraries) -->
     <Product>Chuvadi.Text.Shaping</Product>
-    <Authors>Arun</Authors>
-    <Company>Chuvadi</Company>
-    <PackageLicenseExpression>MIT AND Unicode-3.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
     <PackageTags>text;shaping;opentype;indic;tamil;devanagari;unicode</PackageTags>

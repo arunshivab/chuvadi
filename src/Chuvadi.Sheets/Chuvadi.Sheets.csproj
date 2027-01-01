@@ -15,13 +15,10 @@
     <!-- Package metadata (used when publishing/copying the DLL) -->
     <Product>Chuvadi.Sheets</Product>
     <Description>Pure-BCL spreadsheet library for .NET: xlsx read and write, CSV/TSV read and write, .ods read. No NuGet dependencies.</Description>
-    <Authors>Arun</Authors>
-    <Company>Chuvadi</Company>
     <Version>2.3.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- Generate the XML doc file for IntelliSense without requiring 100% doc coverage. -->
     <NoWarn>$(NoWarn);CS1591</NoWarn>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
     <PackageTags>xlsx;excel;spreadsheet;ooxml;encryption;csv;tsv;ods;opendocument</PackageTags>

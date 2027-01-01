@@ -55,7 +55,9 @@ chuvadi-pdf repository. For these three tags the workflow, after building and te
    chuvadi-pdf GitHub release `v<version>` and the font packages that release needs (Chuvadi.Fonts 1.0.0 by default; the
    list is `hashes/<version>.fonts` when it exists) from our own `fonts-v*` and `fonts-liberation-v*` releases, and checks every
    file against the hashes pinned in `tools/chuvadi-pdf/hashes/` (`<version>.sha256` and one `<font name>.sha256` per font package).
-   A missing hash file, a missing asset or a different hash stops the release. Chuvadi.* never comes from nuget.org;
+   A missing hash file, a missing asset or a different hash stops the release. With the repository secret
+   `CHUVADI_PDF_READ_TOKEN` set (a read-only token, needed once chuvadi-pdf is private), the downloads use `gh` with it;
+   without it they are anonymous. Chuvadi.* never comes from nuget.org;
 3. builds and tests the staged project with `-p:RestoreConfigFile=<folder>/nuget.ci.config`, which replaces the
    per-project `nuget.config` files, so a developer's local feed is not used;
 4. checks that the `<Version>` matches the tag, packs it, and attaches only that nupkg. The release notes name the
@@ -142,9 +144,8 @@ AT the tagged commit.
 
    Without these secrets the signing step is skipped; the release does not fail.
 
-3. **NuGet.org publishing: disabled for now.** Releases are GitHub release attachments only.
-   The workflow has no nuget.org push step and needs no `NUGET_API_KEY`. It is added back
-   (with the key as a repository secret) once the licence is decided.
+3. **No nuget.org, ever (D-726).** Chuvadi is commercial: releases are GitHub release attachments and the owner's
+   local feed only. The workflow has no nuget.org push step and needs no `NUGET_API_KEY`.
 
 ## Cutting a release
 

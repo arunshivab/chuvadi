@@ -13,8 +13,6 @@
 
     <Product>Chuvadi.Sheets.Legacy</Product>
     <Description>Opt-in reader for Excel 97-2003 workbooks (.xls, BIFF8) into the Chuvadi.Sheets Workbook model. Values only, never formulas. Pure BCL, no NuGet dependencies beyond Chuvadi.Sheets.</Description>
-    <Authors>Arun</Authors>
-    <Company>Chuvadi</Company>
     <Version>0.1.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- CS0436: Chuvadi.Sheets lets this package see its internals (D-431, for three members: HasMacros' setter,
@@ -23,7 +21,6 @@
          which is what's wanted: Sheets.Legacy depends on Sheets' internals only for those three members, never on Sheets'
          build of the shared code. -->
     <NoWarn>$(NoWarn);CS1591;CS0436</NoWarn>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
     <PackageTags>xls;excel;biff8;spreadsheet;legacy</PackageTags>

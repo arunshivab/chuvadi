@@ -25,8 +25,6 @@
 
     <Product>Chuvadi.Print.Pdf.Vector</Product>
     <Description>Connects Chuvadi.Print to the Chuvadi PDF library for vector printing: PdfVectorPageSource turns PDF pages into Chuvadi.Print vector pages (paths, text with embedded TrueType fonts, images, gradients, transparency groups), so the Windows queue route prints them through XPS as vectors and text. A page it cannot express exactly is refused with its reason, and the print router takes the raster route.</Description>
-    <Authors>Arun</Authors>
-    <Company>Chuvadi</Company>
     <Version>0.2.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- 0.1.1 (D-484): trimming and NativeAOT checked with a trimmed and an AOT publish of a console that converts a
@@ -36,7 +34,6 @@
     <!-- 0.2.0 depends on Chuvadi.Print 1.0.0 (stable, the version in the same tree), so NU5104 no longer applies; it
          stays off in case this tree is built against a Print release candidate, as in Chuvadi.Print.Pdf.Raster. -->
     <NoWarn>$(NoWarn);CS1591;NU5104</NoWarn>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
     <PackageTags>print;printing;pdf;vector;xps</PackageTags>

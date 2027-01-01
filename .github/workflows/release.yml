@@ -12,7 +12,7 @@ name: Release
 # layout-pdf-v*, print-pdf-raster-v* and print-pdf-vector-v* release the three staged projects (staging/). They need the Chuvadi.Pdf packages,
 # which tools/chuvadi-pdf/fetch.sh downloads from the chuvadi-pdf GitHub release and checks against the hashes pinned
 # in tools/chuvadi-pdf/hashes/ (D-236, D-241).
-# Packages are attached to the GitHub release only; nothing is pushed to nuget.org for now.
+# Packages are attached to the GitHub release only. Nothing is ever pushed to nuget.org (D-726: Chuvadi is commercial).
 # Signed tags (-s) are strongly recommended — see RELEASING.md.
 on:
   push:
@@ -134,6 +134,10 @@ jobs:
         id: pdf
         if: ${{ steps.pkg.outputs.staged == 'true' }}
         shell: bash
+        # A read-only token for the private chuvadi-pdf (and chuvadi) releases; empty until the secret exists, and then
+        # fetch.sh downloads anonymously as before (D-825, L-6).
+        env:
+          GH_TOKEN: ${{ secrets.CHUVADI_PDF_READ_TOKEN }}
         run: |
           P="${{ steps.pkg.outputs.name }}"
           PDFV=$(dotnet msbuild "${{ steps.pkg.outputs.dirbase }}/$P/$P.csproj" -getProperty:ChuvadiPdfVersion -nologo | tr -d '[:space:]')
@@ -214,7 +218,7 @@ jobs:
             echo "${{ steps.pkg.outputs.packages }} $TAGV. See the package CHANGELOG.md for the changes." > RELEASE_NOTES.md
           fi
           if [ "${{ steps.pkg.outputs.staged }}" = "true" ]; then
-            printf '\nBuilt and tested against the chuvadi-pdf %s packages (https://github.com/arunshivab/chuvadi-pdf/releases/tag/v%s), checked against the hashes pinned in tools/chuvadi-pdf/hashes/. The Chuvadi.Pdf packages are not part of this release: take them from that release.\n' "${{ steps.pdf.outputs.version }}" "${{ steps.pdf.outputs.version }}" >> RELEASE_NOTES.md
+            printf '\nBuilt and tested against the Chuvadi.Pdf %s packages, checked against the hashes pinned in tools/chuvadi-pdf/hashes/. The Chuvadi.Pdf packages are not part of this release.\n' "${{ steps.pdf.outputs.version }}" >> RELEASE_NOTES.md
           fi
           cat RELEASE_NOTES.md
 
@@ -228,6 +232,5 @@ jobs:
           generate_release_notes: false
           prerelease: ${{ steps.notes.outputs.prerelease }}
 
-      # No nuget.org push for now (D-46): NUGET_API_KEY is not configured until the licence
-      # is decided. To enable later, add a step here that pushes dist/*.nupkg, guarded by
-      # `if: ${{ env.HAS_KEY == 'true' }}` with HAS_KEY: ${{ secrets.NUGET_API_KEY != '' }}.
+      # No nuget.org push, ever (D-726): Chuvadi is commercial, and packages go only to the GitHub release and the
+      # owner's local feed.
