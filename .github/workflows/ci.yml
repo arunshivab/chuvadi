@@ -57,6 +57,17 @@ jobs:
             exit 1
           fi
 
+      - name: Enforce the proprietary licence (D-825)
+        shell: bash
+        run: |
+          # Every package takes its licence from Directory.Build.props (PackageLicenseFile LICENSE). A licence expression
+          # in a project file would fail the pack (NU5033); refusing it here names the file at once.
+          if grep -R -n --include="*.csproj" --include="*.props" --include="*.targets" "<PackageLicenseExpression" src/ shared/ staging/ ; then
+            echo "::error::A project sets PackageLicenseExpression. Remove it: the licence comes from Directory.Build.props (D-825)."
+            exit 1
+          fi
+          grep -q "<PackageLicenseFile>LICENSE</PackageLicenseFile>" Directory.Build.props || { echo "::error::Directory.Build.props must set PackageLicenseFile LICENSE (D-825)."; exit 1; }
+
       - name: Unit tests — Chuvadi.Sheets (xUnit)
         run: dotnet test tests/Chuvadi.Sheets.Tests -c Release --no-build --logger "trx;LogFileName=sheets.trx"
 

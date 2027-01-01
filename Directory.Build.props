@@ -32,4 +32,18 @@
     <NoWarn>$(NoWarn);CS0436</NoWarn>
   </PropertyGroup>
 
+  <!--
+    Licence and ownership for every package, set here only (D-825): LICENSE is packed at the root of every package.
+    A project that also sets PackageLicenseExpression fails to pack (NU5033), and CI refuses one.
+  -->
+  <PropertyGroup>
+    <Authors>Sthraas Intelligence Pvt Ltd</Authors>
+    <Company>Sthraas Intelligence Pvt Ltd</Company>
+    <Copyright>Copyright (c) 2026 Sthraas Intelligence Pvt Ltd. All rights reserved.</Copyright>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IsPackable)' != 'false'">
+    <None Include="$(MSBuildThisFileDirectory)LICENSE" Pack="true" PackagePath="" Visible="false" />
+  </ItemGroup>
+
 </Project>

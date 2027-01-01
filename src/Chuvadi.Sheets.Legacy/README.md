@@ -86,4 +86,4 @@ See chapter 36 of the Chuvadi.Sheets guide (`docs/Chuvadi.Sheets/GUIDE.md`) for 
 
 ## License
 
-MIT. © 2026 Arun Shiva B.
+Proprietary. Copyright (c) 2026 Sthraas Intelligence Pvt Ltd. All rights reserved. See the LICENSE file in the package.

@@ -46,4 +46,4 @@ new RawSocketTarget("10.0.0.30").Send(File.ReadAllBytes("labels.zpl"), "labels",
 
 Full guide: [docs/Chuvadi.Print/GUIDE.md](https://github.com/arunshivab/chuvadi/blob/main/docs/Chuvadi.Print/GUIDE.md).
 
-MIT licensed.
+Proprietary. Copyright (c) 2026 Sthraas Intelligence Pvt Ltd. All rights reserved. See the LICENSE file in the package.

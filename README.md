@@ -38,7 +38,7 @@
 | **[Chuvadi.Zip](src/Chuvadi.Zip/README.md)** | zip (streaming read/write, Zip64, AES-256, zip-slip and bomb limits) | v1.1.0 |
 | **[Chuvadi.Zip.SevenZip](src/Chuvadi.Zip.SevenZip/README.md)** | 7z archives, listing only (never extracts; over Chuvadi.Zip) | v0.1.0 |
 | **[Chuvadi.Zip.Rar](src/Chuvadi.Zip.Rar/README.md)** | RAR 5 archives, listing only (never extracts; over Chuvadi.Zip) | v0.1.0 |
-| [Chuvadi.Pdf](https://github.com/arunshivab/chuvadi-pdf) | pdf | v3.36.0 (separate repo) |
+| Chuvadi.Pdf | pdf | v3.36.0 (separate, private repo) |
 
 ## Shared foundation
 
@@ -80,4 +80,4 @@ Per-package tags (`docs-v*` releases Chuvadi.Docs and Chuvadi.Docs.Conversion to
 
 ## License
 
-MIT.
+Proprietary. Copyright (c) 2026 Sthraas Intelligence Pvt Ltd. All rights reserved. Use needs a written licence agreement with Sthraas Intelligence Pvt Ltd; see [LICENSE](LICENSE). Versions released before this change stay under the MIT License. The fonts in Chuvadi.Fonts, Chuvadi.Fonts.Liberation and Chuvadi.Layout.Fonts stay under the SIL Open Font License 1.1, and the Unicode data in Chuvadi.Text.Shaping under the Unicode License v3.

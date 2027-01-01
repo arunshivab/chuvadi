@@ -13,12 +13,9 @@
 
     <Product>Chuvadi.Slides.Legacy</Product>
     <Description>Opt-in reader for PowerPoint 97-2003 binary presentations (.ppt, .pps, .pot) into the Chuvadi.Slides model, hardened for untrusted input (record, nesting, persist-directory and edit-chain limits on by default; compound-file limits; cancellation). LegacySlides.Load also reads .pptx and .odp, so one call opens all three. No NuGet dependencies.</Description>
-    <Authors>Arun</Authors>
-    <Company>Chuvadi</Company>
     <Version>1.2.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
     <PackageTags>ppt;powerpoint97;presentation;slides;viewer;legacy</PackageTags>

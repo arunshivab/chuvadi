@@ -2,7 +2,7 @@
 
 Compares Chuvadi.OpenType with the published Chuvadi.Pdf.Fonts.Rendering `FontFace` (public API only,
 from the package's signatures and XML docs). Default package version: **3.32.1** (D-295), fetched
-from the chuvadi-pdf GitHub release and checked against its `SHA256SUMS.txt`. Chuvadi.Pdf.Text.Shaping
+from the chuvadi-pdf GitHub release (with `gh` and a `GH_TOKEN` once that repository is private) and checked against its `SHA256SUMS.txt`. Chuvadi.Pdf.Text.Shaping
 is never used.
 
 Fonts checked: `<pack>/fonts` (13), and when present `<pack>/oldtags/fonts` (2) and `<pack>/uvs/fonts` (1).

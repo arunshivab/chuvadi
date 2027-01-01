@@ -54,4 +54,4 @@ await agent.RunAsync(stoppingToken);              // reconnects on its own
 
 Full guide: [docs/Chuvadi.Print/GUIDE.md](https://github.com/arunshivab/chuvadi/blob/main/docs/Chuvadi.Print/GUIDE.md).
 
-MIT licensed.
+Proprietary. Copyright (c) 2026 Sthraas Intelligence Pvt Ltd. All rights reserved. See the LICENSE file in the package.

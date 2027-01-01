@@ -24,8 +24,6 @@ set -euo pipefail
 VERSION="${1:?usage: fetch.sh <chuvadi-pdf version> <folder>}"
 DEST="${2:?usage: fetch.sh <chuvadi-pdf version> <folder>}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PDF_URL="https://github.com/arunshivab/chuvadi-pdf/releases/download/v${VERSION}"
-MONO_URL="https://github.com/arunshivab/chuvadi/releases/download"
 
 PDF_HASHES="$HERE/hashes/${VERSION}.sha256"
 [ -f "$PDF_HASHES" ] || { echo "::error::No pinned hashes for chuvadi-pdf ${VERSION}: add tools/chuvadi-pdf/hashes/${VERSION}.sha256"; exit 1; }
@@ -46,10 +44,18 @@ mkdir -p "$DEST"
 DEST="$(cd "$DEST" && pwd)"
 
 # Hash files are read with any carriage returns removed (a Windows checkout may add them).
-fetch_list() { # <hash file> <base url>
+# With GH_TOKEN set (the release workflow passes the CHUVADI_PDF_READ_TOKEN secret), the private releases are read with gh;
+# without it, the downloads are anonymous, as before the repositories went private (D-825, L-6).
+fetch_list() { # <hash file> <repo> <tag>
   while read -r hash name; do
     [ -n "${name:-}" ] || continue
-    curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --max-time 300 -o "$DEST/$name" "$2/$name"
+    if [ -n "${GH_TOKEN:-}" ]; then
+      gh release download "$3" --repo "arunshivab/$2" --pattern "$name" --dir "$DEST" --clobber \
+        || { echo "::error::Could not download $name from $2 release $3 with GH_TOKEN: check that the CHUVADI_PDF_READ_TOKEN secret can read arunshivab/$2"; exit 1; }
+    else
+      curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --max-time 300 -o "$DEST/$name" "https://github.com/arunshivab/$2/releases/download/$3/$name" \
+        || { echo "::error::Could not download $name from $2 release $3 anonymously: if the repository is private, set the CHUVADI_PDF_READ_TOKEN secret"; exit 1; }
+    fi
   done < <(tr -d '\r' < "$1")
 }
 verify_list() { # <hash file>
@@ -57,11 +63,11 @@ verify_list() { # <hash file>
 }
 
 echo "Fetching chuvadi-pdf ${VERSION} packages"
-fetch_list "$PDF_HASHES" "$PDF_URL"
+fetch_list "$PDF_HASHES" chuvadi-pdf "v${VERSION}"
 for name in "${FONT_NAMES[@]}"; do
   tag="${name%-*}-v${name##*-}"   # fonts-1.1.0 -> fonts-v1.1.0, fonts-liberation-1.0.0 -> fonts-liberation-v1.0.0
   echo "Fetching ${name} from our release ${tag}"
-  fetch_list "$HERE/hashes/${name}.sha256" "$MONO_URL/$tag"
+  fetch_list "$HERE/hashes/${name}.sha256" chuvadi "$tag"
 done
 
 echo "Checking every file against the pinned hashes"

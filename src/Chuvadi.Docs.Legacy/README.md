@@ -89,4 +89,4 @@ Measured on 339 `.doc` files: LibreOffice's Writer import and export test files,
 
 ## License
 
-MIT.
+Proprietary. Copyright (c) 2026 Sthraas Intelligence Pvt Ltd. All rights reserved. See the LICENSE file in the package.

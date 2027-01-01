@@ -16,12 +16,9 @@
     <!-- Package metadata -->
     <Product>Chuvadi.Layout.Documents</Product>
     <Description>Format detection for Chuvadi.Layout: one call (AutoDetectLayout.Open) lays out a .docx document, an .xlsx workbook, an encrypted one of either kind, HTML, Markdown or plain text from a stream, sending each to Chuvadi.Layout.Docs, Chuvadi.Layout.Sheets, Chuvadi.Layout.Markup or the engine. Pure BCL.</Description>
-    <Authors>Arun</Authors>
-    <Company>Chuvadi</Company>
     <Version>0.3.2</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
     <PackageTags>layout;pagination;docx;xlsx;text;detection</PackageTags>

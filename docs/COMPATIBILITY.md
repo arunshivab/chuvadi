@@ -8,7 +8,7 @@ For consumers of the Chuvadi packages (the Chuvadi Reader, other apps). **Update
 - **Release page:** `https://github.com/arunshivab/chuvadi/releases/tag/<tag>`.
 - **Frameworks:** every package targets plain `net10.0`.
 - **Third-party dependencies:** none, in any package. The only dependencies are the Chuvadi packages named in the tables. Chuvadi.Layout.Pdf, Chuvadi.Print.Pdf.Raster and Chuvadi.Print.Pdf.Vector depend on packages of Chuvadi.Pdf, which is our own, separate repository (arunshivab/chuvadi-pdf).
-- **Licences:** MIT, except the packages that carry fonts: Chuvadi.Fonts, Chuvadi.Fonts.Liberation and Chuvadi.Layout.Fonts are `MIT AND OFL-1.1` (read from each nuspec).
+- **Licences:** proprietary (Sthraas Intelligence Pvt Ltd) from each package's first release after the licence change: every nuspec has `<license type="file">LICENSE</license>`, with `LICENSE` at the package root. Releases before it are MIT (the three font packs `MIT AND OFL-1.1`, Text.Shaping `MIT AND Unicode-3.0`); the fonts and the Unicode data keep their own licences.
 
 ## Latest release of each package
 

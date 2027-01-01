@@ -1,3 +1,5 @@
+> **Licence note (2027-01-01):** this audit records the project under the MIT License. Chuvadi is now proprietary, Sthraas Intelligence Pvt Ltd (D-825); see `LICENSE`. The audit itself is kept as written.
+
 # Chuvadi.Sheets — Full Audit Report & Remediation Record
 
 **Subject:** `github.com/arunshivab/chuvadi` (C# / .NET 10, pure-BCL xlsx + zip library)

@@ -24,9 +24,6 @@
 
     <!-- Package metadata (as the other monorepo libraries) -->
     <Product>Chuvadi.OpenType</Product>
-    <Authors>Arun</Authors>
-    <Company>Chuvadi</Company>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
     <PackageTags>fonts;opentype;truetype;cff;cff2;glyf;outlines;cmap;gsub;gpos;gdef;woff;woff2</PackageTags>

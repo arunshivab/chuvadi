@@ -49,7 +49,7 @@ An application can bring its own fonts the same way by implementing the interfac
 
 ## Licence
 
-The code is MIT. The fonts are under the SIL Open Font License 1.1, which allows them to be used, embedded in
+The code is proprietary (Copyright (c) 2026 Sthraas Intelligence Pvt Ltd. All rights reserved. See the LICENSE file in the package.) The fonts are under the SIL Open Font License 1.1, which allows them to be used, embedded in
 documents (for example PDF) and redistributed with software. Each family has its own copyright notice:
 `licenses/LiPiSans-OFL.txt` and `licenses/NotoEmoji-OFL.txt` (Copyright 2013 Google LLC). When you redistribute a
 font file, ship the text `FontPack.GetLicenseText(fileName)` returns for it. Neither family declares a Reserved Font

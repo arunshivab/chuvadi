@@ -90,12 +90,9 @@ The pure-BCL grep needs no change in end state A, because only ProjectReferences
 
     <Product>Chuvadi.Print.Pdf.Raster</Product>
     <Description>Connects Chuvadi.Print to the Chuvadi PDF library: PdfPageRasterizer renders PDF pages for any Chuvadi.Print target (Windows printers, IPP, PNG preview).</Description>
-    <Authors>Arun</Authors>
-    <Company>Chuvadi</Company>
     <Version>1.0.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/arunshivab/chuvadi</RepositoryUrl>
     <PackageTags>print;printing;pdf;rasterizer</PackageTags>
